@@ -14,7 +14,9 @@ import {
   getStaminaTier,
   randInt,
   pick,
-  generatePersonName
+  generatePersonName,
+  generateGenderedPerson,
+  inferGenderFromName
 } from './config.js';
 
 /* =======================================================
@@ -37,7 +39,8 @@ export const state = {
   pendingMissionEnd: null,
   lastDebrief: null,
   holdRequestedInBatch: false,
-  selectedReportId: null
+  selectedReportId: null,
+  inspectedTileId: null
 };
 
 let toastNotifier = null;
@@ -125,11 +128,14 @@ function rollVolunteerMaxStamina() {
  */
 export function createVolunteer(id) {
   const maxStamina = rollVolunteerMaxStamina();
+  const person = generateGenderedPerson();
   return {
     id,
-    name: generatePersonName(),
+    name: person.name,
+    gender: person.gender,
     type: 'volunteer',
     status: 'ready', // 'ready' | 'assigned' | 'resting' | 'injured'
+    rtbReason: null, // null | 'injured' | 'pulled_out'
     assignedTileId: null,
     location: 'HQ',
     transitRemaining: 0,
@@ -163,9 +169,11 @@ export function createSpecialistCandidate(tpl) {
   const statBonus = (travelSpeed + searchSpeed + capability - 10) * 45 + Math.max(0, maxStamina - 6) * 30;
   const cost = Math.round((tpl.baseCost + Math.max(0, statBonus)) / 10) * 10;
 
+  const person = generateGenderedPerson();
   return {
     id: 'cand-' + Math.random().toString(36).slice(2, 9),
-    name: generatePersonName(),
+    name: person.name,
+    gender: person.gender,
     role: tpl.role,
     specialty: tpl.specialty,
     cost,
@@ -193,9 +201,11 @@ export function createVolunteerCandidate() {
   const statTotal = travelSpeed + searchSpeed + capability;
   const cost = Math.max(60, Math.min(120, Math.round((60 + (statTotal - 3) * 8 + (maxStamina - 3) * 6) / 10) * 10));
 
+  const person = generateGenderedPerson();
   return {
     id: 'vcand-' + Math.random().toString(36).slice(2, 9),
-    name: generatePersonName(),
+    name: person.name,
+    gender: person.gender,
     type: 'volunteer',
     role: 'Local Volunteer',
     background: pick(VOLUNTEER_BACKGROUNDS),
@@ -534,6 +544,10 @@ export function loadSavedGame() {
         v.restGainPerMin = 0;
         v.transitStaminaCost = 0;
         v.injuredInField = false;
+        v.rtbReason = null;
+        if (v.gender !== 'male' && v.gender !== 'female') {
+          v.gender = inferGenderFromName(v.name);
+        }
         delete v.tempPenalties;
       }
     });

@@ -3,7 +3,7 @@
    ======================================================= */
 export const CONFIG = {
   MINUTES_PER_TICK: 1,
-  TICK_INTERVAL_MS: 24,
+  TICK_INTERVAL_MS: 48,
   SAVE_VERSION: 5,
   STORAGE_KEY: 'sar_command_save_v1',
   DISPATCH_COUNT: 3,
@@ -304,16 +304,38 @@ export const TOWN_SUFFIXES = [
   'Falls', 'Valley', 'Gap', 'Landing'
 ];
 
-export const FIRST_NAMES = [
-  'Sam', 'Elena', 'Marcus', 'Tessa', 'Owen', 'Nora', 'Caleb', 'Maya',
-  'Devon', 'Hannah', 'Lucas', 'Claire', 'Wyatt', 'Brianna', 'Gavin',
-  'Sienna', 'Trevor', 'Rosa', 'Miles', 'Kendra', 'Isaac', 'Paige'
+export const MALE_FIRST_NAMES = [
+  'Marcus', 'Owen', 'Caleb', 'Lucas', 'Wyatt', 'Gavin', 'Trevor',
+  'Miles', 'Isaac', 'Nathan', 'Cole', 'Grant', 'Derek', 'Ethan'
 ];
+export const FEMALE_FIRST_NAMES = [
+  'Elena', 'Tessa', 'Nora', 'Maya', 'Hannah', 'Claire', 'Brianna',
+  'Sienna', 'Rosa', 'Kendra', 'Paige', 'Megan', 'Rachel', 'Chloe'
+];
+export const FIRST_NAMES = [...MALE_FIRST_NAMES, ...FEMALE_FIRST_NAMES];
 export const LAST_NAMES = [
   'Vasquez', 'Miller', 'Kowalski', 'Chen', 'Brooks', 'Navarro', 'Patel',
   'Henderson', 'Olsen', 'Reyes', 'Callahan', 'Sato', 'Mercer', 'Diaz',
   'Whitaker', 'Bauer', 'Gomez', 'Finley', 'Alvarez', 'Prescott'
 ];
+
+export const TERRAIN_META = {
+  trail:  { title: 'Backcountry Trail' },
+  meadow: { title: 'Open Meadow' },
+  timber: { title: 'Dense Timber' },
+  river:  { title: 'Raging River' },
+  ridge:  { title: 'Steep Ridge' },
+  cave:   { title: 'Cave / Cliff Face' }
+};
+
+export function getSectorRatingLabel(val) {
+  const n = Math.max(1, Math.min(5, Math.round(Number(val) || 1)));
+  if (n === 1) return 'Low';
+  if (n === 2) return 'Moderate';
+  if (n === 3) return 'Elevated';
+  if (n === 4) return 'High';
+  return 'Extreme';
+}
 
 export const LOCATION_NAMES = [
   'Eagle Ridge Trail', 'Deadwood Creek', 'North Fork Canyon', 'Blackbear Basin',
@@ -540,13 +562,46 @@ export const RADIO_PULLOUT_STORIES = {
     ]
   },
   funny: [
-    (q) => `Hey IC, my wife just went into labor—I gotta go be a father! Leaving ${q} at a full sprint!`,
-    (q) => `My Wi-Fi just went down and my boyfriend can't reset the router—heading back from ${q}, sorry IC.`,
-    (q) => `Uh, IC? Neighbor just called—my golden retriever figured out how to open the fridge again. Gotta run from ${q}!`,
-    (q) => `Sorry IC, I just realized I left my slow-cooker chili on high with the lid off. Pulling out of ${q} before I start a house fire.`,
-    (q) => `Hey IC, my landlord just texted that the plumber showed up three hours early. I have to bail from ${q}!`,
-    (q) => `Bad news IC—my lucky search boot just split clean in half in ${q}. I'm basically barefoot out here, heading back.`,
-    (q) => `IC, my kid just locked themselves in the bathroom with a permanent marker and the dog. Emergency RTB from ${q}, sorry!`
+    {
+      gender: 'male',
+      build: (q) => `Hey IC, my wife just went into labor—I gotta go be a father! Leaving ${q} at a full sprint!`
+    },
+    {
+      gender: 'male',
+      build: (q) => `My Wi-Fi just went down and my girlfriend can't reset the router—heading back from ${q}, sorry IC.`
+    },
+    {
+      gender: 'female',
+      build: (q) => `My Wi-Fi just went down and my boyfriend can't reset the router—heading back from ${q}, sorry IC.`
+    },
+    {
+      gender: 'female',
+      build: (q) => `Hey IC, my husband just called—he locked himself out on the porch with the toddler inside. Heading back from ${q}!`
+    },
+    {
+      gender: 'neutral',
+      build: (q) => `Uh, IC? Neighbor just called—my golden retriever figured out how to open the fridge again. Gotta run from ${q}!`
+    },
+    {
+      gender: 'neutral',
+      build: (q) => `Sorry IC, I just realized I left my slow-cooker chili on high with the lid off. Pulling out of ${q} before I start a house fire.`
+    },
+    {
+      gender: 'neutral',
+      build: (q) => `Hey IC, my landlord just texted that the plumber showed up three hours early. I have to bail from ${q}!`
+    },
+    {
+      gender: 'neutral',
+      build: (q) => `Bad news IC—my lucky search boot just split clean in half in ${q}. I'm basically barefoot out here, heading back.`
+    },
+    {
+      gender: 'neutral',
+      build: (q) => `IC, my kid just locked themselves in the bathroom with a permanent marker and the dog. Emergency RTB from ${q}, sorry!`
+    },
+    {
+      gender: 'neutral',
+      build: (q) => `Sorry IC, my roommate just texted that the dog swallowed my spare truck keys—I have to head back from ${q} before dark.`
+    }
   ]
 };
 
@@ -558,6 +613,24 @@ export const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 
 export function generateTownName() {
   return `${pick(TOWN_PREFIXES)} ${pick(TOWN_SUFFIXES)}`;
+}
+
+export function generateGenderedPerson() {
+  const gender = Math.random() < 0.5 ? 'male' : 'female';
+  const firstPool = gender === 'male' ? MALE_FIRST_NAMES : FEMALE_FIRST_NAMES;
+  return {
+    name: `${pick(firstPool)} ${pick(LAST_NAMES)}`,
+    gender
+  };
+}
+
+export function inferGenderFromName(fullName) {
+  if (!fullName || typeof fullName !== 'string') return null;
+  const first = fullName.trim().split(/\s+/)[0];
+  if (!first) return null;
+  if (MALE_FIRST_NAMES.includes(first)) return 'male';
+  if (FEMALE_FIRST_NAMES.includes(first)) return 'female';
+  return null;
 }
 
 export function generatePersonName() {
@@ -668,10 +741,20 @@ export const AGENCY_ADMIN_REVIEWS = {
     ({ townName }) => `Another missed survival window puts serious pressure on my desk. County leadership funds ${townName} SAR for rapid results, not late arrivals.`
   ],
   crew_sidelined: [
-    ({ townName, location }) => `Sending every responder at ${location} into hazards until the whole roster is sidelined is a command failure. Audit your crew capability ratings and risk exposure before deploying ${townName} personnel again.`,
-    ({ townName, repType }) => `I am looking at an empty field line and a full injury report from that ${repType} call. High-risk terrain demands proper gear, Fire support, or seasoned specialists—not reckless assignments.`,
-    ({ townName }) => `Your volunteers trust you to bring them back in one piece. Burning through the entire ${townName} crew in hazardous quadrants raises serious questions about field safety and readiness.`,
-    ({ townName, location }) => `Zero patients recovered and every searcher pulled out of ${location}. The Agency cannot tolerate avoidable crew casualties—get your safety protocol under control.`
+    ({ townName, location, injuredRtbCount = 0, pulledOutRtbCount = 0 }) => injuredRtbCount === 0 && pulledOutRtbCount > 0
+      ? `Every single responder at ${location} pulled themselves off the line before the search finished. ${townName} SAR needs real crew commitment and command authority—use your Influence or build a steadier roster.`
+      : injuredRtbCount > 0 && pulledOutRtbCount > 0
+        ? `Between field injuries and early crew pull-outs at ${location}, your entire line collapsed before the subject was found. Audit your crew capability, gear, and command readiness before deploying ${townName} personnel again.`
+        : `Sending every responder at ${location} into hazards until the whole roster is sidelined is a command failure. Audit your crew capability ratings and risk exposure before deploying ${townName} personnel again.`,
+    ({ townName, repType, injuredRtbCount = 0, pulledOutRtbCount = 0 }) => injuredRtbCount === 0 && pulledOutRtbCount > 0
+      ? `I am looking at an empty field line from that ${repType} call because every volunteer bailed early. County leadership expects ${townName} responders to stay on task when lives are on the line.`
+      : `I am looking at an empty field line and a full incident report from that ${repType} call. High-risk terrain demands proper gear, Fire support, or seasoned specialists—not reckless assignments.`,
+    ({ townName, injuredRtbCount = 0, pulledOutRtbCount = 0 }) => injuredRtbCount === 0 && pulledOutRtbCount > 0
+      ? `Zero patients recovered because your entire ${townName} team walked off the search grid. Tighten crew reliability and keep your command voice strong when calls go sideways.`
+      : `Your volunteers trust you to bring them back in one piece. Burning through the entire ${townName} crew in hazardous quadrants raises serious questions about field safety and readiness.`,
+    ({ townName, location, injuredRtbCount = 0, pulledOutRtbCount = 0 }) => injuredRtbCount === 0 && pulledOutRtbCount > 0
+      ? `Zero patients recovered and every searcher pulled out of ${location} mid-mission. The Agency cannot fund a unit that abandons an active search.`
+      : `Zero patients recovered and every searcher pulled out of ${location}. The Agency cannot tolerate avoidable crew casualties—get your safety protocol under control.`
   ],
   termination: [
     ({ commanderName, townName, outcomeReason }) => outcomeReason === 'crew_sidelined'

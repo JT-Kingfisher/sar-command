@@ -10,6 +10,7 @@ import {
   AGENCY_ADMIN_REVIEWS,
   getCommanderRank,
   getStaminaTier,
+  inferGenderFromName,
   randInt,
   pick,
   formatDuration
@@ -70,6 +71,7 @@ export function confirmPendingAssignment() {
   vol.restGainPerMin = 0;
 
   state.pendingAssignment = null;
+  state.inspectedTileId = null;
 
   const nextReady = state.commanderState.roster.find((v) => v.status === 'ready');
   state.selectedVolunteerId = nextReady ? nextReady.id : null;
@@ -79,7 +81,31 @@ export function confirmPendingAssignment() {
 
 export function cancelPendingAssignment() {
   state.pendingAssignment = null;
+  state.inspectedTileId = null;
   renderSearchScreen();
+}
+
+export function closeSectorInspector() {
+  state.inspectedTileId = null;
+  state.pendingAssignment = null;
+  renderSearchScreen();
+}
+
+export function unassignCrewFromSector(volId) {
+  if (!state.commanderState || !state.missionState || state.executionTimer !== null) return;
+  const vol = state.commanderState.roster.find((v) => v.id === volId);
+  if (!vol) return;
+  if (vol.status === 'assigned' && vol.assignedTileId && vol.assignedTileId !== 'TH') {
+    vol.status = 'ready';
+    vol.assignedTileId = null;
+    vol.transitRemaining = 0;
+    vol.transitTotal = 0;
+    vol.transitStaminaCost = 0;
+    vol.routeWaypoints = [];
+    state.selectedVolunteerId = vol.id;
+    state.pendingAssignment = null;
+    renderSearchScreen();
+  }
 }
 
 /**
@@ -154,6 +180,9 @@ function appendMissionRadioLog(msg) {
 export function generatePullOutTransmission(vol, tile, wasTileCleared = false) {
   const volId = typeof vol === 'object' && vol ? vol.id : null;
   const volName = typeof vol === 'object' && vol ? vol.name : String(vol || 'Searcher');
+  const volGender = (typeof vol === 'object' && vol && (vol.gender === 'male' || vol.gender === 'female'))
+    ? vol.gender
+    : inferGenderFromName(volName);
   const risk = Math.max(1, Math.min(5, Number(tile.risk) || 1));
   const funnyChance = PULLOUT_FUNNY_CHANCE_BY_RISK[risk] ?? 0.25;
   const isFunny = Math.random() < funnyChance;
@@ -167,7 +196,11 @@ export function generatePullOutTransmission(vol, tile, wasTileCleared = false) {
   let overrideSubtext = 'No stat penalties • Keep searching';
 
   if (isFunny) {
-    story = pick(RADIO_PULLOUT_STORIES.funny)(tile.id);
+    const eligibleFunny = RADIO_PULLOUT_STORIES.funny.filter(
+      (entry) => entry.gender === 'neutral' || (volGender && entry.gender === volGender)
+    );
+    const chosenEntry = pick(eligibleFunny.length > 0 ? eligibleFunny : RADIO_PULLOUT_STORIES.funny);
+    story = typeof chosenEntry === 'function' ? chosenEntry(tile.id) : chosenEntry.build(tile.id);
   } else {
     tier = risk <= 2 ? 'low' : risk === 3 ? 'medium' : 'high';
     story = pick(RADIO_PULLOUT_STORIES.injuries[tier])(tile.id);
@@ -189,7 +222,7 @@ export function generatePullOutTransmission(vol, tile, wasTileCleared = false) {
     overrideSubtext = `Injured in field: ${penaltyText} (this mission)`;
   }
 
-  const tag = isFunny ? 'Pull-Out' : `Risk ${risk} Injury`;
+  const tag = isFunny ? 'Pulled Out - RTB' : `Injured - RTB (R:${risk})`;
   const logLine = `${volName} (${tile.id}, ${tag}): "${story}"`;
   const alert = {
     id: 'alert-' + Math.random().toString(36).slice(2, 9),
@@ -248,6 +281,7 @@ export function generatePullOutTransmission(vol, tile, wasTileCleared = false) {
           targetVol.assignedTileId = tile.id;
         }
 
+        targetVol.rtbReason = null;
         if (!isFunny && penalties) {
           targetVol.injuredInField = true;
           if (!targetVol.tempPenalties) {
@@ -273,11 +307,15 @@ export function generatePullOutTransmission(vol, tile, wasTileCleared = false) {
 
       // Standard acknowledgement: pull the searcher out of the field to HQ
       targetVol.status = 'injured';
+      targetVol.rtbReason = isFunny ? 'pulled_out' : 'injured';
       targetVol.assignedTileId = null;
       targetVol.location = 'HQ';
       targetVol.transitRemaining = 0;
       targetVol.routeWaypoints = [];
       updateSearchStatus(-12);
+      appendMissionRadioLog(
+        `IC → ${targetVol.name}: Copy, ${isFunny ? 'Pulled Out - RTB' : 'Injured - RTB'}.`
+      );
 
       const firstReady = state.commanderState.roster.find((v) => v.status === 'ready');
       state.selectedVolunteerId = firstReady ? firstReady.id : null;
@@ -594,6 +632,7 @@ export function startMission(report) {
     v.restGainPerMin = 0;
     v.transitStaminaCost = 0;
     v.injuredInField = false;
+    v.rtbReason = null;
     delete v.tempPenalties;
 
     const transitMins = getEffectiveTransitMinutes(v, baseHqTransit);
@@ -607,6 +646,7 @@ export function startMission(report) {
   });
   state.selectedVolunteerId = null;
   state.pendingAssignment = null;
+  state.inspectedTileId = null;
 
   // Build per-mission patients array linked to their assigned grid tiles
   const sourcePatients = Array.isArray(report.patients) && report.patients.length > 0
@@ -811,40 +851,57 @@ export function updateSearchStatus(delta) {
 }
 
 export function handleTileTap(tileId) {
-  if (!state.missionState || state.executionTimer !== null) return;
+  if (!state.missionState) return;
   const tile = state.missionState.tiles.find((t) => t.id === tileId);
-  if (!tile || tile.cleared) return;
+  if (!tile) return;
 
+  // While clock is running: allow inspecting any sector without interrupting execution
+  if (state.executionTimer !== null) {
+    state.inspectedTileId = state.inspectedTileId === tileId ? null : tileId;
+    renderSearchScreen();
+    return;
+  }
+
+  // Tapping an already-cleared sector simply opens/toggles Sector Info (no error toast)
+  if (tile.cleared) {
+    state.pendingAssignment = null;
+    state.inspectedTileId = state.inspectedTileId === tileId ? null : tileId;
+    renderSearchScreen();
+    return;
+  }
+
+  // Tapping a sector that already has an assigned searcher opens Sector Info (with quick Unassign option)
   const assignedHere = state.commanderState.roster.find((v) => v.assignedTileId === tileId);
   if (assignedHere) {
-    assignedHere.status = 'ready';
-    assignedHere.assignedTileId = null;
-    assignedHere.transitRemaining = 0;
-    assignedHere.transitTotal = 0;
-    assignedHere.routeWaypoints = [];
-    state.selectedVolunteerId = assignedHere.id;
     state.pendingAssignment = null;
+    state.inspectedTileId = state.inspectedTileId === tileId ? null : tileId;
     renderSearchScreen();
     return;
   }
 
+  // Tapping the already-previewed assignment target closes both preview & inspector
   if (state.pendingAssignment && state.pendingAssignment.tileId === tileId) {
     state.pendingAssignment = null;
+    state.inspectedTileId = null;
     renderSearchScreen();
     return;
   }
 
-  let vol = state.commanderState.roster.find((v) => v.id === state.selectedVolunteerId && v.status === 'ready');
-  if (!vol) {
-    vol = state.commanderState.roster.find((v) => v.status === 'ready');
-  }
+  // Always update Sector Info to the tapped tile
+  const vol = state.commanderState.roster.find(
+    (v) => v.id === state.selectedVolunteerId && v.status === 'ready'
+  );
 
   if (!vol) {
-    const mobilizing = state.commanderState.roster.some((v) => v.status === 'assigned' && v.assignedTileId === 'TH');
-    showToast(mobilizing ? 'Searchers must arrive at Trailhead first.' : 'All ready crew members are already assigned.');
+    // No ready searcher selected: inspect sector cleanly without showing an invalid assignment error
+    state.pendingAssignment = null;
+    state.inspectedTileId = state.inspectedTileId === tileId ? null : tileId;
+    renderSearchScreen();
     return;
   }
 
+  // Ready searcher IS selected: inspect tile AND open integrated Assignment Preview
+  state.inspectedTileId = tileId;
   state.selectedVolunteerId = vol.id;
   state.pendingAssignment = buildAssignmentPreview(vol, tileId);
   renderSearchScreen();
@@ -1259,6 +1316,24 @@ export function endMission(outcomeOrBool, reason) {
     cmd.consecutiveFailures = Math.min(maxStrikes, previousStreak + 1);
   }
 
+  // Snapshot mission crew statuses before resetting roster for After-Action Debrief
+  const crewSummary = cmd.roster.map((v) => {
+    let finalStatus = 'active';
+    if (v.status === 'injured') {
+      finalStatus = v.rtbReason === 'pulled_out' ? 'pulled_out_rtb' : 'injured_rtb';
+    } else if (v.injuredInField) {
+      finalStatus = 'injured_in_field';
+    }
+    return {
+      name: v.name,
+      type: v.type,
+      role: v.role || 'Local Volunteer',
+      finalStatus
+    };
+  });
+  const injuredRtbCount = crewSummary.filter((c) => c.finalStatus === 'injured_rtb').length;
+  const pulledOutRtbCount = crewSummary.filter((c) => c.finalStatus === 'pulled_out_rtb').length;
+
   // Reset field crew statuses, full stamina, and baseline stats before Strike 3 evaluation
   cmd.roster.forEach((v) => {
     const ms = Number.isFinite(Number(v.maxStamina))
@@ -1274,6 +1349,7 @@ export function endMission(outcomeOrBool, reason) {
     v.restGainPerMin = 0;
     v.transitStaminaCost = 0;
     v.status = 'ready';
+    v.rtbReason = null;
     v.assignedTileId = null;
     v.location = 'HQ';
     v.transitRemaining = 0;
@@ -1284,6 +1360,7 @@ export function endMission(outcomeOrBool, reason) {
     delete v.tempPenalties;
   });
   state.pendingAssignment = null;
+  state.inspectedTileId = null;
 
   // Allow negative money (debt): add pay without clamping to $0
   cmd.money = (cmd.money || 0) + pay;
@@ -1389,7 +1466,9 @@ export function endMission(outcomeOrBool, reason) {
     repType: rep.type,
     location: rep.location,
     previousStreak,
-    outcomeReason
+    outcomeReason,
+    injuredRtbCount,
+    pulledOutRtbCount
   };
 
   let reviewPool;
@@ -1439,7 +1518,10 @@ export function endMission(outcomeOrBool, reason) {
     departedCrew,
     nearWalkoutCrew,
     terminated,
-    terminationNotice
+    terminationNotice,
+    crewSummary,
+    injuredRtbCount,
+    pulledOutRtbCount
   };
   state.lastDebrief = debriefSummary;
 

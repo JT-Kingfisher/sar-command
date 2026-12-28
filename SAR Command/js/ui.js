@@ -6,8 +6,11 @@ import {
   SPECIALIST_TEMPLATES,
   WEATHER_TYPES,
   COUNTY_AGENCIES,
+  TERRAIN_META,
   getCommanderRank,
   getStaminaTier,
+  getSectorRatingLabel,
+  inferGenderFromName,
   formatClockHHMM,
   formatDuration,
   formatReportHours,
@@ -29,7 +32,8 @@ import {
 import {
   buildAssignmentPreview,
   getMostUrgentMissingPatient,
-  getEffectiveVolunteerStats
+  getEffectiveVolunteerStats,
+  getSectorModifiers
 } from './mapEngine.js';
 import {
   renderSearchMapCanvas,
@@ -413,12 +417,18 @@ export function hireCandidate(candId, hireType = 'employee') {
 
   const hiredMaxStm = Math.max(3, Math.min(8, Math.round(Number(cand.maxStamina) || (isVolunteer ? 4 : 6))));
 
+  const hiredGender = (cand.gender === 'male' || cand.gender === 'female')
+    ? cand.gender
+    : inferGenderFromName(cand.name);
+
   if (isVolunteer) {
     state.commanderState.roster.push({
       id: 'vol-' + Math.random().toString(36).slice(2, 9),
       name: cand.name,
+      gender: hiredGender,
       type: 'volunteer',
       status: 'ready',
+      rtbReason: null,
       assignedTileId: null,
       location: 'HQ',
       transitRemaining: 0,
@@ -439,10 +449,12 @@ export function hireCandidate(candId, hireType = 'employee') {
     state.commanderState.roster.push({
       id: 'emp-' + Math.random().toString(36).slice(2, 9),
       name: cand.name,
+      gender: hiredGender,
       type: 'employee',
       role: cand.role,
       specialty: cand.specialty,
       status: 'ready',
+      rtbReason: null,
       assignedTileId: null,
       location: 'HQ',
       transitRemaining: 0,
@@ -1316,6 +1328,7 @@ export function renderSearchScreen() {
     const assignedVol = state.commanderState.roster.find((v) => v.assignedTileId === tile.id);
     const readyVol = state.commanderState.roster.find((v) => v.status === 'ready' && v.location === tile.id);
     const isPreviewTarget = state.pendingAssignment && state.pendingAssignment.tileId === tile.id;
+    const isInspectedTile = state.inspectedTileId === tile.id;
     const tilePathPoints = !isPreviewTarget ? pathPointsByTile.get(tile.id) : null;
     const isAssumedQuad = Boolean(activeAssumedId && activeAssumedId === tile.id && !tile.cleared && !tile.found);
 
@@ -1326,6 +1339,7 @@ export function renderSearchScreen() {
     else if (isPreviewTarget) cls += ' tile-preview-target';
     else if (assignedVol) cls += ' tile-assigned';
     if (isAssumedQuad && !isPreviewTarget && !assignedVol) cls += ' tile-assumed';
+    if (isInspectedTile && !isPreviewTarget) cls += ' tile-inspected';
     div.className = cls;
 
     const riskColor = tile.risk >= 4 ? 'text-rose-400' : tile.risk === 3 ? 'text-amber-300' : 'text-emerald-400';
@@ -1406,6 +1420,109 @@ export function renderSearchScreen() {
   const logEl = document.getElementById('radio-log-lines');
   logEl.innerHTML = state.missionState.radioLog.map((line) => `<div class="truncate">${line}</div>`).join('');
 
+  // Selectable Quadrant / Sector Info Inspector (UI-Driven & Phase 5 Hex-Ready)
+  const sectorCard = document.getElementById('sector-info-card');
+  const inspectedTile = state.inspectedTileId
+    ? state.missionState.tiles.find((t) => t.id === state.inspectedTileId)
+    : null;
+  if (sectorCard) {
+    if (inspectedTile) {
+      const isPairedWithPreview = Boolean(
+        state.pendingAssignment && state.pendingAssignment.tileId === inspectedTile.id
+      );
+      sectorCard.className = isPairedWithPreview
+        ? 'bg-[#0f1620] border border-sky-500/45 rounded-xl px-2.5 py-2 space-y-1 shadow-md'
+        : 'bg-[#0f1620] border border-amber-500/60 rounded-xl p-2.5 space-y-1.5 shadow-lg';
+
+      const terrainTitle = TERRAIN_META[inspectedTile.terrain]?.title || 'Backcountry Sector';
+      document.getElementById('sector-info-title').textContent = `${inspectedTile.id} — ${terrainTitle}`;
+
+      const isAssumedInspected = Boolean(
+        activeAssumedId && activeAssumedId === inspectedTile.id && !inspectedTile.cleared && !inspectedTile.found
+      );
+      const assumedBadge = document.getElementById('sector-info-assumed');
+      if (assumedBadge) assumedBadge.classList.toggle('hidden', !isAssumedInspected);
+
+      const statusBadge = document.getElementById('sector-info-status');
+      if (statusBadge) {
+        if (inspectedTile.found) {
+          statusBadge.textContent = 'Patient Found ✓';
+          statusBadge.className = 'text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded border bg-emerald-950/90 border-emerald-500/70 text-emerald-300';
+        } else if (inspectedTile.cleared) {
+          statusBadge.textContent = 'Cleared ✓';
+          statusBadge.className = 'text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded border bg-emerald-950/75 border-emerald-700/60 text-emerald-300';
+        } else if (inspectedTile.progress > 0) {
+          statusBadge.textContent = `Searching ${Math.round(inspectedTile.progress)}%`;
+          statusBadge.className = 'text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded border bg-amber-950/80 border-amber-500/70 text-amber-300';
+        } else {
+          statusBadge.textContent = 'Uncleared';
+          statusBadge.className = 'text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded border bg-slate-800 border-slate-700 text-slate-300';
+        }
+      }
+
+      const diffLabel = getSectorRatingLabel(inspectedTile.difficulty);
+      const riskLabel = getSectorRatingLabel(inspectedTile.risk);
+      const diffCls = inspectedTile.difficulty >= 4 ? 'text-amber-300' : 'text-slate-100';
+      const riskCls = inspectedTile.risk >= 4 ? 'text-rose-400' : inspectedTile.risk === 3 ? 'text-amber-300' : 'text-emerald-400';
+      document.getElementById('sector-info-metrics').innerHTML = `
+        <span>Difficulty: <strong class="${diffCls}">${inspectedTile.difficulty}/5 ${diffLabel}</strong></span>
+        <span class="text-slate-600">&bull;</span>
+        <span>Crew Risk: <strong class="${riskCls}">${inspectedTile.risk}/5 ${riskLabel}</strong></span>
+      `;
+
+      const modsEl = document.getElementById('sector-info-modifiers');
+      if (modsEl) {
+        const mods = getSectorModifiers(inspectedTile);
+        const toneMap = {
+          emerald: 'bg-emerald-950/80 text-emerald-300 border-emerald-700/60',
+          sky: 'bg-sky-950/80 text-sky-300 border-sky-700/60',
+          amber: 'bg-amber-950/80 text-amber-300 border-amber-600/60',
+          rose: 'bg-rose-950/80 text-rose-300 border-rose-600/60'
+        };
+        if (mods.length > 0) {
+          modsEl.innerHTML = mods
+            .map((m) => `<span class="text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded border ${toneMap[m.tone] || toneMap.emerald}">${m.label}</span>`)
+            .join('');
+        } else {
+          modsEl.innerHTML = '<span class="text-[9px] font-mono-tac text-slate-500">Modifiers: Standard Conditions</span>';
+        }
+      }
+
+      const crewEl = document.getElementById('sector-info-crew');
+      if (crewEl) {
+        const sectorCrew = state.commanderState.roster.filter(
+          (v) => v.status !== 'injured' && (v.location === inspectedTile.id || v.assignedTileId === inspectedTile.id)
+        );
+        if (sectorCrew.length > 0) {
+          crewEl.innerHTML = '<span class="text-slate-500 uppercase font-bold text-[9px]">Crew:</span> ' + sectorCrew.map((v) => {
+            let roleText = 'Ready';
+            let pillCls = 'bg-emerald-950/80 text-emerald-300 border-emerald-700/60';
+            let unassignHtml = '';
+            if (v.status === 'resting') {
+              roleText = `Resting ${formatDuration(v.restMinutesRemaining || 0)}`;
+              pillCls = 'bg-sky-950/80 text-sky-300 border-sky-700/60';
+            } else if (v.status === 'assigned' && v.assignedTileId === inspectedTile.id) {
+              roleText = v.transitRemaining > 0
+                ? `En Route (${formatDuration(v.transitRemaining)})`
+                : `Searching ${Math.round(inspectedTile.progress)}%`;
+              pillCls = v.transitRemaining > 0
+                ? 'bg-amber-950/80 text-amber-300 border-amber-600/60'
+                : 'bg-orange-950/80 text-orange-300 border-orange-600/60';
+              if (state.executionTimer === null) {
+                unassignHtml = ` <button type="button" data-unassign-vol="${v.id}" class="ml-1 px-1 py-0.2 rounded bg-slate-900 border border-slate-600 text-[8px] text-slate-200 hover:text-white active:scale-95">Unassign</button>`;
+              }
+            }
+            return `<span class="inline-flex items-center px-1.5 py-0.5 rounded border text-[9px] font-mono-tac ${pillCls}">${v.name}: ${roleText}${unassignHtml}</span>`;
+          }).join('');
+        } else {
+          crewEl.innerHTML = '<span class="text-slate-500 text-[9px] font-mono-tac">Crew on Sector: None</span>';
+        }
+      }
+    } else {
+      sectorCard.classList.add('hidden');
+    }
+  }
+
   // Assignment Preview Panel
   const previewEl = document.getElementById('assignment-preview');
   if (previewEl) {
@@ -1441,7 +1558,7 @@ export function renderSearchScreen() {
     }
   }
 
-  // Idle Crew Field Rest Bar (shown when paused, no Assignment Preview, and selected Ready crew has < max stamina)
+  // Idle Crew Field Rest Bar (shown when paused, no Preview/Inspector open, and selected Ready crew has < max stamina)
   const idleRestBar = document.getElementById('idle-rest-bar');
   if (idleRestBar) {
     const selectedVol = state.commanderState.roster.find(
@@ -1454,6 +1571,7 @@ export function renderSearchScreen() {
     const canOfferIdleRest = Boolean(
       selectedVol &&
       !state.pendingAssignment &&
+      !state.inspectedTileId &&
       state.executionTimer === null &&
       selCurStm < selMaxStm - 0.01
     );
@@ -1476,11 +1594,12 @@ export function renderSearchScreen() {
 
   state.commanderState.roster.forEach((vol) => {
     const isSelected = vol.id === state.selectedVolunteerId && vol.status === 'ready';
+    const isPulledOutRtb = vol.status === 'injured' && vol.rtbReason === 'pulled_out';
     const statusStyles = {
       ready: 'text-emerald-400',
       assigned: 'text-amber-400',
       resting: 'text-sky-300',
-      injured: 'text-rose-400'
+      injured: isPulledOutRtb ? 'text-amber-400' : 'text-rose-400'
     };
     const locLabel = vol.location || 'HQ';
     const assignedTile = vol.assignedTileId && vol.assignedTileId !== 'TH'
@@ -1496,7 +1615,7 @@ export function renderSearchScreen() {
             : vol.transitRemaining > 0
               ? `Transit → ${vol.assignedTileId} (${formatDuration(vol.transitRemaining)})`
               : `Searching ${vol.assignedTileId} (${assignedTile ? Math.round(assignedTile.progress) : 0}%)`)
-      : 'Injured';
+      : isPulledOutRtb ? 'Pulled Out - RTB' : 'Injured - RTB';
 
     const effStats = getEffectiveVolunteerStats(vol);
     const baseTrv = vol.stats?.travelSpeed ?? 1;
@@ -1519,13 +1638,15 @@ export function renderSearchScreen() {
     card.className = `text-left p-2.5 rounded-xl border transition active:scale-[0.98] ${
       isSelected
         ? 'bg-emerald-950/50 border-emerald-500/80'
-        : vol.status === 'injured'
-          ? 'bg-rose-950/20 border-rose-900/50 opacity-70'
-          : vol.status === 'resting'
-            ? 'bg-sky-950/35 border-sky-500/60'
-            : isExhausted || vol.injuredInField
-              ? 'bg-amber-950/25 border-rose-600/65'
-              : 'bg-[#11161c] border-slate-700/80'
+        : isPulledOutRtb
+          ? 'bg-amber-950/20 border-amber-700/55 opacity-75'
+          : vol.status === 'injured'
+            ? 'bg-rose-950/20 border-rose-900/50 opacity-70'
+            : vol.status === 'resting'
+              ? 'bg-sky-950/35 border-sky-500/60'
+              : isExhausted || vol.injuredInField
+                ? 'bg-amber-950/25 border-rose-600/65'
+                : 'bg-[#11161c] border-slate-700/80'
     }`;
     card.innerHTML = `
       <div class="flex items-center justify-between gap-1">
@@ -1568,9 +1689,20 @@ export function renderSearchScreen() {
     card.addEventListener('click', () => {
       if (state.executionTimer !== null) return;
       if (vol.status === 'ready') {
-        state.selectedVolunteerId = vol.id;
-        if (state.pendingAssignment) {
-          state.pendingAssignment = buildAssignmentPreview(vol, state.pendingAssignment.tileId);
+        if (state.selectedVolunteerId === vol.id) {
+          state.selectedVolunteerId = null;
+          state.pendingAssignment = null;
+        } else {
+          state.selectedVolunteerId = vol.id;
+          if (state.pendingAssignment) {
+            state.pendingAssignment = buildAssignmentPreview(vol, state.pendingAssignment.tileId);
+          } else if (state.inspectedTileId) {
+            const iTile = state.missionState.tiles.find((t) => t.id === state.inspectedTileId);
+            const hasAssigned = state.commanderState.roster.some((r) => r.assignedTileId === state.inspectedTileId);
+            if (iTile && !iTile.cleared && !hasAssigned) {
+              state.pendingAssignment = buildAssignmentPreview(vol, iTile.id);
+            }
+          }
         }
         renderSearchScreen();
       } else if (vol.status === 'resting') {
@@ -1708,7 +1840,10 @@ export function renderDebriefScreen(summary) {
     adminQuote = '',
     penaltyNotes = [],
     departedCrew = null,
-    terminated = false
+    terminated = false,
+    crewSummary = [],
+    injuredRtbCount = 0,
+    pulledOutRtbCount = 0
   } = summary;
 
   const banner = document.getElementById('debrief-banner');
@@ -1739,7 +1874,9 @@ export function renderDebriefScreen(summary) {
     title.textContent = `${rescued.length} of ${totalPatients} Patients Rescued`;
     const savedNames = rescued.map((p) => p.name).join(', ');
     narrative.textContent = reason === 'injured_partial'
-      ? `Your crew rescued ${savedNames} before injuries forced a field withdrawal. Proportional salary and Influence awarded.`
+      ? (injuredRtbCount === 0 && pulledOutRtbCount > 0
+          ? `Your crew rescued ${savedNames} before early pull-outs ended the field search. Proportional salary and Influence awarded.`
+          : `Your crew rescued ${savedNames} before crew sidelining forced a field withdrawal. Proportional salary and Influence awarded.`)
       : reason === 'aborted_partial'
         ? `Operation aborted after extracting ${savedNames}. Proportional salary and Influence awarded.`
         : `Your crew saved ${savedNames} at ${rep.location}, though remaining survival windows closed. Proportional salary and Influence awarded.`;
@@ -1747,16 +1884,26 @@ export function renderDebriefScreen(summary) {
     banner.className = 'rounded-2xl p-5 text-center border bg-rose-950/40 border-rose-700/60';
     badge.className = 'inline-block text-[11px] font-mono-tac uppercase tracking-widest px-3 py-1 rounded-full mb-2 font-bold bg-rose-500/20 text-rose-300';
     badge.textContent = 'MISSION FAILED';
-    title.textContent = reason === 'injured'
-      ? 'Team Sidelined by Injuries'
-      : reason === 'aborted'
-        ? 'Operation Aborted'
-        : 'Search Window Closed';
-    narrative.textContent = reason === 'injured'
-      ? `All crew members were injured during the ${rep.type} search and had to be pulled from the field.`
-      : reason === 'aborted'
-        ? `You called off the search at ${rep.location} before locating any patients.`
-        : `The ${windowStr} survival window at ${rep.location} expired before anyone could be rescued.`;
+    const allPulledOut = reason === 'injured' && injuredRtbCount === 0 && pulledOutRtbCount > 0;
+    const mixedRtb = reason === 'injured' && injuredRtbCount > 0 && pulledOutRtbCount > 0;
+    title.textContent = allPulledOut
+      ? 'Team Pulled Out of Field'
+      : mixedRtb
+        ? 'Team Sidelined (Injuries & Pull-Outs)'
+        : reason === 'injured'
+          ? 'Team Sidelined by Injuries'
+          : reason === 'aborted'
+            ? 'Operation Aborted'
+            : 'Search Window Closed';
+    narrative.textContent = allPulledOut
+      ? `All crew members pulled out of the ${rep.type} search before the subject could be located.`
+      : mixedRtb
+        ? `Field injuries and early pull-outs sidelined your entire crew during the ${rep.type} search.`
+        : reason === 'injured'
+          ? `All crew members were injured during the ${rep.type} search and had to be pulled from the field.`
+          : reason === 'aborted'
+            ? `You called off the search at ${rep.location} before locating any patients.`
+            : `The ${windowStr} survival window at ${rep.location} expired before anyone could be rescued.`;
   }
 
   // Agency Administrator Review Card
@@ -1812,6 +1959,41 @@ export function renderDebriefScreen(summary) {
   } else {
     penaltyBoxEl.classList.add('hidden');
     penaltyBoxEl.innerHTML = '';
+  }
+
+  // Field Crew Summary (Injured - RTB vs. Pulled Out - RTB vs. Injured (In Field) vs. Active)
+  const debriefCrewList = document.getElementById('debrief-crew-list');
+  const debriefCrewCard = document.getElementById('debrief-crew-card');
+  if (debriefCrewList && debriefCrewCard) {
+    if (Array.isArray(crewSummary) && crewSummary.length > 0) {
+      debriefCrewCard.classList.remove('hidden');
+      debriefCrewList.innerHTML = crewSummary.map((member) => {
+        let badgeText = 'Cleared / Active';
+        let badgeCls = 'bg-emerald-950/80 text-emerald-300 border-emerald-700/60';
+        if (member.finalStatus === 'injured_rtb') {
+          badgeText = 'Injured - RTB';
+          badgeCls = 'bg-rose-950/85 text-rose-300 border-rose-600/70';
+        } else if (member.finalStatus === 'pulled_out_rtb') {
+          badgeText = 'Pulled Out - RTB';
+          badgeCls = 'bg-amber-950/85 text-amber-300 border-amber-600/70';
+        } else if (member.finalStatus === 'injured_in_field') {
+          badgeText = 'Injured (In Field)';
+          badgeCls = 'bg-rose-950/75 text-rose-200 border-rose-500/60';
+        }
+        return `
+          <div class="flex items-center justify-between gap-2 bg-[#0f141a] border border-slate-800/80 rounded-xl px-2.5 py-1.5">
+            <div class="min-w-0">
+              <span class="text-xs font-bold text-white truncate block">${member.name}</span>
+              <span class="text-[9px] font-mono-tac text-slate-400">${member.role}</span>
+            </div>
+            <span class="text-[10px] font-mono-tac font-bold px-2 py-0.5 rounded-md border shrink-0 ${badgeCls}">${badgeText}</span>
+          </div>
+        `;
+      }).join('');
+    } else {
+      debriefCrewCard.classList.add('hidden');
+      debriefCrewList.innerHTML = '';
+    }
   }
 
   // Stats Grid (Net Funds with itemized fine if applicable, plus Influence delta)

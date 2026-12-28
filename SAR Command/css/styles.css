@@ -150,6 +150,10 @@ html, body {
   background: rgba(56, 189, 248, 0.3);
   box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.55);
 }
+.quad-tile.tile-inspected {
+  box-shadow: inset 0 0 0 2px rgba(251, 191, 36, 0.92), 0 0 0 1px rgba(254, 243, 199, 0.45);
+  z-index: 12;
+}
 
 /* Intermediate Travel Path Multi-"x" Trail (5 small x's per tile, visible over uncleared & cleared tiles) */
 .tile-path-x {

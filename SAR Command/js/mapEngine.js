@@ -603,3 +603,50 @@ export function getDirectionAndProximity(fromTile, targetTile) {
 
   return { dir, prox };
 }
+
+/**
+ * Computes active environmental, gear/vehicle, and County Agency modifiers
+ * affecting a given sector tile (pure data-driven helper — Phase 5 Hex-ready).
+ */
+export function getSectorModifiers(tile) {
+  if (!tile || !state.missionState) return [];
+  const mods = [];
+
+  const wx = state.missionState.currentWeather;
+  if (wx && wx.id !== 'clear') {
+    const isSevere = wx.id === 'storm' || wx.id === 'winds';
+    mods.push({
+      label: `${wx.icon} ${wx.name}: ${wx.effectText}`,
+      tone: isSevere ? 'rose' : 'amber'
+    });
+  }
+
+  if (hasEquipment('vhf_radios')) {
+    mods.push({ label: 'VHF Radios (+18% Search)', tone: 'emerald' });
+  }
+  if (hasEquipment('trauma_med_kits')) {
+    mods.push({ label: 'Med Kits (-25% Risk)', tone: 'emerald' });
+  }
+  if (hasEquipment('trail_atv') && (tile.terrain === 'trail' || tile.terrain === 'meadow')) {
+    mods.push({ label: '4x4 ATV (-35% Travel)', tone: 'sky' });
+  }
+  if (hasEquipment('climbing_rig') && (tile.terrain === 'ridge' || tile.terrain === 'cave')) {
+    mods.push({ label: 'Climbing Rig (-30% Travel/Risk)', tone: 'sky' });
+  }
+  if (hasEquipment('thermal_drone') && (tile.terrain === 'timber' || tile.terrain === 'ridge')) {
+    mods.push({ label: 'Thermal Drone (+35% Search)', tone: 'emerald' });
+  }
+
+  const isFireMission = Boolean(
+    state.missionState.report?.type &&
+    (state.missionState.report.type.includes('Fire') || state.missionState.report.type.includes('Wildfire'))
+  );
+  if (
+    state.missionState.agencySupport?.fire &&
+    (isFireMission || tile.terrain === 'ridge' || tile.terrain === 'timber')
+  ) {
+    mods.push({ label: 'Fire Dept (-50% Risk)', tone: 'emerald' });
+  }
+
+  return mods;
+}

@@ -37,6 +37,8 @@ import {
   toggleExecuteMission,
   confirmPendingAssignment,
   cancelPendingAssignment,
+  closeSectorInspector,
+  unassignCrewFromSector,
   handleTileTap,
   stopExecutionLoop,
   clearRadioAlerts,
@@ -244,6 +246,12 @@ function initEventListeners() {
   document.getElementById('btn-execute-turn').addEventListener('click', toggleExecuteMission);
   document.getElementById('btn-preview-confirm').addEventListener('click', confirmPendingAssignment);
   document.getElementById('btn-preview-cancel').addEventListener('click', cancelPendingAssignment);
+  document.getElementById('btn-close-sector-info').addEventListener('click', closeSectorInspector);
+  document.getElementById('sector-info-crew').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-unassign-vol]');
+    if (!btn) return;
+    unassignCrewFromSector(btn.dataset.unassignVol);
+  });
 
   // Idle Field Rest Bar buttons
   document.getElementById('btn-idle-rest-quick').addEventListener('click', () => {

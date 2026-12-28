@@ -90,7 +90,12 @@ export function renderStagingCanvas() {
   const atHqVols = state.commanderState.roster.filter(
     (v) => v.status !== 'injured' && (v.location || 'HQ') === 'HQ' && (v.status === 'ready' || (state.missionState && state.missionState.minutesElapsed === 0))
   );
-  const injuredVols = state.commanderState.roster.filter((v) => v.status === 'injured');
+  const injuredRtbVols = state.commanderState.roster.filter(
+    (v) => v.status === 'injured' && v.rtbReason !== 'pulled_out'
+  );
+  const pulledOutRtbVols = state.commanderState.roster.filter(
+    (v) => v.status === 'injured' && v.rtbReason === 'pulled_out'
+  );
 
   atHqVols.slice(0, 10).forEach((vol, idx) => {
     const col = idx % 5;
@@ -101,17 +106,30 @@ export function renderStagingCanvas() {
     drawPixelResponder(ctx, vx, vy, isPro ? '#0284c7' : '#ea580c', isPro ? '#f8fafc' : '#facc15');
   });
 
-  injuredVols.slice(0, 3).forEach((vol, idx) => {
+  // Distinct staging markers: red medical cross for Injured - RTB, amber RTB badge for Pulled Out - RTB
+  injuredRtbVols.slice(0, 3).forEach((vol, idx) => {
     const mx = 118 + idx * 10;
     const my = 28;
     ctx.fillStyle = '#e2e8f0'; ctx.fillRect(mx, my, 8, 5);
     ctx.fillStyle = '#ef4444'; ctx.fillRect(mx + 3, my + 1, 2, 3);
+    ctx.fillRect(mx + 2, my + 2, 4, 1);
+  });
+  pulledOutRtbVols.slice(0, 3).forEach((vol, idx) => {
+    const mx = 118 + idx * 10;
+    const my = 20;
+    ctx.fillStyle = '#fef3c7'; ctx.fillRect(mx, my, 8, 5);
+    ctx.fillStyle = '#d97706'; ctx.fillRect(mx + 1, my + 1, 6, 3);
   });
 
   const hqLabel = document.getElementById('staging-hq-label');
   const volLabel = document.getElementById('staging-vol-count');
   if (hqLabel) hqLabel.textContent = `HQ STAGING: ${state.commanderState.station.name}`;
-  if (volLabel) volLabel.textContent = `${atHqVols.length} AT HQ`;
+  if (volLabel) {
+    const parts = [`${atHqVols.length} AT HQ`];
+    if (injuredRtbVols.length > 0) parts.push(`${injuredRtbVols.length} INJ-RTB`);
+    if (pulledOutRtbVols.length > 0) parts.push(`${pulledOutRtbVols.length} OUT-RTB`);
+    volLabel.textContent = parts.join(' • ');
+  }
 }
 
 /* 16-Bit Exterior Operations HQ Compound Renderer & Lightweight Ambient Loop */

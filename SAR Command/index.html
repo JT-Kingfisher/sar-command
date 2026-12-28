@@ -609,9 +609,34 @@
         </button>
       </div>
 
-      <!-- Bottom Thumb Bar: Volunteers + Execute -->
-      <footer class="bg-[#161e27] border-t border-slate-800 px-3 pt-2.5 pb-3 shrink-0 space-y-2.5">
-        <!-- Assignment Preview Bar (Shown when a target quadrant is tapped) -->
+      <!-- Bottom Thumb Bar: Sector Info + Preview + Volunteers + Execute -->
+      <footer class="bg-[#161e27] border-t border-slate-800 px-3 pt-2.5 pb-3 shrink-0 space-y-2">
+        <!-- Selectable Quadrant / Sector Info Inspector (UI-Driven, Hex-Ready) -->
+        <div id="sector-info-card" class="hidden bg-[#0f1620] border border-amber-500/60 rounded-xl p-2.5 space-y-1.5 shadow-lg">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
+              <span id="sector-info-title" class="text-xs font-extrabold text-white truncate">B3 &mdash; Steep Ridge</span>
+              <span id="sector-info-assumed" class="hidden text-[8px] font-mono-tac font-extrabold uppercase px-1.5 py-0.5 rounded bg-fuchsia-600/90 text-white border border-fuchsia-300/80 shrink-0">ASSUMED SECTOR</span>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span id="sector-info-status" class="text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded border bg-slate-800 border-slate-700 text-slate-300">Uncleared</span>
+              <button id="btn-close-sector-info" type="button" aria-label="Close Sector Info" class="w-5 h-5 rounded-md bg-slate-800 border border-slate-700 text-slate-300 hover:text-white text-xs font-bold leading-none flex items-center justify-center active:scale-95">
+                &times;
+              </button>
+            </div>
+          </div>
+          <div id="sector-info-metrics" class="text-[10px] font-mono-tac text-slate-200 flex items-center flex-wrap gap-x-2 gap-y-0.5">
+            <!-- Difficulty & Crew Risk populated by JS -->
+          </div>
+          <div id="sector-info-modifiers" class="flex items-center flex-wrap gap-1">
+            <!-- Active Weather / Gear / Agency modifiers populated by JS -->
+          </div>
+          <div id="sector-info-crew" class="text-[10px] font-mono-tac text-slate-300 pt-1 border-t border-slate-800/80 flex items-center flex-wrap gap-1.5">
+            <!-- Crew on Sector populated by JS -->
+          </div>
+        </div>
+
+        <!-- Assignment Preview Bar (Shown when a target quadrant is tapped with a Ready searcher) -->
         <div id="assignment-preview" class="hidden bg-[#0f1620] border border-sky-500/70 rounded-xl p-2.5 space-y-2 shadow-lg">
           <div class="flex items-center justify-between gap-2">
             <span id="preview-title" class="text-xs font-bold text-white truncate">Sam Vasquez &rarr; D2</span>
@@ -711,6 +736,14 @@
 
           <div id="debrief-penalty-box" class="hidden bg-[#0e141a] border border-rose-900/60 rounded-xl p-2.5 space-y-1 text-[11px] font-mono-tac text-rose-200 leading-snug">
             <!-- Populated dynamically when failure penalties apply -->
+          </div>
+        </div>
+
+        <!-- Field Crew Status Summary (Injured - RTB vs. Pulled Out - RTB vs. Active) -->
+        <div id="debrief-crew-card" class="bg-[#151c24] border border-slate-800 rounded-2xl p-3.5 space-y-2">
+          <div class="text-[10px] font-mono-tac uppercase tracking-wider text-slate-400 font-bold">Field Crew Summary</div>
+          <div id="debrief-crew-list" class="space-y-1.5">
+            <!-- Populated by renderDebriefScreen() -->
           </div>
         </div>
 
