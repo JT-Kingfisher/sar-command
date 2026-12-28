@@ -41,6 +41,7 @@ import {
   clearRadioAlerts,
   deployAgencySupport,
   handleRadioAlertChoice,
+  orderCrewRest,
   endMission
 } from './engine.js';
 
@@ -241,6 +242,32 @@ function initEventListeners() {
   document.getElementById('btn-execute-turn').addEventListener('click', toggleExecuteMission);
   document.getElementById('btn-preview-confirm').addEventListener('click', confirmPendingAssignment);
   document.getElementById('btn-preview-cancel').addEventListener('click', cancelPendingAssignment);
+
+  // Idle Field Rest Bar buttons
+  document.getElementById('btn-idle-rest-quick').addEventListener('click', () => {
+    if (!state.selectedVolunteerId || state.executionTimer !== null) return;
+    orderCrewRest(state.selectedVolunteerId, 'quick', null);
+  });
+  document.getElementById('btn-idle-rest-full').addEventListener('click', () => {
+    if (!state.selectedVolunteerId || state.executionTimer !== null) return;
+    orderCrewRest(state.selectedVolunteerId, 'full', null);
+  });
+
+  // Standing Orders Toggle (Check-In on Arrival vs. Auto-Search)
+  document.getElementById('btn-standing-checkin').addEventListener('click', () => {
+    if (!state.commanderState) return;
+    state.commanderState.standingOrders = 'checkin';
+    saveGame(false);
+    renderSearchScreen();
+    showToast('Standing Orders: Check-In on Arrival.');
+  });
+  document.getElementById('btn-standing-autosearch').addEventListener('click', () => {
+    if (!state.commanderState) return;
+    state.commanderState.standingOrders = 'autosearch';
+    saveGame(false);
+    renderSearchScreen();
+    showToast('Standing Orders: Auto-Search (low STM still checks in).');
+  });
 
   document.getElementById('btn-search-support').addEventListener('click', () => {
     if (!state.missionState) return;

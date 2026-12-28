@@ -583,9 +583,38 @@
           </div>
         </div>
 
+        <!-- Idle Crew Field Rest Bar (Shown when a Ready crew member below max stamina is selected) -->
+        <div id="idle-rest-bar" class="hidden bg-[#0f1720] border border-sky-600/50 rounded-xl px-2.5 py-2 space-y-1.5 shadow-md">
+          <div class="flex items-center justify-between gap-2">
+            <span id="idle-rest-label" class="text-[10px] font-mono-tac font-bold text-sky-300 truncate">Order Field Rest</span>
+            <span id="idle-rest-stm" class="text-[10px] font-mono-tac font-bold text-amber-300 shrink-0">STM 2.0/5</span>
+          </div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button id="btn-idle-rest-quick" type="button" class="btn-secondary py-1.5 px-2 rounded-lg text-[10px] font-mono-tac uppercase tracking-wide text-sky-200 border-sky-600/50">
+              Rest 20m (+1 STM)
+            </button>
+            <button id="btn-idle-rest-full" type="button" class="btn-secondary py-1.5 px-2 rounded-lg text-[10px] font-mono-tac uppercase tracking-wide text-emerald-200 border-emerald-600/50">
+              Full Rest 1h 30m
+            </button>
+          </div>
+        </div>
+
         <!-- Volunteer Cards Row (Scrolls cleanly for 3-10 crew members) -->
         <div id="search-volunteer-bar" class="grid grid-cols-2 gap-2 max-h-[136px] scroll-area pr-0.5">
           <!-- Volunteer & employee cards injected by JS -->
+        </div>
+
+        <!-- Standing Orders Toggle (Check-In on Arrival vs. Auto-Search) -->
+        <div class="flex items-center justify-between gap-2 bg-[#0f141a] border border-slate-800 rounded-xl px-2.5 py-1.5">
+          <span class="text-[9px] font-mono-tac uppercase tracking-wider text-slate-400 font-bold shrink-0">Standing Orders</span>
+          <div class="grid grid-cols-2 gap-1 bg-[#161e27] p-0.5 rounded-lg border border-slate-800">
+            <button id="btn-standing-checkin" type="button" class="px-2 py-1 rounded-md text-[9px] font-mono-tac font-bold uppercase tracking-wide bg-amber-400 text-slate-950 transition">
+              Check-In
+            </button>
+            <button id="btn-standing-autosearch" type="button" title="Arriving crew auto-search immediately unless stamina is <= 1.0" class="px-2 py-1 rounded-md text-[9px] font-mono-tac font-bold uppercase tracking-wide text-slate-400 hover:text-slate-200 transition">
+              Auto-Search
+            </button>
+          </div>
         </div>
 
         <!-- Primary Action Button: Execute (Smooth Minute-by-Minute Until Next Event) -->
@@ -785,7 +814,9 @@
             <p>Active missions run on a live <strong>HH:MM</strong> countdown clock so small differences in Travel Speed and Search Speed save real minutes:</p>
             <ul class="list-disc pl-4 mt-1.5 space-y-1 text-slate-300">
               <li><strong>Trailhead First:</strong> Crew mobilize from HQ to the Trailhead (<strong>TH</strong>) before entering the grid.</li>
-              <li><strong>Assignment Preview:</strong> Tap any quadrant to preview travel time, search duration, risk level, and active gear/vehicle/agency bonuses before confirming.</li>
+              <li><strong>Assignment Preview:</strong> Tap any quadrant to preview travel time, search duration, risk level, and active gear/vehicle/agency/fatigue modifiers before confirming.</li>
+              <li><strong>Stamina &amp; Resting:</strong> Each crew member has a <strong>Stamina (STM 3–8)</strong> pool that drains as they travel (~0.2/tile, 0.1 on trails/ATV) and search (~0.8/tile). Low stamina (&le;1.0) causes fatigue; <strong>0 STM</strong> causes heavy exhaustion penalties. Order a <strong>Quick Rest (20m, +1 STM)</strong> or <strong>Full Rest (1h 30m, Max STM)</strong> on arrival or from the Rest bar when idle.</li>
+              <li><strong>Arrival Check-Ins &amp; Standing Orders:</strong> Searchers radio in on sector arrival so you can choose <em>Start Searching</em>, <em>Rest</em>, or <em>Hold for Orders</em>. Toggle <strong>Standing Orders</strong> to <strong>Auto-Search</strong> to skip check-ins automatically (crew at &le;1.0 STM will still check in to ask for rest).</li>
               <li><strong>Single Execute Button:</strong> Tap <strong>Execute</strong> to smoothly advance time minute-by-minute until the next event (arrival, quadrant cleared, subject found, injury, or <strong>00:00</strong>). Tap again anytime to pause.</li>
               <li><strong>D (Difficulty 1–5) &amp; R (Risk 1–5):</strong> Higher Difficulty takes more minutes to clear; higher Risk increases crew injury chance.</li>
             </ul>

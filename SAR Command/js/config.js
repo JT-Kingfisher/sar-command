@@ -4,13 +4,25 @@
 export const CONFIG = {
   MINUTES_PER_TICK: 1,
   TICK_INTERVAL_MS: 24,
-  SAVE_VERSION: 4,
+  SAVE_VERSION: 5,
   STORAGE_KEY: 'sar_command_save_v1',
   DISPATCH_COUNT: 3,
   DISPATCH_REFRESH_COST: 50,
   ROSTER_REFRESH_COST: 100,
-  MAX_CONSECUTIVE_FAILURES: 4
+  MAX_CONSECUTIVE_FAILURES: 4,
+  REST_QUICK_MINUTES: 20,
+  REST_QUICK_GAIN: 1.0,
+  REST_FULL_MINUTES: 90,
+  STAMINA_LOW_THRESHOLD: 1.5,
+  STAMINA_FATIGUED_THRESHOLD: 1.0
 };
+
+export function getStaminaTier(maxStamina) {
+  const val = Number(maxStamina) || 4;
+  if (val >= 7) return 'High';
+  if (val >= 5) return 'Medium';
+  return 'Low';
+}
 
 // Commander Rank progression based on Influence
 export const COMMANDER_RANKS = [
@@ -135,24 +147,27 @@ export const EQUIPMENT_CATALOG = [
   }
 ];
 
-// Hireable Paid Employee Specialist Templates (3-5 stat range tailored to specialty)
+// Hireable Paid Employee Specialist Templates (3-5 stat range + 5-8 stamina tailored to specialty)
 export const SPECIALIST_TEMPLATES = [
   {
     role: 'Trail Tracker',
     specialty: 'Rapid Reconnaissance',
     statsRange: { travelSpeed: [4, 5], searchSpeed: [3, 4], capability: [3, 4] },
+    staminaRange: [5, 7],
     baseCost: 420
   },
   {
     role: 'Swiftwater Specialist',
     specialty: 'High-Risk Terrain',
     statsRange: { travelSpeed: [3, 4], searchSpeed: [3, 4], capability: [4, 5] },
+    staminaRange: [6, 8],
     baseCost: 520
   },
   {
     role: 'Alpine Medic',
     specialty: 'Technical & Critical Care',
     statsRange: { travelSpeed: [3, 4], searchSpeed: [4, 5], capability: [4, 5] },
+    staminaRange: [6, 8],
     baseCost: 640
   }
 ];
@@ -588,6 +603,23 @@ export function formatMoney(amount) {
   const absStr = Math.abs(n).toLocaleString();
   return n < 0 ? `-$${absStr}` : `$${absStr}`;
 }
+
+// Arrival Radio Check-In Transmission Pools (Fresh vs. Tired/Fatigued)
+export const RADIO_ARRIVAL_STORIES = {
+  fresh: [
+    (q) => `IC, I'm on sector at ${q} and feeling fresh. Ready to begin sweeping on your mark.`,
+    (q) => `Arrived at ${q}—good footing and clear sightlines. Standing by to start the grid search.`,
+    (q) => `Copy IC, boots are on the ground in ${q}. Pack's secure—want me to start sweeping now?`,
+    (q) => `Made it into ${q} ahead of schedule. Ready to comb the quadrant whenever you give the word.`,
+    (q) => `On position in ${q}, IC. Eyes sharp and radio clear—awaiting search orders.`
+  ],
+  tired: [
+    (q) => `Made it to ${q}, IC... legs are burning from that push. Could really use a quick breather before I sweep.`,
+    (q) => `On sector at ${q}, catching my breath—stamina's getting pretty low. Want me to rest up or push right in?`,
+    (q) => `Reached ${q}, IC. I'm dragging a bit after that hike—a 20-minute rest or full break would sharpen my sweep.`,
+    (q) => `In position at ${q}, running low on gas. I can search now if it's urgent, or take a rest first—your call, IC.`
+  ]
+};
 
 export const ROW_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 

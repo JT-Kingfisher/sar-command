@@ -7,6 +7,7 @@ import {
   WEATHER_TYPES,
   COUNTY_AGENCIES,
   getCommanderRank,
+  getStaminaTier,
   formatClockHHMM,
   formatDuration,
   formatReportHours,
@@ -265,6 +266,24 @@ export function renderCrewRoster() {
     `;
   };
 
+  const buildStaminaRow = (maxStamina) => {
+    const clamped = Math.max(3, Math.min(8, Math.round(Number(maxStamina) || 4)));
+    const tier = getStaminaTier(clamped);
+    const shortTier = tier === 'Medium' ? 'Med' : tier;
+    const fillClass = tier === 'High' ? 'bg-emerald-400' : tier === 'Medium' ? 'bg-amber-400' : 'bg-orange-400';
+    const textClass = tier === 'High' ? 'text-emerald-300' : tier === 'Medium' ? 'text-amber-300' : 'text-orange-300';
+    const pct = Math.round((clamped / 8) * 100);
+    return `
+      <div class="flex items-center gap-2 text-[10px] font-mono-tac">
+        <span class="w-8 text-slate-400 font-bold">STM</span>
+        <div class="flex-1 h-1.5 bg-slate-800 rounded-full overflow-hidden">
+          <div class="h-full ${fillClass} rounded-full" style="width:${pct}%"></div>
+        </div>
+        <span class="text-right font-bold ${textClass} shrink-0">${clamped} (${shortTier})</span>
+      </div>
+    `;
+  };
+
   const listEl = document.getElementById('roster-personnel-list');
   if (listEl) {
     listEl.innerHTML = '';
@@ -300,6 +319,7 @@ export function renderCrewRoster() {
           ${buildStatRow('TRV', stats.travelSpeed ?? 1, 'bg-sky-400')}
           ${buildStatRow('SRC', stats.searchSpeed ?? 1, 'bg-amber-400')}
           ${buildStatRow('CAP', stats.capability ?? 1, 'bg-emerald-400')}
+          ${buildStaminaRow(member.maxStamina ?? (isEmp ? 6 : 4))}
         </div>
       `;
       listEl.appendChild(card);
@@ -348,6 +368,7 @@ export function renderCrewRoster() {
           ${buildStatRow('TRV', cand.stats.travelSpeed, 'bg-sky-400')}
           ${buildStatRow('SRC', cand.stats.searchSpeed, 'bg-amber-400')}
           ${buildStatRow('CAP', cand.stats.capability, 'bg-emerald-400')}
+          ${buildStaminaRow(cand.maxStamina ?? (hireType === 'employee' ? 6 : 4))}
         </div>
         ${btnHtml}
       `;
@@ -379,6 +400,8 @@ export function hireCandidate(candId, hireType = 'employee') {
 
   state.commanderState.money -= cand.cost;
 
+  const hiredMaxStm = Math.max(3, Math.min(8, Math.round(Number(cand.maxStamina) || (isVolunteer ? 4 : 6))));
+
   if (isVolunteer) {
     state.commanderState.roster.push({
       id: 'vol-' + Math.random().toString(36).slice(2, 9),
@@ -389,8 +412,15 @@ export function hireCandidate(candId, hireType = 'employee') {
       location: 'HQ',
       transitRemaining: 0,
       transitTotal: 0,
+      transitStaminaCost: 0,
       hqLegHours: 0,
       routeWaypoints: [],
+      maxStamina: hiredMaxStm,
+      staminaTier: getStaminaTier(hiredMaxStm),
+      currentStamina: hiredMaxStm,
+      restMinutesRemaining: 0,
+      restType: null,
+      restResumeTileId: null,
       stats: { ...cand.stats }
     });
     state.volunteerCandidates.splice(idx, 1, createVolunteerCandidate());
@@ -406,8 +436,15 @@ export function hireCandidate(candId, hireType = 'employee') {
       location: 'HQ',
       transitRemaining: 0,
       transitTotal: 0,
+      transitStaminaCost: 0,
       hqLegHours: 0,
       routeWaypoints: [],
+      maxStamina: hiredMaxStm,
+      staminaTier: getStaminaTier(hiredMaxStm),
+      currentStamina: hiredMaxStm,
+      restMinutesRemaining: 0,
+      restType: null,
+      restResumeTileId: null,
       stats: { ...cand.stats }
     });
     const tpl = SPECIALIST_TEMPLATES.find((t) => t.role === cand.role) || SPECIALIST_TEMPLATES[0];
@@ -1250,6 +1287,35 @@ export function renderSearchScreen() {
     }
   }
 
+  // Idle Crew Field Rest Bar (shown when paused, no Assignment Preview, and selected Ready crew has < max stamina)
+  const idleRestBar = document.getElementById('idle-rest-bar');
+  if (idleRestBar) {
+    const selectedVol = state.commanderState.roster.find(
+      (v) => v.id === state.selectedVolunteerId && v.status === 'ready'
+    );
+    const selMaxStm = selectedVol ? (selectedVol.maxStamina || 4) : 4;
+    const selCurStm = selectedVol && Number.isFinite(Number(selectedVol.currentStamina))
+      ? Number(selectedVol.currentStamina)
+      : selMaxStm;
+    const canOfferIdleRest = Boolean(
+      selectedVol &&
+      !state.pendingAssignment &&
+      state.executionTimer === null &&
+      selCurStm < selMaxStm - 0.01
+    );
+    if (canOfferIdleRest) {
+      idleRestBar.classList.remove('hidden');
+      document.getElementById('idle-rest-label').textContent = `Field Rest — ${selectedVol.name}`;
+      const stmLabel = document.getElementById('idle-rest-stm');
+      stmLabel.textContent = `STM ${selCurStm.toFixed(1)}/${selMaxStm}`;
+      stmLabel.className = `text-[10px] font-mono-tac font-bold shrink-0 ${
+        selCurStm <= 0 ? 'text-rose-400' : selCurStm <= 1.5 ? 'text-amber-300' : 'text-emerald-300'
+      }`;
+    } else {
+      idleRestBar.classList.add('hidden');
+    }
+  }
+
   // Volunteer Bar
   const volBar = document.getElementById('search-volunteer-bar');
   volBar.innerHTML = '';
@@ -1259,6 +1325,7 @@ export function renderSearchScreen() {
     const statusStyles = {
       ready: 'text-emerald-400',
       assigned: 'text-amber-400',
+      resting: 'text-sky-300',
       injured: 'text-rose-400'
     };
     const locLabel = vol.location || 'HQ';
@@ -1267,6 +1334,8 @@ export function renderSearchScreen() {
       : null;
     const statusLabel =
       vol.status === 'ready' ? `Ready @ ${locLabel}`
+      : vol.status === 'resting'
+        ? `Resting ${formatDuration(vol.restMinutesRemaining || 0)}`
       : vol.status === 'assigned'
         ? (vol.assignedTileId === 'TH'
             ? `HQ → TH (${formatDuration(vol.transitRemaining)})`
@@ -1283,6 +1352,14 @@ export function renderSearchScreen() {
     const srcCls = effStats.searchSpeed < baseSrc ? 'text-rose-400' : 'text-slate-200';
     const capCls = effStats.capability < baseCap ? 'text-rose-400' : 'text-slate-200';
 
+    const maxStm = vol.maxStamina || 4;
+    const curStm = Number.isFinite(Number(vol.currentStamina)) ? Number(vol.currentStamina) : maxStm;
+    const stmPct = Math.max(0, Math.min(100, Math.round((curStm / Math.max(1, maxStm)) * 100)));
+    const isExhausted = curStm <= 0 && vol.status !== 'injured';
+    const isLowStm = curStm > 0 && curStm <= (CONFIG.STAMINA_LOW_THRESHOLD ?? 1.5);
+    const stmBarClass = curStm <= 0 ? 'bg-rose-500' : isLowStm ? 'bg-amber-400' : 'bg-emerald-400';
+    const stmTextClass = curStm <= 0 ? 'text-rose-400' : isLowStm ? 'text-amber-300' : 'text-emerald-300';
+
     const card = document.createElement('button');
     card.type = 'button';
     card.className = `text-left p-2.5 rounded-xl border transition active:scale-[0.98] ${
@@ -1290,9 +1367,11 @@ export function renderSearchScreen() {
         ? 'bg-emerald-950/50 border-emerald-500/80'
         : vol.status === 'injured'
           ? 'bg-rose-950/20 border-rose-900/50 opacity-70'
-          : vol.injuredInField
-            ? 'bg-amber-950/25 border-amber-600/70'
-            : 'bg-[#11161c] border-slate-700/80'
+          : vol.status === 'resting'
+            ? 'bg-sky-950/35 border-sky-500/60'
+            : isExhausted || vol.injuredInField
+              ? 'bg-amber-950/25 border-rose-600/65'
+              : 'bg-[#11161c] border-slate-700/80'
     }`;
     card.innerHTML = `
       <div class="flex items-center justify-between gap-1">
@@ -1303,13 +1382,28 @@ export function renderSearchScreen() {
         </div>
       </div>
       <div class="flex items-center justify-between gap-1 mt-0.5">
-        <span class="text-[10px] font-mono-tac ${statusStyles[vol.status]} font-semibold truncate">
+        <span class="text-[10px] font-mono-tac ${statusStyles[vol.status] || 'text-slate-300'} font-semibold truncate">
           ${statusLabel}
         </span>
-        ${vol.injuredInField && vol.status !== 'injured'
-          ? '<span class="text-[8px] font-mono-tac font-bold uppercase px-1 py-0.5 rounded bg-rose-950/90 text-rose-300 border border-rose-600/60 shrink-0 whitespace-nowrap">Injured (In Field)</span>'
-          : ''
-        }
+        <div class="flex items-center gap-1 shrink-0">
+          ${isExhausted
+            ? '<span class="text-[7px] font-mono-tac font-bold uppercase px-1 py-0.5 rounded bg-rose-600 text-white shrink-0">EXHAUSTED</span>'
+            : ''
+          }
+          ${vol.injuredInField && vol.status !== 'injured'
+            ? '<span class="text-[7px] font-mono-tac font-bold uppercase px-1 py-0.5 rounded bg-rose-950/90 text-rose-300 border border-rose-600/60 shrink-0 whitespace-nowrap">Injured (In Field)</span>'
+            : ''
+          }
+        </div>
+      </div>
+      <div class="mt-1 space-y-0.5">
+        <div class="flex items-center justify-between text-[8px] font-mono-tac">
+          <span class="text-slate-500 font-bold">STM</span>
+          <span class="${stmTextClass} font-bold">${curStm.toFixed(1)}/${maxStm}</span>
+        </div>
+        <div class="w-full h-1 bg-slate-900 rounded-full overflow-hidden">
+          <div class="h-full ${stmBarClass} rounded-full transition-all" style="width:${stmPct}%"></div>
+        </div>
       </div>
       <div class="flex items-center gap-1.5 mt-1 pt-1 border-t border-slate-800/80 text-[9px] font-mono-tac text-slate-400">
         <span title="Travel Speed (1-5): Reduces transit time">TRV:<strong class="${trvCls}">${effStats.travelSpeed}</strong></span>
@@ -1325,6 +1419,18 @@ export function renderSearchScreen() {
           state.pendingAssignment = buildAssignmentPreview(vol, state.pendingAssignment.tileId);
         }
         renderSearchScreen();
+      } else if (vol.status === 'resting') {
+        // Tapping a resting volunteer while paused cancels rest and returns them to ready
+        vol.status = 'ready';
+        vol.restMinutesRemaining = 0;
+        vol.restType = null;
+        vol.restResumeTileId = null;
+        vol.restStaminaTarget = null;
+        vol.restGainPerMin = 0;
+        state.selectedVolunteerId = vol.id;
+        state.pendingAssignment = null;
+        showToast(`${vol.name} ended rest early (STM ${curStm.toFixed(1)}/${maxStm}).`);
+        renderSearchScreen();
       } else if (vol.status === 'assigned') {
         if (vol.assignedTileId === 'TH') {
           showToast('Searchers must arrive at Trailhead first.');
@@ -1335,6 +1441,7 @@ export function renderSearchScreen() {
         vol.assignedTileId = null;
         vol.transitRemaining = 0;
         vol.transitTotal = 0;
+        vol.transitStaminaCost = 0;
         vol.routeWaypoints = [];
         state.selectedVolunteerId = vol.id;
         state.pendingAssignment = null;
@@ -1344,12 +1451,27 @@ export function renderSearchScreen() {
     volBar.appendChild(card);
   });
 
-  // Single Execute Button state
+  // Standing Orders toggle state
+  const standingMode = state.commanderState.standingOrders === 'autosearch' ? 'autosearch' : 'checkin';
+  const btnCheckIn = document.getElementById('btn-standing-checkin');
+  const btnAutoSearch = document.getElementById('btn-standing-autosearch');
+  if (btnCheckIn && btnAutoSearch) {
+    btnCheckIn.className = standingMode === 'checkin'
+      ? 'px-2 py-1 rounded-md text-[9px] font-mono-tac font-bold uppercase tracking-wide bg-amber-400 text-slate-950 transition'
+      : 'px-2 py-1 rounded-md text-[9px] font-mono-tac font-bold uppercase tracking-wide text-slate-400 hover:text-slate-200 transition';
+    btnAutoSearch.className = standingMode === 'autosearch'
+      ? 'px-2 py-1 rounded-md text-[9px] font-mono-tac font-bold uppercase tracking-wide bg-emerald-400 text-slate-950 transition'
+      : 'px-2 py-1 rounded-md text-[9px] font-mono-tac font-bold uppercase tracking-wide text-slate-400 hover:text-slate-200 transition';
+  }
+
+  // Single Execute Button state (enabled when any crew is assigned OR resting)
   const btnExec = document.getElementById('btn-execute-turn');
   if (btnExec) {
     const isRunning = state.executionTimer !== null;
-    const anyAssigned = state.commanderState.roster.some((v) => v.status === 'assigned' && v.assignedTileId);
-    btnExec.disabled = !isRunning && !anyAssigned;
+    const anyActive = state.commanderState.roster.some(
+      (v) => (v.status === 'assigned' && v.assignedTileId) || v.status === 'resting'
+    );
+    btnExec.disabled = !isRunning && !anyActive;
     btnExec.className = `${isRunning ? 'btn-secondary' : 'btn-primary'} w-full py-3 rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-1.5`;
     btnExec.innerHTML = isRunning
       ? '<span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span><span>Running... (Tap to Pause)</span>'
@@ -1725,7 +1847,51 @@ export function renderActiveRadioAlert(alert) {
   actionsEl.innerHTML = '';
 
   const overrideChoice = choices.find((c) => typeof c.influenceCost === 'number');
-  if (overrideChoice) {
+  if (alert.layout === 'arrival') {
+    const startChoice = choices.find((c) => c.role === 'start_search') || choices[0];
+    const restChoices = choices.filter((c) => c.role === 'rest');
+    const holdChoice = choices.find((c) => c.role === 'hold');
+
+    actionsEl.className = 'space-y-2 pt-0.5';
+
+    // 1. Primary Action: Start Searching (bold yellow btn-primary)
+    if (startChoice) {
+      const startBtn = document.createElement('button');
+      startBtn.type = 'button';
+      startBtn.dataset.radioChoice = startChoice.id;
+      startBtn.textContent = startChoice.label;
+      startBtn.className = 'btn-primary w-full py-2.5 px-3 rounded-xl text-xs font-mono-tac uppercase tracking-wider';
+      actionsEl.appendChild(startBtn);
+    }
+
+    // 2. Two Crisp Rest Options: Quick Rest (20m) & Full Rest (1h 30m)
+    if (restChoices.length > 0) {
+      const restRow = document.createElement('div');
+      restRow.className = 'grid grid-cols-2 gap-2';
+      restChoices.forEach((rc) => {
+        const rBtn = document.createElement('button');
+        rBtn.type = 'button';
+        rBtn.dataset.radioChoice = rc.id;
+        rBtn.disabled = Boolean(rc.disabled);
+        rBtn.textContent = rc.disabled ? `${rc.label.split(' ')[0]} (Full STM)` : rc.label;
+        rBtn.className = rc.disabled
+          ? 'btn-secondary py-2 px-2 rounded-xl text-[10px] font-mono-tac uppercase tracking-wide opacity-45 cursor-not-allowed truncate'
+          : 'btn-secondary py-2 px-2 rounded-xl text-[10px] font-mono-tac uppercase tracking-wide text-sky-200 border-sky-600/50 truncate';
+        restRow.appendChild(rBtn);
+      });
+      actionsEl.appendChild(restRow);
+    }
+
+    // 3. Hold for Orders (keeps mission clock paused)
+    if (holdChoice) {
+      const holdBtn = document.createElement('button');
+      holdBtn.type = 'button';
+      holdBtn.dataset.radioChoice = holdChoice.id;
+      holdBtn.textContent = holdChoice.label;
+      holdBtn.className = 'btn-secondary w-full py-2 px-3 rounded-xl text-[11px] font-mono-tac uppercase tracking-wide text-slate-300';
+      actionsEl.appendChild(holdBtn);
+    }
+  } else if (overrideChoice) {
     const standardChoices = choices.filter((c) => c !== overrideChoice);
     const currentInf = state.commanderState?.influence || 0;
     const canAfford = currentInf >= overrideChoice.influenceCost;

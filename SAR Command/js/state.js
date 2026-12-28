@@ -10,6 +10,7 @@ import {
   EVENT_TEMPLATES,
   REGIONAL_INJURY_PROFILES,
   getCommanderRank,
+  getStaminaTier,
   randInt,
   pick,
   generatePersonName
@@ -33,7 +34,8 @@ export const state = {
   radioAlertQueue: [],
   activeRadioAlert: null,
   pendingMissionEnd: null,
-  lastDebrief: null
+  lastDebrief: null,
+  holdRequestedInBatch: false
 };
 
 let toastNotifier = null;
@@ -76,6 +78,7 @@ export function createNewCommanderState(commanderName, townName) {
     patientsRescued: 0,
     firstMissionDone: false,
     dispatchRefreshedThisCycle: false,
+    standingOrders: 'checkin',
     station: {
       name: 'Small Operations Shack',
       level: 1,
@@ -108,20 +111,36 @@ export function createNewCommanderState(commanderName, townName) {
 }
 
 /**
- * Generates an individual volunteer object with modest randomized baseline stats (1-3).
+ * Rolls max stamina for a Local Volunteer (Low 3-4 most common, Medium 5-6 for stronger locals).
+ */
+function rollVolunteerMaxStamina() {
+  return Math.random() < 0.65 ? randInt(3, 4) : randInt(5, 6);
+}
+
+/**
+ * Generates an individual volunteer object with modest randomized baseline stats (1-3)
+ * and Low/Medium max stamina (3-6).
  */
 export function createVolunteer(id) {
+  const maxStamina = rollVolunteerMaxStamina();
   return {
     id,
     name: generatePersonName(),
     type: 'volunteer',
-    status: 'ready', // 'ready' | 'assigned' | 'injured'
+    status: 'ready', // 'ready' | 'assigned' | 'resting' | 'injured'
     assignedTileId: null,
     location: 'HQ',
     transitRemaining: 0,
     transitTotal: 0,
+    transitStaminaCost: 0,
     hqLegHours: 0,
     routeWaypoints: [],
+    maxStamina,
+    staminaTier: getStaminaTier(maxStamina),
+    currentStamina: maxStamina,
+    restMinutesRemaining: 0,
+    restType: null,
+    restResumeTileId: null,
     stats: {
       travelSpeed: randInt(1, 3),
       searchSpeed: randInt(1, 3),
@@ -131,13 +150,15 @@ export function createVolunteer(id) {
 }
 
 /**
- * Builds a single hireable SAR specialist candidate from a template.
+ * Builds a single hireable SAR specialist candidate from a template (Medium-High stamina 5-8).
  */
 export function createSpecialistCandidate(tpl) {
   const travelSpeed = randInt(tpl.statsRange.travelSpeed[0], tpl.statsRange.travelSpeed[1]);
   const searchSpeed = randInt(tpl.statsRange.searchSpeed[0], tpl.statsRange.searchSpeed[1]);
   const capability = randInt(tpl.statsRange.capability[0], tpl.statsRange.capability[1]);
-  const statBonus = (travelSpeed + searchSpeed + capability - 10) * 45;
+  const stamRange = Array.isArray(tpl.staminaRange) ? tpl.staminaRange : [5, 7];
+  const maxStamina = randInt(stamRange[0], stamRange[1]);
+  const statBonus = (travelSpeed + searchSpeed + capability - 10) * 45 + Math.max(0, maxStamina - 6) * 30;
   const cost = Math.round((tpl.baseCost + Math.max(0, statBonus)) / 10) * 10;
 
   return {
@@ -146,6 +167,8 @@ export function createSpecialistCandidate(tpl) {
     role: tpl.role,
     specialty: tpl.specialty,
     cost,
+    maxStamina,
+    staminaTier: getStaminaTier(maxStamina),
     stats: { travelSpeed, searchSpeed, capability }
   };
 }
@@ -158,14 +181,15 @@ export function generateHireableCandidates() {
 }
 
 /**
- * Builds a single local volunteer candidate (1-3 stat scale, low $60-$120 onboarding fee).
+ * Builds a single local volunteer candidate (1-3 stat scale, Low/Medium stamina, low $60-$120 onboarding fee).
  */
 export function createVolunteerCandidate() {
   const travelSpeed = randInt(1, 3);
   const searchSpeed = randInt(1, 3);
   const capability = randInt(1, 3);
+  const maxStamina = rollVolunteerMaxStamina();
   const statTotal = travelSpeed + searchSpeed + capability;
-  const cost = Math.max(60, Math.min(120, Math.round((60 + (statTotal - 3) * 10) / 10) * 10));
+  const cost = Math.max(60, Math.min(120, Math.round((60 + (statTotal - 3) * 8 + (maxStamina - 3) * 6) / 10) * 10));
 
   return {
     id: 'vcand-' + Math.random().toString(36).slice(2, 9),
@@ -174,6 +198,8 @@ export function createVolunteerCandidate() {
     role: 'Local Volunteer',
     background: pick(VOLUNTEER_BACKGROUNDS),
     cost,
+    maxStamina,
+    staminaTier: getStaminaTier(maxStamina),
     stats: { travelSpeed, searchSpeed, capability }
   };
 }
@@ -388,11 +414,24 @@ export function loadSavedGame() {
       : 0;
     parsed.firstMissionDone = Boolean(parsed.firstMissionDone);
     parsed.dispatchRefreshedThisCycle = Boolean(parsed.dispatchRefreshedThisCycle);
+    parsed.standingOrders = parsed.standingOrders === 'autosearch' ? 'autosearch' : 'checkin';
     parsed.rank = getCommanderRank(parsed.influence).title;
 
-    // Ensure no temporary mission-only injury overrides leak across loads
+    // Ensure clean stamina baseline and no temporary mission-only overrides leak across loads
     parsed.roster.forEach((v) => {
       if (v && typeof v === 'object') {
+        const ms = Number.isFinite(Number(v.maxStamina))
+          ? Math.max(3, Math.min(8, Math.round(Number(v.maxStamina))))
+          : (v.type === 'employee' ? 6 : 4);
+        v.maxStamina = ms;
+        v.staminaTier = getStaminaTier(ms);
+        v.currentStamina = ms;
+        v.restMinutesRemaining = 0;
+        v.restType = null;
+        v.restResumeTileId = null;
+        v.restStaminaTarget = null;
+        v.restGainPerMin = 0;
+        v.transitStaminaCost = 0;
         v.injuredInField = false;
         delete v.tempPenalties;
       }

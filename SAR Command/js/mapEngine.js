@@ -1,4 +1,4 @@
-import { ROW_LETTERS, randInt, pick } from './config.js';
+import { CONFIG, ROW_LETTERS, randInt, pick } from './config.js';
 import { state, hasEquipment } from './state.js';
 
 /* =======================================================
@@ -248,13 +248,70 @@ export function getEffectiveVolunteerStats(volunteer) {
 }
 
 /**
- * Effective transit minutes adjusted by volunteer Travel Speed (1-5).
+ * Returns fatigue/exhaustion multipliers based on a volunteer's currentStamina.
+ * - Fresh (> 1.0): no penalty
+ * - Fatigued (<= 1.0): +10% travel time, -20% search speed, +10% risk
+ * - Exhausted (<= 0):  +35% travel time, -50% search speed, +25% risk
+ */
+export function getStaminaModifiers(volunteer) {
+  const maxStm = Number.isFinite(Number(volunteer?.maxStamina)) ? Number(volunteer.maxStamina) : 4;
+  const curStm = Number.isFinite(Number(volunteer?.currentStamina)) ? Number(volunteer.currentStamina) : maxStm;
+  if (curStm <= 0) {
+    return { state: 'exhausted', travelMult: 1.35, searchMult: 0.50, riskMult: 1.25 };
+  }
+  if (curStm <= (CONFIG.STAMINA_FATIGUED_THRESHOLD ?? 1.0)) {
+    return { state: 'fatigued', travelMult: 1.10, searchMult: 0.80, riskMult: 1.10 };
+  }
+  return { state: 'fresh', travelMult: 1.0, searchMult: 1.0, riskMult: 1.0 };
+}
+
+/**
+ * Computes total stamina drained across a multi-tile travel path:
+ * ~0.2 per quadrant step (0.1 on trails or ATV-assisted trails/meadows).
+ */
+export function computeRouteStaminaCost(waypoints) {
+  if (!Array.isArray(waypoints) || waypoints.length < 2 || !state.missionState) return 0;
+  let total = 0;
+  for (let i = 1; i < waypoints.length; i++) {
+    const id = waypoints[i];
+    if (id === 'TH' || id === 'HQ') continue;
+    const tile = state.missionState.tiles.find((t) => t.id === id);
+    if (!tile) {
+      total += 0.2;
+      continue;
+    }
+    const isEasyStep =
+      tile.terrain === 'trail' ||
+      ((tile.terrain === 'trail' || tile.terrain === 'meadow') && hasEquipment('trail_atv'));
+    total += isEasyStep ? 0.1 : 0.2;
+  }
+  return total;
+}
+
+/**
+ * Full-quadrant stamina cost (0% -> 100% search), averaging ~0.8 scaled lightly by difficulty/terrain.
+ */
+export function getQuadrantSearchStaminaCost(tile) {
+  if (!tile) return 0.8;
+  const byDiff = { 1: 0.65, 2: 0.75, 3: 0.80, 4: 0.90, 5: 1.00 };
+  let cost = byDiff[tile.difficulty] ?? 0.80;
+  if (tile.terrain === 'ridge' || tile.terrain === 'cave') {
+    cost = Math.min(1.05, cost + 0.08);
+  } else if (tile.terrain === 'meadow' || tile.terrain === 'trail') {
+    cost = Math.max(0.60, cost - 0.05);
+  }
+  return cost;
+}
+
+/**
+ * Effective transit minutes adjusted by volunteer Travel Speed (1-5) and Stamina fatigue.
  */
 export function getEffectiveTransitMinutes(volunteer, baseMinutes) {
   if (baseMinutes <= 0) return 0;
   const travelSpeed = getEffectiveVolunteerStats(volunteer).travelSpeed;
   const mult = Math.max(0.55, 1 - (travelSpeed - 2) * 0.14);
-  return Math.max(5, Math.round(baseMinutes * mult));
+  const stmMult = getStaminaModifiers(volunteer).travelMult;
+  return Math.max(5, Math.round(baseMinutes * mult * stmMult));
 }
 
 /**
@@ -295,7 +352,8 @@ export function getSearchGainPerMinute(volunteer, tile) {
     mult *= 1.35;
   }
   const wxSearchMult = state.missionState?.currentWeather?.searchMult ?? 1.0;
-  mult *= wxSearchMult;
+  const stmSearchMult = getStaminaModifiers(volunteer).searchMult;
+  mult *= wxSearchMult * stmSearchMult;
   return (basePerHour * mult) / 60;
 }
 
@@ -322,7 +380,8 @@ export function getEffectiveHourlyRisk(volunteer, tile) {
     eff *= 0.50;
   }
   const wxRiskMult = state.missionState?.currentWeather?.riskMult ?? 1.0;
-  eff *= wxRiskMult;
+  const stmRiskMult = getStaminaModifiers(volunteer).riskMult;
+  eff *= wxRiskMult * stmRiskMult;
   return Math.max(0.005, eff);
 }
 
@@ -459,6 +518,13 @@ export function buildAssignmentPreview(vol, tileId) {
     (isFireMission || tile.terrain === 'ridge' || tile.terrain === 'timber')
   ) {
     activeBonuses.push('Fire Dept -50% Risk');
+  }
+
+  const stmMod = getStaminaModifiers(vol);
+  if (stmMod.state === 'exhausted') {
+    activeBonuses.push('Exhausted (-50% Search, +25% Risk)');
+  } else if (stmMod.state === 'fatigued') {
+    activeBonuses.push('Fatigued (-20% Search, +10% Risk)');
   }
 
   return {

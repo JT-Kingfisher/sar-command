@@ -6,8 +6,10 @@ import {
   COUNTY_AGENCIES,
   PULLOUT_FUNNY_CHANCE_BY_RISK,
   RADIO_PULLOUT_STORIES,
+  RADIO_ARRIVAL_STORIES,
   AGENCY_ADMIN_REVIEWS,
   getCommanderRank,
+  getStaminaTier,
   randInt,
   pick,
   formatDuration
@@ -25,6 +27,8 @@ import {
   getEffectiveTransitMinutes,
   getSearchGainPerMinute,
   getEffectiveHourlyRisk,
+  computeRouteStaminaCost,
+  getQuadrantSearchStaminaCost,
   buildAssignmentPreview,
   getMostUrgentMissingPatient,
   computeAssumedQuadrant,
@@ -58,6 +62,12 @@ export function confirmPendingAssignment() {
   vol.transitRemaining = state.pendingAssignment.travelMinutes;
   vol.transitTotal = state.pendingAssignment.travelMinutes;
   vol.routeWaypoints = state.pendingAssignment.waypoints.slice();
+  vol.transitStaminaCost = computeRouteStaminaCost(vol.routeWaypoints);
+  vol.restMinutesRemaining = 0;
+  vol.restType = null;
+  vol.restResumeTileId = null;
+  vol.restStaminaTarget = null;
+  vol.restGainPerMin = 0;
 
   state.pendingAssignment = null;
 
@@ -318,12 +328,147 @@ export function generateWeatherAlert(weather, locationName) {
 }
 
 /**
+ * Orders a crew member to take a Quick Rest (20m, +1.0 STM) or Full Rest (90m, max STM).
+ * If resumeTileId is provided, they will automatically transition into searching that quadrant once rest ends.
+ */
+export function orderCrewRest(volId, restType, resumeTileId = null) {
+  if (!state.commanderState || !state.missionState) return false;
+  const vol = state.commanderState.roster.find((v) => v.id === volId);
+  if (!vol || vol.status === 'injured') return false;
+
+  const maxStm = vol.maxStamina || 4;
+  const curStm = Number.isFinite(Number(vol.currentStamina)) ? Number(vol.currentStamina) : maxStm;
+  if (curStm >= maxStm - 0.01) {
+    showToast(`${vol.name} is already at full stamina.`);
+    return false;
+  }
+
+  const isFull = restType === 'full';
+  const restMins = isFull ? (CONFIG.REST_FULL_MINUTES || 90) : (CONFIG.REST_QUICK_MINUTES || 20);
+  const targetStm = isFull ? maxStm : Math.min(maxStm, curStm + (CONFIG.REST_QUICK_GAIN || 1.0));
+
+  vol.status = 'resting';
+  vol.assignedTileId = null;
+  vol.transitRemaining = 0;
+  vol.transitTotal = 0;
+  vol.transitStaminaCost = 0;
+  vol.routeWaypoints = [];
+  vol.restType = isFull ? 'full' : 'quick';
+  vol.restMinutesRemaining = restMins;
+  vol.restResumeTileId = resumeTileId || null;
+  vol.restStaminaTarget = targetStm;
+  vol.restGainPerMin = (targetStm - curStm) / Math.max(1, restMins);
+
+  if (!resumeTileId) {
+    state.pendingAssignment = null;
+    appendMissionRadioLog(
+      `${vol.name} ordered to ${isFull ? 'Full Rest (1h 30m)' : 'Quick Rest (20m)'} at ${vol.location || 'TH'}.`
+    );
+    const nextReady = state.commanderState.roster.find((v) => v.status === 'ready');
+    state.selectedVolunteerId = nextReady ? nextReady.id : null;
+    renderSearchScreen();
+  }
+  return true;
+}
+
+/**
+ * Generates an Arrival Radio Check-In alert payload when a searcher reaches their target quadrant.
+ */
+export function generateArrivalCheckIn(vol, tile) {
+  const maxStm = vol.maxStamina || 4;
+  const curStm = Number.isFinite(Number(vol.currentStamina)) ? Number(vol.currentStamina) : maxStm;
+  const isTired = curStm <= (CONFIG.STAMINA_LOW_THRESHOLD ?? 1.5);
+  const isFullStamina = curStm >= maxStm - 0.01;
+  const story = pick(isTired ? RADIO_ARRIVAL_STORIES.tired : RADIO_ARRIVAL_STORIES.fresh)(tile.id);
+  const logLine = `${vol.name} arrived at ${tile.id} (STM ${curStm.toFixed(1)}/${maxStm}) — awaiting search order.`;
+
+  const alert = {
+    id: 'alert-' + Math.random().toString(36).slice(2, 9),
+    kind: 'sector_arrival',
+    layout: 'arrival',
+    headerText: 'VHF CH 16 // SECTOR ARRIVAL',
+    callerName: vol.name,
+    quadrant: tile.id,
+    statusLabel: 'ON SECTOR',
+    statusTone: isTired ? 'amber' : 'sky',
+    metaLabel: `STM ${curStm.toFixed(1)}/${maxStm}`,
+    message: story,
+    choices: [
+      { id: 'start_search', label: 'Start Searching', style: 'primary', role: 'start_search' },
+      { id: 'rest_quick', label: 'Rest 20m (+1 STM)', style: 'secondary', role: 'rest', disabled: isFullStamina },
+      { id: 'rest_full', label: 'Full Rest 1h 30m', style: 'secondary', role: 'rest', disabled: isFullStamina },
+      { id: 'hold_orders', label: 'Hold for Orders', style: 'secondary', role: 'hold' }
+    ],
+    context: {
+      volunteerId: vol.id,
+      volunteerName: vol.name,
+      tileId: tile.id,
+      currentStamina: curStm,
+      maxStamina: maxStm
+    },
+    onChoice: (choiceId) => {
+      if (!state.commanderState || !state.missionState) return 'hold';
+      const targetVol = state.commanderState.roster.find((v) => v.id === vol.id);
+      const targetTile = state.missionState.tiles.find((t) => t.id === tile.id);
+      if (!targetVol || !targetTile) return 'hold';
+
+      if (choiceId === 'start_search') {
+        if (targetTile.cleared) {
+          targetVol.status = 'ready';
+          targetVol.assignedTileId = null;
+          targetVol.location = tile.id;
+          renderSearchScreen();
+          return 'hold';
+        }
+        targetVol.status = 'assigned';
+        targetVol.assignedTileId = tile.id;
+        targetVol.transitRemaining = 0;
+        targetVol.transitTotal = 0;
+        targetVol.transitStaminaCost = 0;
+        targetVol.location = tile.id;
+        targetVol.routeWaypoints = [];
+        appendMissionRadioLog(`IC → ${targetVol.name}: Cleared to start searching ${tile.id}.`);
+        renderSearchScreen();
+        return 'auto_resume';
+      }
+
+      if (choiceId === 'rest_quick' || choiceId === 'rest_full') {
+        const cur = Number.isFinite(Number(targetVol.currentStamina)) ? Number(targetVol.currentStamina) : maxStm;
+        if (cur >= (targetVol.maxStamina || maxStm) - 0.01) return false;
+        const rType = choiceId === 'rest_full' ? 'full' : 'quick';
+        orderCrewRest(targetVol.id, rType, targetTile.cleared ? null : tile.id);
+        appendMissionRadioLog(
+          `IC → ${targetVol.name}: Take a ${rType === 'full' ? '1h 30m full rest' : '20m quick rest'} at ${tile.id}${targetTile.cleared ? '.' : ', then begin searching.'}`
+        );
+        renderSearchScreen();
+        return 'auto_resume';
+      }
+
+      // Hold for Orders: set ready at quadrant and keep clock paused
+      targetVol.status = 'ready';
+      targetVol.assignedTileId = null;
+      targetVol.location = tile.id;
+      targetVol.transitRemaining = 0;
+      targetVol.routeWaypoints = [];
+      state.selectedVolunteerId = targetVol.id;
+      state.holdRequestedInBatch = true;
+      appendMissionRadioLog(`IC → ${targetVol.name}: Hold position at ${tile.id} and await orders.`);
+      renderSearchScreen();
+      return 'hold';
+    }
+  };
+
+  return { story, logLine, alert };
+}
+
+/**
  * Clears any queued or active incoming radio pop-up alerts and pending mission-end transitions.
  */
 export function clearRadioAlerts() {
   state.radioAlertQueue = [];
   state.activeRadioAlert = null;
   state.pendingMissionEnd = null;
+  state.holdRequestedInBatch = false;
   hideRadioAlertModal();
 }
 
@@ -363,9 +508,14 @@ export function handleRadioAlertChoice(choiceId) {
   const current = state.activeRadioAlert;
   if (!current) return;
 
+  let result = true;
   if (typeof current.onChoice === 'function') {
-    const result = current.onChoice(choiceId, current);
+    result = current.onChoice(choiceId, current);
     if (result === false) return;
+  }
+
+  if (current.kind !== 'sector_arrival' || result !== 'auto_resume') {
+    state.holdRequestedInBatch = true;
   }
 
   state.activeRadioAlert = null;
@@ -375,6 +525,8 @@ export function handleRadioAlertChoice(choiceId) {
     return;
   }
 
+  const shouldAutoResume = !state.holdRequestedInBatch && result === 'auto_resume';
+  state.holdRequestedInBatch = false;
   hideRadioAlertModal();
 
   if (state.pendingMissionEnd) {
@@ -398,6 +550,17 @@ export function handleRadioAlertChoice(choiceId) {
       } else {
         endMission('fail', 'injured');
       }
+      return;
+    }
+
+    // Auto-resume mission clock when arrival check-in ordered Start Searching or Rest
+    if (shouldAutoResume && state.executionTimer === null) {
+      const anyActive = state.commanderState.roster.some(
+        (v) => (v.status === 'assigned' && v.assignedTileId) || v.status === 'resting'
+      );
+      if (anyActive) {
+        toggleExecuteMission();
+      }
     }
   }
 }
@@ -418,8 +581,21 @@ export function startMission(report) {
   }
 
   state.commanderState.roster.forEach((v) => {
+    const ms = Number.isFinite(Number(v.maxStamina))
+      ? Math.max(3, Math.min(8, Math.round(Number(v.maxStamina))))
+      : (v.type === 'employee' ? 6 : 4);
+    v.maxStamina = ms;
+    v.staminaTier = getStaminaTier(ms);
+    v.currentStamina = ms;
+    v.restMinutesRemaining = 0;
+    v.restType = null;
+    v.restResumeTileId = null;
+    v.restStaminaTarget = null;
+    v.restGainPerMin = 0;
+    v.transitStaminaCost = 0;
     v.injuredInField = false;
     delete v.tempPenalties;
+
     const transitMins = getEffectiveTransitMinutes(v, baseHqTransit);
     v.status = 'assigned';
     v.assignedTileId = 'TH';
@@ -683,6 +859,7 @@ export function stopExecutionLoop() {
  */
 export function resolveOneMinute() {
   const assignedVolunteers = state.commanderState.roster.filter((v) => v.status === 'assigned' && v.assignedTileId);
+  const restingVolunteers = state.commanderState.roster.filter((v) => v.status === 'resting');
   const eventLogs = [];
   const radioAlerts = [];
   const patients = state.missionState.patients || [];
@@ -720,6 +897,48 @@ export function resolveOneMinute() {
     );
   }
 
+  // Tick resting crew members (20m Quick Rest / 90m Full Rest)
+  restingVolunteers.forEach((vol) => {
+    const maxStm = vol.maxStamina || 4;
+    const targetStm = Number.isFinite(Number(vol.restStaminaTarget)) ? Math.min(maxStm, Number(vol.restStaminaTarget)) : maxStm;
+    const gainPerMin = Number.isFinite(Number(vol.restGainPerMin)) ? Number(vol.restGainPerMin) : 0;
+
+    vol.restMinutesRemaining = Math.max(0, (vol.restMinutesRemaining || 0) - CONFIG.MINUTES_PER_TICK);
+    vol.currentStamina = Math.max(0, Math.min(targetStm, (vol.currentStamina || 0) + gainPerMin));
+
+    if (vol.restMinutesRemaining === 0) {
+      vol.currentStamina = Math.min(maxStm, targetStm);
+      const resumeTileId = vol.restResumeTileId;
+      vol.restType = null;
+      vol.restResumeTileId = null;
+      vol.restStaminaTarget = null;
+      vol.restGainPerMin = 0;
+
+      if (resumeTileId) {
+        const resumeTile = state.missionState.tiles.find((t) => t.id === resumeTileId);
+        if (resumeTile && !resumeTile.cleared) {
+          vol.status = 'assigned';
+          vol.assignedTileId = resumeTile.id;
+          vol.location = resumeTile.id;
+          vol.transitRemaining = 0;
+          vol.transitTotal = 0;
+          vol.transitStaminaCost = 0;
+          eventLogs.push(
+            `${vol.name} finished resting (STM ${vol.currentStamina.toFixed(1)}/${maxStm}) and started searching ${resumeTile.id}.`
+          );
+          return;
+        }
+      }
+
+      vol.status = 'ready';
+      vol.assignedTileId = null;
+      eventOccurred = true;
+      eventLogs.push(
+        `${vol.name} finished resting at ${vol.location || 'TH'} (STM ${vol.currentStamina.toFixed(1)}/${maxStm}) — ready for orders.`
+      );
+    }
+  });
+
   assignedVolunteers.forEach((vol) => {
     // 1. Mobilizing HQ -> Trailhead
     if (vol.assignedTileId === 'TH') {
@@ -747,29 +966,54 @@ export function resolveOneMinute() {
       return;
     }
 
-    // 2. Traveling to target quadrant
+    // 2. Traveling to target quadrant (drains ~0.2 STM per step; 0.1 on trail/ATV)
     if (vol.transitRemaining > 0) {
+      const totalMins = Math.max(1, vol.transitTotal || 1);
+      const routeStmCost = Number.isFinite(Number(vol.transitStaminaCost)) ? Number(vol.transitStaminaCost) : 0.2;
+      vol.currentStamina = Math.max(0, Math.min(vol.maxStamina || 4, (vol.currentStamina ?? (vol.maxStamina || 4)) - (routeStmCost / totalMins)));
+
       vol.transitRemaining = Math.max(0, vol.transitRemaining - CONFIG.MINUTES_PER_TICK);
-      const elapsedTransit = (vol.transitTotal || 1) - vol.transitRemaining;
+      const elapsedTransit = totalMins - vol.transitRemaining;
       const waypoints = vol.routeWaypoints || [];
 
       if (vol.transitRemaining === 0) {
         vol.location = tile.id;
         vol.routeWaypoints = [];
-        eventOccurred = true;
-        eventLogs.push(`${vol.name} arrived at ${tile.id} (ready to search).`);
+        vol.transitStaminaCost = 0;
+
+        const isAutoSearch =
+          state.commanderState.standingOrders === 'autosearch' &&
+          (vol.currentStamina ?? (vol.maxStamina || 4)) > (CONFIG.STAMINA_FATIGUED_THRESHOLD ?? 1.0);
+
+        if (isAutoSearch) {
+          eventLogs.push(`${vol.name} arrived at ${tile.id} — auto-searching per standing orders.`);
+        } else {
+          vol.status = 'ready';
+          vol.assignedTileId = null;
+          eventOccurred = true;
+          const arrivalRes = generateArrivalCheckIn(vol, tile);
+          eventLogs.push(arrivalRes.logLine);
+          radioAlerts.push(arrivalRes.alert);
+        }
       } else if (waypoints.length > 1) {
-        const frac = elapsedTransit / Math.max(1, vol.transitTotal || 1);
+        const frac = elapsedTransit / totalMins;
         const wpIdx = Math.min(waypoints.length - 1, Math.floor(frac * (waypoints.length - 1)));
         vol.location = waypoints[wpIdx];
       }
       return;
     }
 
-    // 3. Actively searching the quadrant
+    // 3. Actively searching the quadrant (drains ~0.8 STM over 0% -> 100%, scaled by difficulty)
     vol.location = tile.id;
+    const prevProgress = tile.progress;
     const gain = getSearchGainPerMinute(vol, tile);
-    tile.progress = Math.min(100, tile.progress + gain);
+    tile.progress = Math.min(100, prevProgress + gain);
+    const actualGain = Math.max(0, tile.progress - prevProgress);
+    const searchStmCost = getQuadrantSearchStaminaCost(tile);
+    vol.currentStamina = Math.max(
+      0,
+      Math.min(vol.maxStamina || 4, (vol.currentStamina ?? (vol.maxStamina || 4)) - (searchStmCost * (actualGain / 100)))
+    );
 
     // Per-minute injury probability derived from effective hourly risk
     const hourlyRisk = getEffectiveHourlyRisk(vol, tile);
@@ -883,12 +1127,15 @@ export function toggleExecuteMission() {
     return;
   }
 
-  const anyAssigned = state.commanderState.roster.some((v) => v.status === 'assigned' && v.assignedTileId);
-  if (!anyAssigned) {
-    showToast('Assign at least one crew member first.');
+  const anyActive = state.commanderState.roster.some(
+    (v) => (v.status === 'assigned' && v.assignedTileId) || v.status === 'resting'
+  );
+  if (!anyActive) {
+    showToast('Assign or rest at least one crew member first.');
     return;
   }
 
+  state.holdRequestedInBatch = false;
   state.pendingAssignment = null;
   renderSearchScreen();
 
@@ -942,6 +1189,7 @@ export function toggleExecuteMission() {
     }
 
     if (hasRadioAlerts) {
+      state.holdRequestedInBatch = false;
       // Only defer allResolved mission end; !anyHealthy is re-evaluated after Influence override choices
       if (res.allResolved && endConfig) {
         state.pendingMissionEnd = endConfig;
@@ -1008,8 +1256,20 @@ export function endMission(outcomeOrBool, reason) {
     cmd.consecutiveFailures = Math.min(maxStrikes, previousStreak + 1);
   }
 
-  // Reset field crew statuses and restore normal baseline stats before Strike 3 evaluation
+  // Reset field crew statuses, full stamina, and baseline stats before Strike 3 evaluation
   cmd.roster.forEach((v) => {
+    const ms = Number.isFinite(Number(v.maxStamina))
+      ? Math.max(3, Math.min(8, Math.round(Number(v.maxStamina))))
+      : (v.type === 'employee' ? 6 : 4);
+    v.maxStamina = ms;
+    v.staminaTier = getStaminaTier(ms);
+    v.currentStamina = ms;
+    v.restMinutesRemaining = 0;
+    v.restType = null;
+    v.restResumeTileId = null;
+    v.restStaminaTarget = null;
+    v.restGainPerMin = 0;
+    v.transitStaminaCost = 0;
     v.status = 'ready';
     v.assignedTileId = null;
     v.location = 'HQ';
