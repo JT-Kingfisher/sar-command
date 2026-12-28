@@ -38,7 +38,7 @@ import {
   renderStagingCanvas,
   startHqAnimation,
   stopHqAnimation,
-  renderHqInteriorCanvas
+  renderHqCompoundCanvas
 } from './renderers/hqCanvas.js';
 
 /* =======================================================
@@ -136,7 +136,7 @@ export function renderHqHub() {
   }
 
   renderLoadoutStrip('hq-loadout-strip', false);
-  renderHqInteriorCanvas();
+  renderHqCompoundCanvas();
 }
 
 /**

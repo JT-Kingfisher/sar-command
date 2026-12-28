@@ -131,7 +131,7 @@
     </section>
 
     <!-- =========================================================
-         SCREEN 2B: OPERATIONS HQ HUB (16-BIT SHACK INTERIOR)
+         SCREEN 2B: OPERATIONS HQ HUB (16-BIT EXTERIOR COMPOUND)
          ========================================================= -->
     <section id="screen-hq" class="hidden flex-1 flex flex-col overflow-hidden">
       <!-- Sticky Top Bar -->
@@ -164,12 +164,12 @@
 
       <!-- HQ Header Strip -->
       <div class="px-4 py-2 flex items-center justify-between gap-2 bg-[#11161c] border-b border-slate-800/80 shrink-0">
-        <span class="text-[11px] font-mono-tac uppercase tracking-wider text-amber-400 font-bold truncate">OPERATIONS HQ // INTERIOR</span>
+        <span class="text-[11px] font-mono-tac uppercase tracking-wider text-amber-400 font-bold truncate">OPERATIONS HQ // COMPOUND</span>
         <span id="hq-strike-pill" class="hidden inline-flex items-center gap-1.5 text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-amber-950/80 border-amber-500/60 text-amber-300 shrink-0">
           <span id="hq-strike-dot" class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
           <span id="hq-strike-text">AGENCY WARNING: 1/4 STRIKES</span>
         </span>
-        <span id="hq-inspect-hint" class="text-[11px] font-mono-tac text-slate-400 shrink-0">Tap a station to inspect</span>
+        <span id="hq-inspect-hint" class="text-[11px] font-mono-tac text-slate-400 shrink-0">Tap a zone to inspect</span>
       </div>
 
       <!-- Compact Owned Equipment & Vehicle Loadout Strip -->
@@ -177,50 +177,50 @@
         <!-- Populated by renderLoadoutStrip() -->
       </div>
 
-      <!-- 16-Bit Shack Interior Viewport -->
-      <div class="relative w-full flex-1 bg-[#14110f] overflow-hidden">
+      <!-- 16-Bit Exterior Operations HQ Compound Viewport -->
+      <div class="relative w-full flex-1 bg-[#14263f] overflow-hidden">
         <canvas id="hq-interior-canvas" width="160" height="192" class="pixel-canvas w-full h-full block"></canvas>
 
-        <!-- 2x2 Interactive Station Hotspot Overlay -->
-        <div class="absolute inset-0 grid grid-cols-2 grid-rows-2 gap-2.5 p-3">
-          <!-- Top-Left: Wall Corkboard / County Phone -->
-          <button id="btn-hq-corkboard" type="button" class="flex flex-col justify-end items-start p-2 rounded-xl border border-transparent hover:border-amber-400/50 active:scale-[0.98] transition text-left focus:outline-none">
-            <div class="w-full bg-slate-950/85 border border-amber-500/60 rounded-xl px-2.5 py-2 shadow-lg backdrop-blur-xs">
-              <div class="text-xs font-extrabold text-white leading-tight">Wall Corkboard / County Phone</div>
-              <div class="text-[10px] font-mono-tac text-amber-300 mt-0.5">County Services</div>
+        <!-- 2x2 Interactive Exterior Compound Hotspot Overlay -->
+        <div class="absolute inset-0 grid grid-cols-2 grid-rows-2 gap-2 p-2.5">
+          <!-- Top-Left: Main Operations Building -> Upgrades & Equipment -->
+          <button id="btn-hq-workbench" type="button" class="flex flex-col justify-end items-start p-1 rounded-xl border border-transparent hover:border-amber-400/50 active:scale-[0.98] transition text-left focus:outline-none">
+            <div class="w-full bg-slate-950/80 border border-amber-500/55 rounded-xl px-2.5 py-1.5 shadow-lg backdrop-blur-xs">
+              <div class="text-xs font-extrabold text-white leading-tight truncate">Operations HQ</div>
+              <div class="text-[10px] font-mono-tac text-orange-300 mt-0.5 truncate">Upgrades &amp; Gear</div>
             </div>
           </button>
 
-          <!-- Top-Right: Radio Console -->
-          <button id="btn-hq-radio" type="button" class="flex flex-col justify-end items-start p-2 rounded-xl border border-transparent hover:border-amber-400/50 active:scale-[0.98] transition text-left focus:outline-none">
-            <div class="w-full bg-slate-950/85 border border-amber-500/60 rounded-xl px-2.5 py-2 shadow-lg backdrop-blur-xs">
+          <!-- Top-Right: Open Crew Garage / Lounge -> Crew Roster -->
+          <button id="btn-hq-radio" type="button" class="flex flex-col justify-end items-start p-1 rounded-xl border border-transparent hover:border-amber-400/50 active:scale-[0.98] transition text-left focus:outline-none">
+            <div class="w-full bg-slate-950/80 border border-amber-500/55 rounded-xl px-2.5 py-1.5 shadow-lg backdrop-blur-xs">
               <div class="flex items-center justify-between gap-1">
-                <div class="text-xs font-extrabold text-white leading-tight truncate">Radio Console</div>
+                <div class="text-xs font-extrabold text-white leading-tight truncate">Crew Lounge</div>
                 <span id="hq-radio-badge" class="text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded bg-emerald-950/90 text-emerald-300 border border-emerald-600/60 shrink-0 whitespace-nowrap">2/2 Crew</span>
               </div>
-              <div class="text-[10px] font-mono-tac text-emerald-300 mt-0.5">Crew Roster</div>
+              <div class="text-[10px] font-mono-tac text-emerald-300 mt-0.5 truncate">Crew Roster</div>
             </div>
           </button>
 
-          <!-- Bottom-Left: Computer Desk -->
-          <button id="btn-hq-computer" type="button" class="flex flex-col justify-end items-start p-2 rounded-xl border border-transparent hover:border-amber-400/50 active:scale-[0.98] transition text-left focus:outline-none">
-            <div class="w-full bg-slate-950/85 border border-amber-500/60 rounded-xl px-2.5 py-2 shadow-lg backdrop-blur-xs">
+          <!-- Bottom-Left: Parked Truck / Response Rig -> Dispatch Board -->
+          <button id="btn-hq-computer" type="button" class="flex flex-col justify-end items-start p-1 rounded-xl border border-transparent hover:border-amber-400/50 active:scale-[0.98] transition text-left focus:outline-none">
+            <div class="w-full bg-slate-950/80 border border-amber-500/55 rounded-xl px-2.5 py-1.5 shadow-lg backdrop-blur-xs">
               <div class="flex items-center justify-between gap-1">
-                <div class="text-xs font-extrabold text-white leading-tight truncate">Computer Desk</div>
+                <div class="text-xs font-extrabold text-white leading-tight truncate">Parked Truck</div>
                 <span class="inline-flex items-center gap-1 text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded bg-amber-950/90 text-amber-300 border border-amber-500/60 shrink-0">
                   <span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
                   <span id="hq-computer-badge">3 Reports</span>
                 </span>
               </div>
-              <div class="text-[10px] font-mono-tac text-sky-300 mt-0.5">Dispatch Board</div>
+              <div class="text-[10px] font-mono-tac text-sky-300 mt-0.5 truncate">Dispatch Board</div>
             </div>
           </button>
 
-          <!-- Bottom-Right: Toolbox / Workbench -->
-          <button id="btn-hq-workbench" type="button" class="flex flex-col justify-end items-start p-2 rounded-xl border border-transparent hover:border-amber-400/50 active:scale-[0.98] transition text-left focus:outline-none">
-            <div class="w-full bg-slate-950/85 border border-amber-500/60 rounded-xl px-2.5 py-2 shadow-lg backdrop-blur-xs">
-              <div class="text-xs font-extrabold text-white leading-tight">Toolbox / Workbench</div>
-              <div class="text-[10px] font-mono-tac text-orange-300 mt-0.5">Upgrades &amp; Gear</div>
+          <!-- Bottom-Right: Standalone County Sign & Flagpole -> County Services -->
+          <button id="btn-hq-corkboard" type="button" class="flex flex-col justify-end items-start p-1 rounded-xl border border-transparent hover:border-amber-400/50 active:scale-[0.98] transition text-left focus:outline-none">
+            <div class="w-full bg-slate-950/80 border border-amber-500/55 rounded-xl px-2.5 py-1.5 shadow-lg backdrop-blur-xs">
+              <div class="text-xs font-extrabold text-white leading-tight truncate">County Sign</div>
+              <div class="text-[10px] font-mono-tac text-amber-300 mt-0.5 truncate">Agencies</div>
             </div>
           </button>
         </div>
@@ -240,7 +240,7 @@
             </button>
             <div class="min-w-0">
               <h2 class="text-base font-extrabold text-white leading-tight truncate">Crew Roster</h2>
-              <p class="text-[10px] font-mono-tac uppercase tracking-wider text-emerald-400 truncate">Radio Console // Personnel</p>
+              <p class="text-[10px] font-mono-tac uppercase tracking-wider text-emerald-400 truncate">Crew Garage / Lounge // Personnel</p>
             </div>
           </div>
           <span id="roster-capacity-badge" class="text-[11px] font-mono-tac font-bold px-2.5 py-1 rounded-lg bg-[#0f141a] border border-emerald-700/60 text-emerald-300 shrink-0 whitespace-nowrap">
@@ -309,8 +309,8 @@
               &larr; Back to HQ
             </button>
             <div class="min-w-0">
-              <h2 class="text-sm font-extrabold text-white leading-tight truncate">Shack Upgrades &amp; Equipment</h2>
-              <p class="text-[10px] font-mono-tac uppercase tracking-wider text-orange-400 truncate">Toolbox / Workbench // Facilities</p>
+              <h2 class="text-sm font-extrabold text-white leading-tight truncate">HQ Upgrades &amp; Equipment</h2>
+              <p class="text-[10px] font-mono-tac uppercase tracking-wider text-orange-400 truncate">Main Operations Building // Facilities</p>
             </div>
           </div>
           <div class="bg-[#0f141a] border border-slate-700/80 rounded-lg px-2.5 py-1 text-right shrink-0">
@@ -800,13 +800,13 @@
             <p>You are the Incident Commander of a small mountain town's underfunded SAR Operations Shack. You start with <strong>$0</strong>, <strong>2 Influence</strong>, and <strong>2 local volunteers</strong>.</p>
           </div>
           <div>
-            <h4 class="text-amber-400 font-mono-tac uppercase font-bold mb-1">2. Operations HQ Stations</h4>
-            <p>Between missions, manage your command from inside HQ by tapping any of the four stations:</p>
+            <h4 class="text-amber-400 font-mono-tac uppercase font-bold mb-1">2. Operations HQ Compound</h4>
+            <p>Between missions, manage your command from the exterior HQ compound by tapping any of the four zones:</p>
             <ul class="list-disc pl-4 mt-1.5 space-y-1 text-slate-300">
-              <li><strong>Computer Desk:</strong> Opens the Dispatch Board to review incoming emergency calls (30-minute time intervals, starting Intel ratings, and HQ-to-Trailhead transit times). You can pay <strong>$50</strong> once per dispatch cycle to refresh all calls on the board.</li>
-              <li><strong>Radio Console:</strong> Opens the Crew Roster to inspect crew stats (<strong>TRV</strong>, <strong>SRC</strong>, <strong>CAP</strong>), onboard affordable <strong>Local Volunteers</strong> (1–3 stats), hire <strong>Paid Employees</strong> (3–5 stats), or dismiss crew to free up slots.</li>
-              <li><strong>Toolbox / Workbench:</strong> Upgrade your HQ facility (Levels 1–4) for more crew, <strong>Vehicle Bays</strong>, and starting <strong>Intel</strong> bonuses, and buy <strong>Field Gear &amp; Vehicles</strong>.</li>
-              <li><strong>Wall Corkboard / County Phone:</strong> Tracks your Influence standing and unlocked field support with Police, Fire, EMS, and National Guard.</li>
+              <li><strong>Parked Truck:</strong> Opens the Dispatch Board to review incoming emergency calls (30-minute time intervals, starting Intel ratings, and HQ-to-Trailhead transit times). You can pay <strong>$50</strong> once per dispatch cycle to refresh all calls on the board.</li>
+              <li><strong>Crew Garage / Lounge:</strong> Opens the Crew Roster to inspect crew stats (<strong>TRV</strong>, <strong>SRC</strong>, <strong>CAP</strong>, <strong>STM</strong>), onboard affordable <strong>Local Volunteers</strong> (1–3 stats), hire <strong>Paid Employees</strong> (3–5 stats), or dismiss crew to free up slots.</li>
+              <li><strong>Main Operations Building:</strong> Upgrade your HQ facility (Levels 1–4) for more crew, <strong>Vehicle Bays</strong>, starting <strong>Intel</strong> bonuses, and upgraded compound visuals, and buy <strong>Field Gear &amp; Vehicles</strong>.</li>
+              <li><strong>County Sign:</strong> Tracks your Influence standing and unlocked field support with Police, Fire, EMS, and National Guard.</li>
             </ul>
           </div>
           <div>
@@ -842,7 +842,7 @@
           </div>
           <div>
             <h4 class="text-amber-400 font-mono-tac uppercase font-bold mb-1">6. HQ Upgrades, Gear &amp; Paid Employees</h4>
-            <p>Spend earned funds at the <strong>Toolbox / Workbench</strong> and <strong>Radio Console</strong> to grow your operation:</p>
+            <p>Spend earned funds at the <strong>Main Operations Building</strong> and <strong>Crew Garage / Lounge</strong> to grow your operation:</p>
             <ul class="list-disc pl-4 mt-1.5 space-y-1 text-slate-300">
               <li><strong>HQ Tiers (Lvl 1–4):</strong> Raise crew cap (2 &rarr; 4 &rarr; 6 &rarr; 10), unlock <strong>Vehicle Bays</strong> (0 &rarr; 1 &rarr; 2 &rarr; 4), boost starting Intel, and upgrade HQ visuals.</li>
               <li><strong>Field Gear &amp; Vehicles:</strong> Buy <em>VHF Radios</em>, <em>Trauma Med Kits</em>, <em>Climbing Rig</em>, <em>4x4 Trail ATV</em>, <em>Thermal Drone</em>, and <em>4WD Command Truck</em> for real minute-by-minute field buffs.</li>
