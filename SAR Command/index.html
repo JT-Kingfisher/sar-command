@@ -441,27 +441,73 @@
         </div>
       </header>
 
-      <!-- Dispatch Section Header -->
-      <div class="px-4 pt-3 pb-2 space-y-2 shrink-0">
-        <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-2 min-w-0">
-            <button id="btn-dispatch-back-hq" type="button" class="text-xs font-semibold text-slate-300 hover:text-white px-2.5 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700 active:scale-95 shrink-0">
-              &larr; Back to HQ
-            </button>
-            <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0"></span>
-            <span class="text-xs font-mono-tac uppercase tracking-wider text-slate-300 font-bold truncate">Incoming SAR Reports</span>
-          </div>
-          <span id="disp-roster-count" class="text-[11px] font-mono-tac text-emerald-400 shrink-0">2/2 Volunteers Ready</span>
+      <!-- Dispatch Map Sub-Header -->
+      <div class="bg-[#131a22] border-b border-slate-800 px-3.5 py-2 flex items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <button id="btn-dispatch-back-hq" type="button" class="text-xs font-semibold text-slate-300 hover:text-white px-2.5 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700 active:scale-95 shrink-0">
+            &larr; Back to HQ
+          </button>
+          <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0"></span>
+          <span class="text-[11px] font-mono-tac uppercase tracking-wider text-slate-300 font-bold truncate">Regional Dispatch</span>
+        </div>
+        <span id="disp-roster-count" class="text-[11px] font-mono-tac text-emerald-400 shrink-0">2/2 Crew Ready</span>
+      </div>
+
+      <!-- Interactive Regional World Map Viewport -->
+      <div class="relative flex-1 min-h-0 bg-[#1b2a38] overflow-hidden">
+        <!-- 16-Bit Stylized Regional Map Canvas -->
+        <canvas id="world-map-canvas" width="180" height="220" class="pixel-canvas w-full h-full block"></canvas>
+
+        <!-- Subtle Geographic Zone Watermarks -->
+        <div class="pointer-events-none absolute top-2 left-2.5 text-[8px] font-mono-tac font-bold uppercase tracking-widest text-slate-200/55 drop-shadow">
+          Alpine Peaks
+        </div>
+        <div class="pointer-events-none absolute top-[44%] right-2 text-[8px] font-mono-tac font-bold uppercase tracking-widest text-sky-200/55 drop-shadow">
+          River Gorge
+        </div>
+        <div class="pointer-events-none absolute top-[62%] left-2.5 text-[8px] font-mono-tac font-bold uppercase tracking-widest text-amber-100/50 drop-shadow">
+          Campgrounds
         </div>
 
+        <!-- Town Center / Operations HQ Map Anchor Pill -->
+        <div id="world-map-hq-tag" class="pointer-events-none absolute z-[8] flex flex-col items-center" style="left: 48%; top: 89.5%; transform: translate(-50%, -50%);">
+          <span class="px-2 py-0.5 rounded-md bg-slate-950/90 border border-amber-500/70 text-[9px] font-mono-tac font-extrabold text-amber-300 shadow-lg whitespace-nowrap tracking-wide">
+            HQ &bull; <span id="world-map-hq-name">Pinehaven</span>
+          </span>
+        </div>
+
+        <!-- Pulsing Emergency ! Pins Layer (Populated by renderDispatchBoard()) -->
+        <div id="world-map-pins" class="absolute inset-0 pointer-events-none">
+          <!-- Pin buttons injected by JS -->
+        </div>
+
+        <!-- Inspect-Then-Accept Mission Report Overlay -->
+        <div id="dispatch-report-overlay" class="hidden absolute inset-0 z-20 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3">
+          <div class="bg-[#161e27] border border-slate-700 rounded-2xl w-full max-h-full flex flex-col overflow-hidden shadow-2xl">
+            <div id="disp-overlay-content" class="p-3.5 scroll-area space-y-2.5">
+              <!-- Populated by renderDispatchReportOverlay() -->
+            </div>
+            <div class="px-3.5 py-2.5 bg-[#11161c] border-t border-slate-800 grid grid-cols-5 gap-2 shrink-0">
+              <button id="btn-dispatch-overlay-back" type="button" class="btn-secondary col-span-2 py-2.5 rounded-xl text-xs">
+                Back to Map
+              </button>
+              <button id="btn-dispatch-overlay-accept" type="button" class="btn-primary col-span-3 py-2.5 rounded-xl text-xs uppercase tracking-wider">
+                Accept Mission
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Compact Dispatch Footer Bar -->
+      <div class="bg-[#161e27] border-t border-slate-800 px-3.5 py-2.5 space-y-2 shrink-0">
+        <div class="flex items-center justify-between gap-2 text-[11px] font-mono-tac">
+          <span id="disp-map-prompt" class="text-slate-300 font-semibold truncate">3 Active Calls &mdash; Tap a ! marker to inspect</span>
+          <span class="text-[9px] uppercase text-slate-500 shrink-0">Regional Radar</span>
+        </div>
         <button id="btn-dispatch-refresh" type="button" class="btn-secondary w-full py-2 px-3 rounded-xl text-[11px] font-mono-tac uppercase tracking-wider flex items-center justify-center gap-1.5">
           Refresh Missions ($50)
         </button>
-      </div>
-
-      <!-- Scrollable Incident Feed -->
-      <div id="dispatch-feed" class="flex-1 scroll-area px-4 pb-5 space-y-3">
-        <!-- Incident cards injected by JS -->
       </div>
     </section>
 
@@ -803,7 +849,7 @@
             <h4 class="text-amber-400 font-mono-tac uppercase font-bold mb-1">2. Operations HQ Compound</h4>
             <p>Between missions, manage your command from the exterior HQ compound by tapping any of the four zones:</p>
             <ul class="list-disc pl-4 mt-1.5 space-y-1 text-slate-300">
-              <li><strong>Parked Truck:</strong> Opens the Dispatch Board to review incoming emergency calls (30-minute time intervals, starting Intel ratings, and HQ-to-Trailhead transit times). You can pay <strong>$50</strong> once per dispatch cycle to refresh all calls on the board.</li>
+              <li><strong>Parked Truck:</strong> Opens the interactive <strong>Regional Dispatch World Map</strong> with pulsing <strong>!</strong> emergency markers matched to regional terrain (Alpine Peaks, Deep Timber, River Gorge, and Foothill Highway). Tap any <strong>!</strong> pin to inspect the full mission report (patients, time limit, transit, Intel, weather forecast, and payout) before choosing <em>Accept Mission</em> or <em>Back to Map</em>. You can pay <strong>$50</strong> once per dispatch cycle to refresh all active calls.</li>
               <li><strong>Crew Garage / Lounge:</strong> Opens the Crew Roster to inspect crew stats (<strong>TRV</strong>, <strong>SRC</strong>, <strong>CAP</strong>, <strong>STM</strong>), onboard affordable <strong>Local Volunteers</strong> (1–3 stats), hire <strong>Paid Employees</strong> (3–5 stats), or dismiss crew to free up slots.</li>
               <li><strong>Main Operations Building:</strong> Upgrade your HQ facility (Levels 1–4) for more crew, <strong>Vehicle Bays</strong>, starting <strong>Intel</strong> bonuses, and upgraded compound visuals, and buy <strong>Field Gear &amp; Vehicles</strong>.</li>
               <li><strong>County Sign:</strong> Tracks your Influence standing and unlocked field support with Police, Fire, EMS, and National Guard.</li>

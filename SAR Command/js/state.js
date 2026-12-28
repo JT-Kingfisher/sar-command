@@ -9,6 +9,7 @@ import {
   TUTORIAL_EVENT_TEMPLATES,
   EVENT_TEMPLATES,
   REGIONAL_INJURY_PROFILES,
+  WEATHER_TYPES,
   getCommanderRank,
   getStaminaTier,
   randInt,
@@ -35,7 +36,8 @@ export const state = {
   activeRadioAlert: null,
   pendingMissionEnd: null,
   lastDebrief: null,
-  holdRequestedInBatch: false
+  holdRequestedInBatch: false,
+  selectedReportId: null
 };
 
 let toastNotifier = null;
@@ -224,12 +226,103 @@ export function isFirstMissionTutorialActive() {
   return !cmd.firstMissionDone && (cmd.missionsCompleted || 0) === 0 && (cmd.missionsFailed || 0) === 0;
 }
 
+const WORLD_MAP_HQ_ANCHOR = { x: 0.48, y: 0.84 };
+
 /**
- * Generates a single randomized SAR Dispatch Report with 30-minute interval
- * time limits, HQ-to-Trailhead transit time, starting Intel (0-2 + HQ bonus, or 4-6 on tutorial),
+ * Maps an incident type to normalized [x, y] region bounds matching worldMapCanvas.js:
+ * - North Alpine Peaks: Avalanche, Climber, Plane Crash
+ * - East River Gorge: Missing Rafters / River / Gorge
+ * - South/SW Foothill Highway & Campgrounds: Bus Slide-Off, Campers
+ * - Central/NW Deep Timber & Trails: Hikers, Trail Runners, Berry Pickers, Hunters, Scouts, Wildfire
+ */
+function getRegionBoundsForIncident(incidentType = '') {
+  const label = String(incidentType).toLowerCase();
+  if (label.includes('avalanche') || label.includes('climber') || label.includes('plane') || label.includes('peak') || label.includes('alpine')) {
+    return { xMin: 0.16, xMax: 0.84, yMin: 0.14, yMax: 0.30 };
+  }
+  if (label.includes('rafter') || label.includes('river') || label.includes('gorge') || label.includes('canyon') || label.includes('flood')) {
+    return { xMin: 0.69, xMax: 0.86, yMin: 0.34, yMax: 0.70 };
+  }
+  if (label.includes('bus') || label.includes('slide') || label.includes('camp') || label.includes('highway') || label.includes('road')) {
+    return { xMin: 0.14, xMax: 0.38, yMin: 0.56, yMax: 0.73 };
+  }
+  return { xMin: 0.16, xMax: 0.66, yMin: 0.34, yMax: 0.59 };
+}
+
+/**
+ * Generates normalized map coordinates within [0.14..0.86] that stay clear of
+ * both the Town HQ marker and all existing active dispatch pins.
+ */
+export function assignReportMapPos(incidentType, existingReports = []) {
+  const bounds = getRegionBoundsForIncident(incidentType);
+  const existing = (Array.isArray(existingReports) ? existingReports : [])
+    .map((r) => r?.mapPos)
+    .filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y));
+
+  const isFarEnough = (cand, minPinDist, minHqDist) => {
+    const dxHq = cand.x - WORLD_MAP_HQ_ANCHOR.x;
+    const dyHq = cand.y - WORLD_MAP_HQ_ANCHOR.y;
+    if (Math.hypot(dxHq, dyHq) < minHqDist) return false;
+    return existing.every((p) => Math.hypot(cand.x - p.x, cand.y - p.y) >= minPinDist);
+  };
+
+  const sampleIn = (b) => ({
+    x: Number((b.xMin + Math.random() * (b.xMax - b.xMin)).toFixed(3)),
+    y: Number((b.yMin + Math.random() * (b.yMax - b.yMin)).toFixed(3))
+  });
+
+  // Pass 1: Strict spacing inside the incident's matching geographic zone
+  for (let i = 0; i < 40; i++) {
+    const pt = sampleIn(bounds);
+    if (isFarEnough(pt, 0.21, 0.22)) return pt;
+  }
+  // Pass 2: Slightly relaxed spacing inside the matching zone
+  for (let i = 0; i < 30; i++) {
+    const pt = sampleIn(bounds);
+    if (isFarEnough(pt, 0.16, 0.19)) return pt;
+  }
+  // Pass 3: Fallback anywhere across safe backcountry bounds so pins never overlap
+  const safeAll = { xMin: 0.15, xMax: 0.85, yMin: 0.15, yMax: 0.70 };
+  for (let i = 0; i < 40; i++) {
+    const pt = sampleIn(safeAll);
+    if (isFarEnough(pt, 0.18, 0.20)) return pt;
+  }
+  return sampleIn(bounds);
+}
+
+/**
+ * Auto-populates missing mapPos or weather preview fields on existing dispatch reports
+ * so pre-Phase 4 saves or legacy report arrays render cleanly without a save wipe.
+ */
+export function ensureDispatchMapPositions() {
+  if (!Array.isArray(state.dispatchReports)) return;
+  const placed = [];
+  state.dispatchReports.forEach((rep) => {
+    if (!rep) return;
+    if (
+      !rep.mapPos ||
+      !Number.isFinite(rep.mapPos.x) ||
+      !Number.isFinite(rep.mapPos.y)
+    ) {
+      rep.mapPos = assignReportMapPos(rep.type, placed);
+    }
+    if (!rep.currentWeather || !rep.currentWeather.id) {
+      rep.currentWeather = pick(WEATHER_TYPES);
+    }
+    if (!rep.forecastWeather || !rep.forecastWeather.id) {
+      const others = WEATHER_TYPES.filter((w) => w.id !== rep.currentWeather.id);
+      rep.forecastWeather = pick(others.length ? others : WEATHER_TYPES);
+    }
+    placed.push(rep);
+  });
+}
+
+/**
+ * Generates an incident report with 30-min intervals, HQ->Trailhead transit, Intel,
+ * map coordinates matched to regional terrain, weather forecast preview,
  * and Regional Multi-Casualty scaling unlocked by Influence.
  */
-export function generateIncidentReport(templateOverride = null) {
+export function generateIncidentReport(templateOverride = null, existingReports = null) {
   const isTutorialMode = Boolean(templateOverride?.isTutorial || (!templateOverride && isFirstMissionTutorialActive()));
   let tpl = templateOverride;
 
@@ -313,6 +406,10 @@ export function generateIncidentReport(templateOverride = null) {
 
   const shortestMinutes = Math.min(...patients.map((p) => p.maxMinutes));
   const longestMinutes = Math.max(...patients.map((p) => p.maxMinutes));
+  const currentWeather = pick(WEATHER_TYPES);
+  const forecastPool = WEATHER_TYPES.filter((w) => w.id !== currentWeather.id);
+  const forecastWeather = pick(forecastPool.length ? forecastPool : WEATHER_TYPES);
+  const mapPos = assignReportMapPos(tpl.type, existingReports || state.dispatchReports);
 
   return {
     id: 'rep-' + Math.random().toString(36).slice(2, 9),
@@ -335,22 +432,26 @@ export function generateIncidentReport(templateOverride = null) {
     riskRange: tpl.riskRange,
     successPay,
     failPay,
-    influenceReward: tpl.influence
+    influenceReward: tpl.influence,
+    mapPos,
+    currentWeather,
+    forecastWeather
   };
 }
 
 export function populateDispatchBoard() {
   state.dispatchReports = [];
+  state.selectedReportId = null;
   if (isFirstMissionTutorialActive()) {
     // Populate all 3 initial starter calls cleanly from TUTORIAL_EVENT_TEMPLATES
     for (let i = 0; i < CONFIG.DISPATCH_COUNT; i++) {
       const tpl = TUTORIAL_EVENT_TEMPLATES[i % TUTORIAL_EVENT_TEMPLATES.length];
-      state.dispatchReports.push(generateIncidentReport(tpl));
+      state.dispatchReports.push(generateIncidentReport(tpl, state.dispatchReports));
     }
     return;
   }
   for (let i = 0; i < CONFIG.DISPATCH_COUNT; i++) {
-    state.dispatchReports.push(generateIncidentReport());
+    state.dispatchReports.push(generateIncidentReport(null, state.dispatchReports));
   }
 }
 

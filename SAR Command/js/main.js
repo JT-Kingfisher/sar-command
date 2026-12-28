@@ -3,7 +3,6 @@ import {
   state,
   setToastNotifier,
   createNewCommanderState,
-  generateIncidentReport,
   populateDispatchBoard,
   saveGame,
   loadSavedGame,
@@ -27,6 +26,8 @@ import {
   renderAgencySupportModal,
   renderDispatchBoard,
   refreshDispatchMissions,
+  openDispatchReport,
+  closeDispatchReport,
   renderSearchScreen,
   renderRadioModal,
   renderGameOverScreen
@@ -44,6 +45,8 @@ import {
   orderCrewRest,
   endMission
 } from './engine.js';
+
+import { stopWorldMapAnimation } from './renderers/worldMapCanvas.js';
 
 /* =======================================================
    EVENT LISTENERS & MODULE ENTRY POINT
@@ -112,6 +115,7 @@ function initEventListeners() {
     document.getElementById('modal-menu').classList.remove('hidden');
   });
   document.getElementById('btn-hq-computer').addEventListener('click', () => {
+    state.selectedReportId = null;
     renderDispatchBoard();
     showScreen('screen-dispatch');
   });
@@ -186,27 +190,25 @@ function initEventListeners() {
     showScreen('screen-hq');
   });
 
-  // Dispatch Screen (Back to HQ + once-per-cycle $50 refresh + Accept / Pass)
+  // Dispatch Regional World Map Screen (Back to HQ + once-per-cycle $50 refresh + Pin Inspect / Accept)
   document.getElementById('btn-dispatch-back-hq').addEventListener('click', () => {
+    closeDispatchReport();
     renderHqHub();
     showScreen('screen-hq');
   });
   document.getElementById('btn-dispatch-refresh').addEventListener('click', refreshDispatchMissions);
-  document.getElementById('dispatch-feed').addEventListener('click', (e) => {
-    const btn = e.target.closest('button[data-action]');
+  document.getElementById('world-map-pins').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-report-id]');
     if (!btn) return;
-    const action = btn.dataset.action;
-    const id = btn.dataset.id;
-    const idx = state.dispatchReports.findIndex((r) => r.id === id);
-    if (idx === -1) return;
-
-    if (action === 'pass') {
-      state.dispatchReports.splice(idx, 1, generateIncidentReport());
-      renderDispatchBoard();
-      showToast('Report passed. New dispatch incoming.');
-    } else if (action === 'accept') {
-      startMission(state.dispatchReports[idx]);
-    }
+    openDispatchReport(btn.dataset.reportId);
+  });
+  document.getElementById('btn-dispatch-overlay-back').addEventListener('click', closeDispatchReport);
+  document.getElementById('btn-dispatch-overlay-accept').addEventListener('click', () => {
+    const rep = state.dispatchReports.find((r) => r.id === state.selectedReportId);
+    if (!rep) return;
+    closeDispatchReport();
+    stopWorldMapAnimation();
+    startMission(rep);
   });
 
   // Dispatch Menu Modal

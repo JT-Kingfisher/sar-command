@@ -20,6 +20,7 @@ import {
   createVolunteerCandidate,
   generateVolunteerCandidates,
   populateDispatchBoard,
+  ensureDispatchMapPositions,
   saveGame,
   loadSavedGame,
   hasEquipment,
@@ -40,6 +41,11 @@ import {
   stopHqAnimation,
   renderHqCompoundCanvas
 } from './renderers/hqCanvas.js';
+import {
+  renderWorldMapCanvas,
+  startWorldMapAnimation,
+  stopWorldMapAnimation
+} from './renderers/worldMapCanvas.js';
 
 /* =======================================================
    UI RENDERING FUNCTIONS
@@ -53,6 +59,11 @@ export function showScreen(screenId) {
     startHqAnimation();
   } else {
     stopHqAnimation();
+  }
+  if (screenId === 'screen-dispatch') {
+    startWorldMapAnimation();
+  } else {
+    stopWorldMapAnimation();
   }
 }
 
@@ -885,6 +896,9 @@ export function refreshDispatchMissions() {
 
   state.commanderState.money -= cost;
   state.commanderState.dispatchRefreshedThisCycle = true;
+  state.selectedReportId = null;
+  const overlayEl = document.getElementById('dispatch-report-overlay');
+  if (overlayEl) overlayEl.classList.add('hidden');
   populateDispatchBoard();
   saveGame(false);
   renderDispatchBoard();
@@ -893,9 +907,163 @@ export function refreshDispatchMissions() {
 }
 
 /**
- * Renders the Dispatch Board top bar, once-per-cycle $50 refresh button, and 3 incident cards.
+ * Selects an emergency pin on the Regional World Map and opens its Mission Report Overlay.
+ */
+export function openDispatchReport(reportId) {
+  const rep = state.dispatchReports.find((r) => r.id === reportId);
+  if (!rep) return;
+  state.selectedReportId = reportId;
+  renderDispatchBoard();
+}
+
+/**
+ * Closes the Mission Report Overlay and returns focus to the Regional World Map.
+ */
+export function closeDispatchReport() {
+  state.selectedReportId = null;
+  const overlayEl = document.getElementById('dispatch-report-overlay');
+  if (overlayEl) overlayEl.classList.add('hidden');
+  const pinsEl = document.getElementById('world-map-pins');
+  if (pinsEl) {
+    pinsEl.querySelectorAll('.world-pin-selected').forEach((el) => el.classList.remove('world-pin-selected'));
+  }
+  renderWorldMapCanvas();
+}
+
+/**
+ * Populates and displays the focused Mission Report Overlay for the selected map pin.
+ */
+export function renderDispatchReportOverlay(rep) {
+  const overlayEl = document.getElementById('dispatch-report-overlay');
+  const contentEl = document.getElementById('disp-overlay-content');
+  if (!overlayEl || !contentEl || !rep) return;
+
+  const urgencyStyles = {
+    low: 'bg-emerald-950/80 text-emerald-300 border-emerald-600/70',
+    medium: 'bg-amber-950/80 text-amber-300 border-amber-600/70',
+    high: 'bg-rose-950/80 text-rose-300 border-rose-600/70'
+  };
+  const urgencyLabels = { low: 'LOW URGENCY', medium: 'MED URGENCY', high: 'HIGH URGENCY' };
+  const intelVal = Math.max(0, Math.min(10, Number(rep.intel) || 0));
+  const intelBadgeClass = intelVal >= 6
+    ? 'bg-emerald-950/70 text-emerald-300 border-emerald-700/60'
+    : intelVal >= 1
+      ? 'bg-amber-950/70 text-amber-300 border-amber-700/60'
+      : 'bg-slate-800/80 text-slate-400 border-slate-700';
+
+  const patients = Array.isArray(rep.patients) && rep.patients.length > 0
+    ? rep.patients
+    : [{ name: rep.victimName, severity: rep.severity, maxMinutes: rep.maxMinutes ?? ((rep.maxHours ?? 12) * 60) }];
+  const patCount = patients.length;
+  const timeBadgeText = patCount > 1 && rep.longestMinutes && rep.longestMinutes !== rep.maxMinutes
+    ? `${formatReportHours(rep.maxMinutes).replace(' HRS', '')}–${formatReportHours(rep.longestMinutes)}`
+    : formatReportHours(rep.maxMinutes ?? ((rep.maxHours ?? 12) * 60));
+
+  const curWx = rep.currentWeather || WEATHER_TYPES[0];
+  const fcWx = rep.forecastWeather || WEATHER_TYPES[1];
+
+  const patientsHtml = patCount === 1
+    ? `
+      <div class="grid grid-cols-2 gap-x-2 gap-y-1">
+        <div>
+          <span class="text-[9px] font-mono-tac uppercase text-slate-500 block">Patient</span>
+          <span class="text-xs font-semibold text-slate-100">${patients[0].name}</span>
+        </div>
+        <div>
+          <span class="text-[9px] font-mono-tac uppercase text-slate-500 block">Condition</span>
+          <span class="text-xs font-semibold text-amber-300">${patients[0].severity}</span>
+        </div>
+      </div>
+    `
+    : `
+      <div class="space-y-1">
+        <span class="text-[9px] font-mono-tac uppercase text-purple-300 font-bold block">Patients (${patCount} Casualties)</span>
+        ${patients.map((p) => `
+          <div class="flex items-center justify-between gap-2 text-[11px] bg-[#0c1116] border border-slate-800/80 rounded-lg px-2 py-1">
+            <span class="font-semibold text-slate-100 truncate">${p.name}</span>
+            <span class="text-amber-300 font-medium truncate">${p.severity}</span>
+            <span class="font-mono-tac text-[10px] text-rose-300 shrink-0">${formatReportHours(p.maxMinutes)}</span>
+          </div>
+        `).join('')}
+      </div>
+    `;
+
+  contentEl.innerHTML = `
+    <div class="space-y-1.5">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <h3 class="text-base font-extrabold text-white leading-tight">${rep.type}</h3>
+            ${rep.isRegional ? '<span class="text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-purple-950/90 text-purple-300 border border-purple-500/70">REGIONAL</span>' : ''}
+            ${patCount > 1 ? '<span class="text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-rose-950/90 text-rose-300 border border-rose-500/70">MULTI</span>' : ''}
+            ${rep.isTutorial ? '<span class="text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-950/90 text-emerald-300 border border-emerald-600/70">STARTER CALL</span>' : ''}
+          </div>
+          <p class="text-xs text-slate-400 mt-0.5">${rep.location}</p>
+        </div>
+        <span class="text-[9px] font-mono-tac font-bold px-2 py-0.5 rounded-lg border shrink-0 ${urgencyStyles[rep.urgency] || urgencyStyles.medium}">
+          ${urgencyLabels[rep.urgency] || 'ACTIVE'}
+        </span>
+      </div>
+    </div>
+
+    <div class="bg-[#11161c] border border-slate-800 rounded-xl p-2.5 space-y-2 text-xs">
+      ${patientsHtml}
+      <div class="grid grid-cols-2 gap-x-2 gap-y-1.5 pt-2 border-t border-slate-800/80">
+        <div>
+          <span class="text-[9px] font-mono-tac uppercase text-slate-500 block">Time Limit</span>
+          <span class="font-mono-tac font-bold text-amber-300">${timeBadgeText}</span>
+        </div>
+        <div>
+          <span class="text-[9px] font-mono-tac uppercase text-slate-500 block">HQ &rarr; Trailhead</span>
+          <span class="font-mono-tac font-bold text-sky-300">${formatDuration(rep.hqToTrailheadMinutes ?? Math.round((rep.hqToTrailheadHours ?? 1) * 60))}</span>
+        </div>
+        <div>
+          <span class="text-[9px] font-mono-tac uppercase text-slate-500 block">Search Grid</span>
+          <span class="font-mono-tac text-slate-200">${rep.gridSize}x${rep.gridSize} (${rep.gridSize * rep.gridSize} Quads)</span>
+        </div>
+        <div>
+          <span class="text-[9px] font-mono-tac uppercase text-slate-500 block">Starting Intel</span>
+          <span class="inline-block text-[10px] font-mono-tac font-bold px-1.5 py-0.5 rounded border ${intelBadgeClass}">${intelVal}/10</span>
+        </div>
+        <div class="col-span-2 flex items-center justify-between pt-1.5 border-t border-slate-800/80">
+          <span class="text-[9px] font-mono-tac uppercase text-slate-500">Terrain Difficulty / Risk</span>
+          <span class="font-mono-tac text-slate-200 font-semibold">D:${rep.diffRange[0]}-${rep.diffRange[1]} &bull; R:${rep.riskRange[0]}-${rep.riskRange[1]}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="bg-[#11161c] border border-slate-800 rounded-xl p-2.5 space-y-1">
+      <div class="flex items-center justify-between text-[9px] font-mono-tac uppercase text-sky-400 font-bold">
+        <span>Weather Forecast</span>
+        <span class="text-slate-500">NOAA Regional</span>
+      </div>
+      <div class="flex items-center justify-between gap-2 text-[11px]">
+        <span class="font-semibold text-white">${curWx.icon} ${curWx.name}</span>
+        <span class="text-slate-500 font-mono-tac">&rarr;</span>
+        <span class="font-semibold text-amber-200">${fcWx.icon} ${fcWx.name}</span>
+      </div>
+      <div class="text-[10px] font-mono-tac text-slate-400">
+        Now: ${curWx.effectText} &bull; Shift: ${fcWx.effectText}
+      </div>
+    </div>
+
+    <div class="flex items-center justify-between text-xs font-mono-tac bg-[#11161c] border border-slate-800 rounded-xl px-3 py-2">
+      <span class="text-emerald-400 font-bold">Success: $${rep.successPay} <span class="text-amber-400">(+${rep.influenceReward} Inf)</span></span>
+      <span class="text-rose-400 font-bold">Fail: $${rep.failPay}</span>
+    </div>
+  `;
+
+  overlayEl.classList.remove('hidden');
+}
+
+/**
+ * Renders the Dispatch Regional World Map, pulsing ! pins, once-per-cycle $50 refresh button,
+ * and Mission Report Overlay if a pin is currently selected.
  */
 export function renderDispatchBoard() {
+  if (!state.commanderState) return;
+  ensureDispatchMapPositions();
+
   document.getElementById('disp-town-name').textContent = state.commanderState.townName;
   document.getElementById('disp-station-name').textContent = state.commanderState.station.name;
   const dispMoneyEl = document.getElementById('disp-money');
@@ -904,6 +1072,15 @@ export function renderDispatchBoard() {
   document.getElementById('disp-influence').textContent = state.commanderState.influence;
   document.getElementById('disp-roster-count').textContent =
     `${state.commanderState.roster.length}/${state.commanderState.station.maxVolunteers} Crew Ready`;
+
+  const hqNameEl = document.getElementById('world-map-hq-name');
+  if (hqNameEl) hqNameEl.textContent = state.commanderState.townName;
+
+  const callCount = state.dispatchReports.length;
+  const promptEl = document.getElementById('disp-map-prompt');
+  if (promptEl) {
+    promptEl.textContent = `${callCount} Active Call${callCount === 1 ? '' : 's'} — Tap a ! marker to inspect`;
+  }
 
   // Once-per-cycle $50 Dispatch Refresh button state
   const refreshBtn = document.getElementById('btn-dispatch-refresh');
@@ -924,89 +1101,66 @@ export function renderDispatchBoard() {
     }
   }
 
-  const feed = document.getElementById('dispatch-feed');
-  feed.innerHTML = '';
+  // Render Pulsing Emergency ! Pins on World Map
+  const pinsContainer = document.getElementById('world-map-pins');
+  if (pinsContainer) {
+    pinsContainer.innerHTML = '';
+    state.dispatchReports.forEach((rep) => {
+      if (!rep?.mapPos) return;
+      const patCount = Array.isArray(rep.patients) ? rep.patients.length : 1;
+      const isSelected = state.selectedReportId === rep.id;
+      const isHigh = rep.urgency === 'high' || rep.isRegional;
+      const isMed = !isHigh && rep.urgency === 'medium';
 
-  state.dispatchReports.forEach((rep) => {
-    const urgencyStyles = {
-      low: 'bg-emerald-950/70 text-emerald-300 border-emerald-700/60',
-      medium: 'bg-amber-950/70 text-amber-300 border-amber-700/60',
-      high: 'bg-rose-950/70 text-rose-300 border-rose-700/60'
-    };
-    const intelVal = Math.max(0, Math.min(10, Number(rep.intel) || 0));
-    const intelBadgeClass = intelVal >= 6
-      ? 'bg-emerald-950/70 text-emerald-300 border-emerald-700/60'
-      : intelVal >= 1
-        ? 'bg-amber-950/70 text-amber-300 border-amber-700/60'
-        : 'bg-slate-800/80 text-slate-400 border-slate-700';
+      const dotCls = isHigh
+        ? 'bg-rose-600 border-rose-200 text-white shadow-[0_0_12px_rgba(244,63,94,0.85)]'
+        : isMed
+          ? 'bg-amber-500 border-amber-100 text-slate-950 shadow-[0_0_12px_rgba(245,158,11,0.8)]'
+          : 'bg-emerald-500 border-emerald-100 text-slate-950 shadow-[0_0_12px_rgba(16,185,129,0.75)]';
 
-    const card = document.createElement('article');
-    card.className = `bg-[#19212a] border ${rep.isRegional ? 'border-purple-500/70 shadow-purple-950/40' : rep.isTutorial ? 'border-emerald-600/60' : 'border-slate-700/80'} rounded-2xl p-3.5 space-y-2.5 shadow-md`;
+      const pillBorder = isSelected
+        ? 'border-sky-400 text-sky-200'
+        : isHigh
+          ? 'border-rose-500/80 text-rose-100'
+          : isMed
+            ? 'border-amber-500/80 text-amber-100'
+            : 'border-emerald-500/80 text-emerald-100';
 
-    const patCount = Array.isArray(rep.patients) ? rep.patients.length : 1;
-    const timeBadgeText = patCount > 1 && rep.longestMinutes && rep.longestMinutes !== rep.maxMinutes
-      ? `${formatReportHours(rep.maxMinutes).replace(' HRS', '')}–${formatReportHours(rep.longestMinutes)}`
-      : formatReportHours(rep.maxMinutes ?? ((rep.maxHours ?? 12) * 60));
+      const miniTag = rep.isRegional
+        ? '<span class="px-1 py-0.2 rounded bg-purple-950/95 border border-purple-400/80 text-[8px] font-mono-tac font-extrabold text-purple-200 leading-tight mb-0.5 shadow">REGIONAL</span>'
+        : patCount > 1
+          ? '<span class="px-1 py-0.2 rounded bg-rose-950/95 border border-rose-400/80 text-[8px] font-mono-tac font-extrabold text-rose-200 leading-tight mb-0.5 shadow">MULTI</span>'
+          : '';
 
-    card.innerHTML = `
-      <div class="flex items-start justify-between gap-2">
-        <div class="min-w-0">
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <h3 class="text-base font-extrabold text-white leading-tight">${rep.type}</h3>
-            ${rep.isRegional ? '<span class="text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-purple-950/90 text-purple-300 border border-purple-500/70">REGIONAL</span>' : ''}
-            ${rep.isTutorial ? '<span class="text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-950/90 text-emerald-300 border border-emerald-600/70">STARTER CALL</span>' : ''}
-          </div>
-          <p class="text-xs text-slate-400 mt-0.5">${rep.location}</p>
-        </div>
-        <div class="flex items-center gap-1.5 shrink-0">
-          <span class="text-[10px] font-mono-tac font-bold px-2 py-0.5 rounded-lg border ${intelBadgeClass}">
-            Intel: ${intelVal}/10
-          </span>
-          <span class="text-[11px] font-mono-tac font-bold px-2 py-0.5 rounded-lg border ${urgencyStyles[rep.urgency]}">
-            ${timeBadgeText}
-          </span>
-        </div>
-      </div>
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.dataset.reportId = rep.id;
+      btn.setAttribute('aria-label', `Inspect ${rep.type} at ${rep.location}`);
+      btn.className = `world-pin-btn pointer-events-auto ${isSelected ? 'world-pin-selected' : ''}`;
+      btn.style.left = `${(rep.mapPos.x * 100).toFixed(1)}%`;
+      btn.style.top = `${(rep.mapPos.y * 100).toFixed(1)}%`;
+      btn.innerHTML = `
+        ${miniTag}
+        <span class="world-pin-dot w-7 h-7 rounded-full border-2 flex items-center justify-center font-mono-tac font-black text-sm leading-none ${dotCls} ${isSelected ? 'ring-2 ring-sky-300 ring-offset-1 ring-offset-slate-950' : ''}">!</span>
+        <span class="mt-0.5 px-1.5 py-0.5 rounded bg-slate-950/90 border ${pillBorder} text-[9px] font-mono-tac font-bold leading-none max-w-[104px] truncate shadow-md">${rep.type}</span>
+      `;
+      pinsContainer.appendChild(btn);
+    });
+  }
 
-      <div class="bg-[#11161c] border border-slate-800 rounded-xl p-2.5 grid grid-cols-2 gap-y-1.5 gap-x-2 text-xs">
-        <div>
-          <span class="text-[10px] font-mono-tac uppercase text-slate-500 block">${patCount > 1 ? 'Casualties' : 'Subject'}</span>
-          <span class="${patCount > 1 ? 'text-purple-300' : 'text-slate-200'} font-semibold">${rep.victimName}</span>
-        </div>
-        <div>
-          <span class="text-[10px] font-mono-tac uppercase text-slate-500 block">Condition</span>
-          <span class="text-amber-300 font-semibold">${rep.severity}</span>
-        </div>
-        <div>
-          <span class="text-[10px] font-mono-tac uppercase text-slate-500 block">Search Grid</span>
-          <span class="font-mono-tac text-slate-200">${rep.gridSize}x${rep.gridSize} (${rep.gridSize * rep.gridSize} Quads)</span>
-        </div>
-        <div>
-          <span class="text-[10px] font-mono-tac uppercase text-slate-500 block">Diff / Risk</span>
-          <span class="font-mono-tac text-slate-200">D:${rep.diffRange[0]}-${rep.diffRange[1]} &bull; R:${rep.riskRange[0]}-${rep.riskRange[1]}</span>
-        </div>
-        <div class="col-span-2 flex items-center justify-between border-t border-slate-800/80 pt-1.5 mt-0.5">
-          <span class="text-[10px] font-mono-tac uppercase text-slate-500">HQ &rarr; Trailhead Transit</span>
-          <span class="font-mono-tac font-bold text-sky-300">${formatDuration(rep.hqToTrailheadMinutes ?? Math.round((rep.hqToTrailheadHours ?? 1) * 60))}</span>
-        </div>
-      </div>
+  renderWorldMapCanvas();
 
-      <div class="flex items-center justify-between text-xs font-mono-tac px-0.5">
-        <span class="text-emerald-400 font-bold">Success: $${rep.successPay} <span class="text-amber-400">(+${rep.influenceReward} Inf)</span></span>
-        <span class="text-rose-400">Fail: $${rep.failPay}</span>
-      </div>
-
-      <div class="grid grid-cols-3 gap-2 pt-0.5">
-        <button data-action="pass" data-id="${rep.id}" class="btn-secondary py-2.5 rounded-xl text-xs">
-          Pass
-        </button>
-        <button data-action="accept" data-id="${rep.id}" class="btn-primary col-span-2 py-2.5 rounded-xl text-xs uppercase tracking-wider">
-          Accept Mission
-        </button>
-      </div>
-    `;
-    feed.appendChild(card);
-  });
+  // Keep Mission Report Overlay synchronized if a pin is selected
+  const selectedRep = state.selectedReportId
+    ? state.dispatchReports.find((r) => r.id === state.selectedReportId)
+    : null;
+  const overlayEl = document.getElementById('dispatch-report-overlay');
+  if (selectedRep) {
+    renderDispatchReportOverlay(selectedRep);
+  } else {
+    state.selectedReportId = null;
+    if (overlayEl) overlayEl.classList.add('hidden');
+  }
 }
 
 /**

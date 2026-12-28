@@ -644,9 +644,12 @@ export function startMission(report) {
     ? `Intel 0/10: No location lead (?). Search grid to gather clues.`
     : `Intel ${initialIntel}/10: Initial lead points to quadrant ${initialAssumedTileId}.`;
 
-  const currentWeather = pick(WEATHER_TYPES);
-  const forecastWeather = pick(WEATHER_TYPES.filter((w) => w.id !== currentWeather.id));
+  const currentWeather = (report.currentWeather && WEATHER_TYPES.find((w) => w.id === report.currentWeather.id))
+    || pick(WEATHER_TYPES);
+  const forecastWeather = (report.forecastWeather && WEATHER_TYPES.find((w) => w.id === report.forecastWeather.id && w.id !== currentWeather.id))
+    || pick(WEATHER_TYPES.filter((w) => w.id !== currentWeather.id));
   const weatherShiftMinute = randInt(120, 240);
+  state.selectedReportId = null;
 
   const truckNote = hasEquipment('command_truck') ? ' (4WD Truck -35%)' : '';
   const openingLogs = [
@@ -1373,7 +1376,7 @@ export function endMission(outcomeOrBool, reason) {
   } else {
     state.dispatchReports = state.dispatchReports.filter((r) => r.id !== rep.id);
     while (state.dispatchReports.length < CONFIG.DISPATCH_COUNT) {
-      state.dispatchReports.push(generateIncidentReport());
+      state.dispatchReports.push(generateIncidentReport(null, state.dispatchReports));
     }
   }
 
