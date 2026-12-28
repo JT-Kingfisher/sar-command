@@ -202,6 +202,11 @@ export function generateTerrainMap(size, report) {
   };
 
   tiles.forEach((t) => {
+    if (report.isTutorial && Array.isArray(report.diffRange) && Array.isArray(report.riskRange)) {
+      t.difficulty = randInt(report.diffRange[0], report.diffRange[1]);
+      t.risk = randInt(report.riskRange[0], report.riskRange[1]);
+      return;
+    }
     const base = terrainStats[t.terrain] || terrainStats.meadow;
     const dMin = clamp(base.d[0] + (t.terrain === 'trail' ? 0 : urgencyBump), 1, 5);
     const dMax = clamp(base.d[1] + urgencyBump, dMin, 5);
@@ -229,11 +234,25 @@ export function generateTerrainMap(size, report) {
 }
 
 /**
+ * Returns a volunteer's effective stats for the active mission, applying any
+ * temporary in-field injury penalties clamped to a minimum of 1.
+ */
+export function getEffectiveVolunteerStats(volunteer) {
+  const base = volunteer?.stats || {};
+  const pen = volunteer?.tempPenalties || {};
+  return {
+    travelSpeed: Math.max(1, (base.travelSpeed ?? 2) - (pen.travelSpeed || 0)),
+    searchSpeed: Math.max(1, (base.searchSpeed ?? 2) - (pen.searchSpeed || 0)),
+    capability: Math.max(1, (base.capability ?? 1) - (pen.capability || 0))
+  };
+}
+
+/**
  * Effective transit minutes adjusted by volunteer Travel Speed (1-5).
  */
 export function getEffectiveTransitMinutes(volunteer, baseMinutes) {
   if (baseMinutes <= 0) return 0;
-  const travelSpeed = volunteer?.stats?.travelSpeed ?? 2;
+  const travelSpeed = getEffectiveVolunteerStats(volunteer).travelSpeed;
   const mult = Math.max(0.55, 1 - (travelSpeed - 2) * 0.14);
   return Math.max(5, Math.round(baseMinutes * mult));
 }
@@ -269,7 +288,7 @@ export function getTerrainStepCostMinutes(tile) {
 export function getSearchGainPerMinute(volunteer, tile) {
   const baseHourlyMap = { 1: 100, 2: 68, 3: 52, 4: 42, 5: 34 };
   const basePerHour = baseHourlyMap[tile.difficulty] || 42;
-  const searchSpeed = volunteer?.stats?.searchSpeed ?? 2;
+  const searchSpeed = getEffectiveVolunteerStats(volunteer).searchSpeed;
   let mult = 1 + (searchSpeed - 2) * 0.18;
   if (hasEquipment('vhf_radios')) mult *= 1.18;
   if ((tile.terrain === 'timber' || tile.terrain === 'ridge') && hasEquipment('thermal_drone')) {
@@ -286,7 +305,7 @@ export function getSearchGainPerMinute(volunteer, tile) {
 export function getEffectiveHourlyRisk(volunteer, tile) {
   const riskChanceMap = { 1: 0.02, 2: 0.06, 3: 0.12, 4: 0.20, 5: 0.28 };
   const baseChance = riskChanceMap[tile.risk] || 0.05;
-  const cap = volunteer?.stats?.capability ?? 1;
+  const cap = getEffectiveVolunteerStats(volunteer).capability;
   let eff = baseChance * Math.max(0.25, 1 - (cap - 1) * 0.15);
   if (hasEquipment('trauma_med_kits')) eff *= 0.75;
   if ((tile.terrain === 'ridge' || tile.terrain === 'cave') && hasEquipment('climbing_rig')) {

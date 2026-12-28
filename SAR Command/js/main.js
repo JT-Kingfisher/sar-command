@@ -3,7 +3,6 @@ import {
   state,
   setToastNotifier,
   createNewCommanderState,
-  generateHireableCandidates,
   generateIncidentReport,
   populateDispatchBoard,
   saveGame,
@@ -17,6 +16,8 @@ import {
   renderHqHub,
   renderCrewRoster,
   hireCandidate,
+  requestRosterRefresh,
+  confirmRosterRefresh,
   requestDismissCrew,
   confirmDismissCrew,
   renderUpgradesScreen,
@@ -25,6 +26,7 @@ import {
   renderAgenciesScreen,
   renderAgencySupportModal,
   renderDispatchBoard,
+  refreshDispatchMissions,
   renderSearchScreen,
   renderRadioModal,
   renderGameOverScreen
@@ -113,6 +115,7 @@ function initEventListeners() {
     showScreen('screen-dispatch');
   });
   document.getElementById('btn-hq-radio').addEventListener('click', () => {
+    state.rosterTab = 'volunteers';
     renderCrewRoster();
     showScreen('screen-roster');
   });
@@ -130,15 +133,23 @@ function initEventListeners() {
     renderHqHub();
     showScreen('screen-hq');
   });
-  document.getElementById('btn-refresh-candidates').addEventListener('click', () => {
-    generateHireableCandidates();
+  document.getElementById('btn-roster-tab-volunteers').addEventListener('click', () => {
+    state.rosterTab = 'volunteers';
     renderCrewRoster();
-    showToast('New SAR specialist candidates available.');
   });
+  document.getElementById('btn-roster-tab-employees').addEventListener('click', () => {
+    state.rosterTab = 'employees';
+    renderCrewRoster();
+  });
+  document.getElementById('btn-refresh-candidates').addEventListener('click', requestRosterRefresh);
+  document.getElementById('btn-roster-refresh-deny').addEventListener('click', () => {
+    document.getElementById('modal-roster-refresh').classList.add('hidden');
+  });
+  document.getElementById('btn-roster-refresh-confirm').addEventListener('click', confirmRosterRefresh);
   document.getElementById('roster-candidates-list').addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-hire-id]');
     if (!btn) return;
-    hireCandidate(btn.dataset.hireId);
+    hireCandidate(btn.dataset.hireId, btn.dataset.hireType || 'employee');
   });
   document.getElementById('roster-personnel-list').addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-dismiss-id]');
@@ -174,11 +185,12 @@ function initEventListeners() {
     showScreen('screen-hq');
   });
 
-  // Dispatch Screen (Back to HQ + delegated clicks for Accept / Pass)
+  // Dispatch Screen (Back to HQ + once-per-cycle $50 refresh + Accept / Pass)
   document.getElementById('btn-dispatch-back-hq').addEventListener('click', () => {
     renderHqHub();
     showScreen('screen-hq');
   });
+  document.getElementById('btn-dispatch-refresh').addEventListener('click', refreshDispatchMissions);
   document.getElementById('dispatch-feed').addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-action]');
     if (!btn) return;
@@ -258,7 +270,7 @@ function initEventListeners() {
   // Incoming VHF Radio Alert Modal (delegated choice handler)
   document.getElementById('radio-alert-actions').addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-radio-choice]');
-    if (!btn) return;
+    if (!btn || btn.disabled) return;
     handleRadioAlertChoice(btn.dataset.radioChoice);
   });
 

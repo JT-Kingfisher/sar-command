@@ -5,6 +5,8 @@ import {
   SPECIALIST_TEMPLATES,
   COUNTY_AGENCIES,
   LOCATION_NAMES,
+  VOLUNTEER_BACKGROUNDS,
+  TUTORIAL_EVENT_TEMPLATES,
   EVENT_TEMPLATES,
   REGIONAL_INJURY_PROFILES,
   getCommanderRank,
@@ -25,6 +27,8 @@ export const state = {
   pendingTownName: '',
   executionTimer: null,
   hireableCandidates: [],
+  volunteerCandidates: [],
+  rosterTab: 'volunteers',
   pendingDismissId: null,
   radioAlertQueue: [],
   activeRadioAlert: null,
@@ -65,11 +69,13 @@ export function createNewCommanderState(commanderName, townName) {
     townName: townName,
     rank: COMMANDER_RANKS[0].title,
     money: 0,
-    influence: 0,
+    influence: 2,
     consecutiveFailures: 0,
     missionsCompleted: 0,
     missionsFailed: 0,
     patientsRescued: 0,
+    firstMissionDone: false,
+    dispatchRefreshedThisCycle: false,
     station: {
       name: 'Small Operations Shack',
       level: 1,
@@ -93,10 +99,10 @@ export function createNewCommanderState(commanderName, townName) {
       medical: 0
     },
     agencies: {
-      police: { influence: 0, priority: false },
-      fire: { influence: 0, priority: false },
-      ems: { influence: 0, priority: false },
-      nationalGuard: { influence: 0, priority: false }
+      police: { influence: 2, priority: false },
+      fire: { influence: 2, priority: false },
+      ems: { influence: 2, priority: false },
+      nationalGuard: { influence: 2, priority: false }
     }
   };
 }
@@ -152,26 +158,80 @@ export function generateHireableCandidates() {
 }
 
 /**
+ * Builds a single local volunteer candidate (1-3 stat scale, low $60-$120 onboarding fee).
+ */
+export function createVolunteerCandidate() {
+  const travelSpeed = randInt(1, 3);
+  const searchSpeed = randInt(1, 3);
+  const capability = randInt(1, 3);
+  const statTotal = travelSpeed + searchSpeed + capability;
+  const cost = Math.max(60, Math.min(120, Math.round((60 + (statTotal - 3) * 10) / 10) * 10));
+
+  return {
+    id: 'vcand-' + Math.random().toString(36).slice(2, 9),
+    name: generatePersonName(),
+    type: 'volunteer',
+    role: 'Local Volunteer',
+    background: pick(VOLUNTEER_BACKGROUNDS),
+    cost,
+    stats: { travelSpeed, searchSpeed, capability }
+  };
+}
+
+/**
+ * Generates 3 randomized local volunteer candidates for the Crew Roster.
+ */
+export function generateVolunteerCandidates() {
+  state.volunteerCandidates = [
+    createVolunteerCandidate(),
+    createVolunteerCandidate(),
+    createVolunteerCandidate()
+  ];
+}
+
+/**
+ * Returns true when the player is still on their first-mission tutorial dispatch cycle.
+ */
+export function isFirstMissionTutorialActive() {
+  const cmd = state.commanderState;
+  if (!cmd) return false;
+  return !cmd.firstMissionDone && (cmd.missionsCompleted || 0) === 0 && (cmd.missionsFailed || 0) === 0;
+}
+
+/**
  * Generates a single randomized SAR Dispatch Report with 30-minute interval
- * time limits, HQ-to-Trailhead transit time, starting Intel (0-2 + HQ bonus),
+ * time limits, HQ-to-Trailhead transit time, starting Intel (0-2 + HQ bonus, or 4-6 on tutorial),
  * and Regional Multi-Casualty scaling unlocked by Influence.
  */
-export function generateIncidentReport() {
-  const currentInf = state.commanderState?.influence || 0;
-  const standardPool = EVENT_TEMPLATES.filter((t) => !t.isRegional);
-  const regionalPool = EVENT_TEMPLATES.filter((t) => t.isRegional && currentInf >= (t.minInfluence || 0));
+export function generateIncidentReport(templateOverride = null) {
+  const isTutorialMode = Boolean(templateOverride?.isTutorial || (!templateOverride && isFirstMissionTutorialActive()));
+  let tpl = templateOverride;
 
-  const tpl = (regionalPool.length > 0 && Math.random() < 0.45)
-    ? pick(regionalPool)
-    : pick(standardPool);
+  if (!tpl) {
+    if (isTutorialMode) {
+      tpl = pick(TUTORIAL_EVENT_TEMPLATES);
+    } else {
+      const currentInf = state.commanderState?.influence || 0;
+      const standardPool = EVENT_TEMPLATES.filter((t) => !t.isRegional);
+      const regionalPool = EVENT_TEMPLATES.filter((t) => t.isRegional && currentInf >= (t.minInfluence || 0));
+
+      tpl = (regionalPool.length > 0 && Math.random() < 0.45)
+        ? pick(regionalPool)
+        : pick(standardPool);
+    }
+  }
 
   const successPay = Math.round(randInt(tpl.successPay[0], tpl.successPay[1]) / 10) * 10;
   const failPay = Math.round(randInt(tpl.failPay[0], tpl.failPay[1]) / 10) * 10;
-  const hqToTrailheadMinutes = tpl.urgency === 'high'
-    ? randInt(2, 6) * 15
-    : randInt(3, 10) * 15;
+  const hqToTrailheadMinutes = tpl.isTutorial
+    ? randInt(2, 3) * 15
+    : tpl.urgency === 'high'
+      ? randInt(2, 6) * 15
+      : randInt(3, 10) * 15;
 
-  const baseIntel = randInt(0, 2);
+  const baseIntel = Array.isArray(tpl.intelRange)
+    ? randInt(tpl.intelRange[0], tpl.intelRange[1])
+    : randInt(0, 2);
   const hqLevel = state.commanderState?.station?.level || 1;
   const hqTier = HQ_TIERS.find((t) => t.level === hqLevel) || HQ_TIERS[0];
   const hqIntelBonus = typeof state.commanderState?.station?.intelBonus === 'number'
@@ -232,6 +292,7 @@ export function generateIncidentReport() {
     id: 'rep-' + Math.random().toString(36).slice(2, 9),
     type: tpl.type,
     isRegional: Boolean(tpl.isRegional),
+    isTutorial: Boolean(tpl.isTutorial),
     location: pick(LOCATION_NAMES),
     victimName: numPatients > 1 ? `${numPatients} Casualties` : patients[0].name,
     severity: numPatients > 1 ? tpl.severity : patients[0].severity,
@@ -254,6 +315,14 @@ export function generateIncidentReport() {
 
 export function populateDispatchBoard() {
   state.dispatchReports = [];
+  if (isFirstMissionTutorialActive()) {
+    // Populate all 3 initial starter calls cleanly from TUTORIAL_EVENT_TEMPLATES
+    for (let i = 0; i < CONFIG.DISPATCH_COUNT; i++) {
+      const tpl = TUTORIAL_EVENT_TEMPLATES[i % TUTORIAL_EVENT_TEMPLATES.length];
+      state.dispatchReports.push(generateIncidentReport(tpl));
+    }
+    return;
+  }
   for (let i = 0; i < CONFIG.DISPATCH_COUNT; i++) {
     state.dispatchReports.push(generateIncidentReport());
   }
@@ -302,7 +371,8 @@ export function loadSavedGame() {
       return null;
     }
 
-    parsed.money = Number.isFinite(Number(parsed.money)) ? Math.max(0, Math.round(Number(parsed.money))) : 0;
+    // Allow negative money (debt) without clamping to $0
+    parsed.money = Number.isFinite(Number(parsed.money)) ? Math.round(Number(parsed.money)) : 0;
     parsed.influence = Number.isFinite(Number(parsed.influence)) ? Math.max(0, Math.round(Number(parsed.influence))) : 0;
     parsed.consecutiveFailures = Number.isFinite(Number(parsed.consecutiveFailures))
       ? Math.max(0, Math.min(CONFIG.MAX_CONSECUTIVE_FAILURES, Math.floor(Number(parsed.consecutiveFailures))))
@@ -316,7 +386,17 @@ export function loadSavedGame() {
     parsed.patientsRescued = Number.isFinite(Number(parsed.patientsRescued))
       ? Math.max(0, Math.floor(Number(parsed.patientsRescued)))
       : 0;
+    parsed.firstMissionDone = Boolean(parsed.firstMissionDone);
+    parsed.dispatchRefreshedThisCycle = Boolean(parsed.dispatchRefreshedThisCycle);
     parsed.rank = getCommanderRank(parsed.influence).title;
+
+    // Ensure no temporary mission-only injury overrides leak across loads
+    parsed.roster.forEach((v) => {
+      if (v && typeof v === 'object') {
+        v.injuredInField = false;
+        delete v.tempPenalties;
+      }
+    });
 
     if (!parsed.equipment || typeof parsed.equipment !== 'object') {
       parsed.equipment = { atvs: [], drones: [], trucks: [], gear: [] };

@@ -4,9 +4,11 @@
 export const CONFIG = {
   MINUTES_PER_TICK: 1,
   TICK_INTERVAL_MS: 24,
-  SAVE_VERSION: 3,
+  SAVE_VERSION: 4,
   STORAGE_KEY: 'sar_command_save_v1',
   DISPATCH_COUNT: 3,
+  DISPATCH_REFRESH_COST: 50,
+  ROSTER_REFRESH_COST: 100,
   MAX_CONSECUTIVE_FAILURES: 4
 };
 
@@ -305,6 +307,55 @@ export const LOCATION_NAMES = [
 ];
 
 // Event templates with tied severity, hard timers, grid size, and payouts
+// Local Volunteer recruitment background tags (1-3 stat pool)
+export const VOLUNTEER_BACKGROUNDS = [
+  'Weekend Hiker',
+  'Trail Runner',
+  'Retired Park Ranger',
+  'Scout Leader',
+  'Ski Patrol Alum',
+  'EMT Student',
+  'Backcountry Angler',
+  'Ham Radio Hobbyist'
+];
+
+// Starter / First-Mission Tutorial Incident Templates (Very Easy / Easy 4x4 calls)
+export const TUTORIAL_EVENT_TEMPLATES = [
+  {
+    type: 'Lost Day-Hiker',
+    severity: 'Uninjured / Lost',
+    urgency: 'low',
+    isTutorial: true,
+    minHours: 16, maxHours: 20,
+    gridSize: 4,
+    diffRange: [1, 2], riskRange: [1, 2],
+    intelRange: [4, 6],
+    successPay: [300, 380], failPay: [80, 110], influence: 2
+  },
+  {
+    type: 'Missing Berry Picker',
+    severity: 'Mild Fatigue / Lost',
+    urgency: 'low',
+    isTutorial: true,
+    minHours: 16, maxHours: 22,
+    gridSize: 4,
+    diffRange: [1, 2], riskRange: [1, 2],
+    intelRange: [4, 6],
+    successPay: [280, 360], failPay: [80, 110], influence: 2
+  },
+  {
+    type: 'Overdue Trail Runner',
+    severity: 'Dehydrated / Off-Trail',
+    urgency: 'low',
+    isTutorial: true,
+    minHours: 15, maxHours: 19,
+    gridSize: 4,
+    diffRange: [1, 2], riskRange: [1, 2],
+    intelRange: [4, 6],
+    successPay: [320, 400], failPay: [80, 110], influence: 2
+  }
+];
+
 export const EVENT_TEMPLATES = [
   {
     type: 'Lost Hiker',
@@ -529,6 +580,15 @@ export function formatReportHours(totalMinutes) {
   return `${formatted} HRS`;
 }
 
+/**
+ * Formats a currency amount cleanly, supporting negative debt balances (e.g., "-$150", "$350").
+ */
+export function formatMoney(amount) {
+  const n = Math.round(Number(amount) || 0);
+  const absStr = Math.abs(n).toLocaleString();
+  return n < 0 ? `-$${absStr}` : `$${absStr}`;
+}
+
 export const ROW_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 
 export const SCREENS = [
@@ -539,6 +599,16 @@ export const SCREENS = [
 
 // Cause-Aware Agency Administrator Review Message Pools (Phase 1)
 export const AGENCY_ADMIN_REVIEWS = {
+  first_mission_pass: [
+    ({ townName, location }) => `Good work bringing your first call home cleanly at ${location}. Do not get comfortable—that was a straightforward starter call, and real county emergencies in ${townName} will only get tougher from here.`,
+    ({ townName }) => `You handled your opening call smoothly, Commander. Take the win, put those funds to work, and stay sharp—${townName} calls get much harsher, faster, and riskier from this point on.`,
+    ({ townName, repType }) => `Nice start on a textbook ${repType} call. Consider this your warm-up; the county dispatch board is opening up to full emergencies now, and they will test every responder you have in ${townName}.`
+  ],
+  first_mission_fail: [
+    ({ townName, location }) => `That call at ${location} was one of the easiest assignments you will ever see, and we still lost the subject. Take this as a blunt wake-up call—county emergencies in ${townName} will only get harder from here.`,
+    ({ townName }) => `Failing your very first starter call does not inspire confidence at the county office. Operations in ${townName} are about to get significantly tougher, so tighten your routing and field safety immediately.`,
+    ({ townName, repType }) => `A ${repType} call with strong starting intel should have been an easy win. Real backcountry disasters in ${townName} will be far less forgiving—do not let this become a pattern.`
+  ],
   full_success: [
     ({ townName, totalPatients, repType }) => totalPatients > 1
       ? `Outstanding multi-casualty coordination out there. Getting all ${totalPatients} subjects out alive on a ${repType} call reflects well on the entire ${townName} unit.`

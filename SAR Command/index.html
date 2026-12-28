@@ -102,7 +102,7 @@
           After the county slashed its backcountry budget, the previous Incident Commander packed up and left <span id="story-town-name" class="text-white font-semibold">Alder Pass</span> without a replacement. With hunting season and summer trail traffic colliding, the town council handed you the keys to the pitiful, leaky <span class="text-amber-300 font-medium">Small Operations Shack</span> behind the volunteer fire hall.
         </p>
         <p>
-          You are starting from rock bottom: <span class="font-mono-tac text-emerald-400 font-bold">$0</span> in the operating fund, <span class="font-mono-tac text-amber-400 font-bold">0 Influence</span> with county agencies, and just <span class="text-white font-semibold">2 local volunteers</span> willing to answer the radio. Prove you can bring people home alive, and the town will back you.
+          You are starting from rock bottom: <span class="font-mono-tac text-emerald-400 font-bold">$0</span> in the operating fund, <span class="font-mono-tac text-amber-400 font-bold">2 Influence</span> with county agencies, and just <span class="text-white font-semibold">2 local volunteers</span> willing to answer the radio. Prove you can bring people home alive, and the town will back you.
         </p>
       </div>
 
@@ -262,25 +262,36 @@
           </div>
         </div>
 
-        <!-- Section 2: Recruit Paid Employees -->
-        <div class="bg-[#141b22] border border-slate-800 rounded-2xl p-3.5 space-y-3">
-          <div class="flex items-center justify-between gap-2">
-            <div class="min-w-0">
-              <h3 class="text-xs font-mono-tac uppercase tracking-wider text-slate-200 font-bold">Recruit Paid Employees</h3>
-              <p class="text-[10px] font-mono-tac text-slate-400 mt-0.5">Trained SAR specialists (3–5 stats)</p>
-            </div>
-            <div class="flex items-center gap-1.5 shrink-0">
-              <span id="roster-funds-badge" class="text-[11px] font-mono-tac font-bold px-2 py-1 rounded-lg bg-[#0f141a] border border-slate-700 text-emerald-400">
-                $0
-              </span>
-              <button id="btn-refresh-candidates" type="button" class="text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 active:scale-95 transition">
-                Refresh Candidates
-              </button>
-            </div>
+        <!-- Section 2: Recruitment Tabs (Local Volunteers / Paid Employees) -->
+        <div class="space-y-3">
+          <div class="grid grid-cols-2 gap-1.5 bg-[#0e141a] p-1 rounded-xl border border-slate-800">
+            <button id="btn-roster-tab-volunteers" type="button" class="py-2 px-2 rounded-lg text-[11px] font-mono-tac font-bold uppercase tracking-wider bg-emerald-600 text-slate-950 transition">
+              Local Volunteers
+            </button>
+            <button id="btn-roster-tab-employees" type="button" class="py-2 px-2 rounded-lg text-[11px] font-mono-tac font-bold uppercase tracking-wider text-slate-400 hover:text-slate-200 transition">
+              Paid Employees
+            </button>
           </div>
 
-          <div id="roster-candidates-list" class="space-y-2.5">
-            <!-- Hireable SAR specialist cards injected by renderCrewRoster() -->
+          <div class="bg-[#141b22] border border-slate-800 rounded-2xl p-3.5 space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <h3 id="roster-recruit-title" class="text-xs font-mono-tac uppercase tracking-wider text-slate-200 font-bold">Recruit Local Volunteers</h3>
+                <p id="roster-recruit-sub" class="text-[10px] font-mono-tac text-slate-400 mt-0.5">Community responders (1–3 stats) &bull; Low onboarding fee</p>
+              </div>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <span id="roster-funds-badge" class="text-[11px] font-mono-tac font-bold px-2 py-1 rounded-lg bg-[#0f141a] border border-slate-700 text-emerald-400">
+                  $0
+                </span>
+                <button id="btn-refresh-candidates" type="button" class="text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 active:scale-95 transition">
+                  Refresh ($100)
+                </button>
+              </div>
+            </div>
+
+            <div id="roster-candidates-list" class="space-y-2.5">
+              <!-- Hireable volunteer or specialist cards injected by renderCrewRoster() -->
+            </div>
           </div>
         </div>
       </div>
@@ -431,15 +442,21 @@
       </header>
 
       <!-- Dispatch Section Header -->
-      <div class="px-4 pt-3 pb-2 flex items-center justify-between gap-2 shrink-0">
-        <div class="flex items-center gap-2 min-w-0">
-          <button id="btn-dispatch-back-hq" type="button" class="text-xs font-semibold text-slate-300 hover:text-white px-2.5 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700 active:scale-95 shrink-0">
-            &larr; Back to HQ
-          </button>
-          <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0"></span>
-          <span class="text-xs font-mono-tac uppercase tracking-wider text-slate-300 font-bold truncate">Incoming SAR Reports</span>
+      <div class="px-4 pt-3 pb-2 space-y-2 shrink-0">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <button id="btn-dispatch-back-hq" type="button" class="text-xs font-semibold text-slate-300 hover:text-white px-2.5 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700 active:scale-95 shrink-0">
+              &larr; Back to HQ
+            </button>
+            <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0"></span>
+            <span class="text-xs font-mono-tac uppercase tracking-wider text-slate-300 font-bold truncate">Incoming SAR Reports</span>
+          </div>
+          <span id="disp-roster-count" class="text-[11px] font-mono-tac text-emerald-400 shrink-0">2/2 Volunteers Ready</span>
         </div>
-        <span id="disp-roster-count" class="text-[11px] font-mono-tac text-emerald-400 shrink-0">2/2 Volunteers Ready</span>
+
+        <button id="btn-dispatch-refresh" type="button" class="btn-secondary w-full py-2 px-3 rounded-xl text-[11px] font-mono-tac uppercase tracking-wider flex items-center justify-center gap-1.5">
+          Refresh Missions ($50)
+        </button>
       </div>
 
       <!-- Scrollable Incident Feed -->
@@ -751,14 +768,14 @@
         <div class="p-4 scroll-area space-y-4 text-xs leading-relaxed text-slate-300">
           <div>
             <h4 class="text-amber-400 font-mono-tac uppercase font-bold mb-1">1. Your Role</h4>
-            <p>You are the Incident Commander of a small mountain town's underfunded SAR Operations Shack. You start with <strong>$0</strong>, <strong>0 Influence</strong>, and <strong>2 local volunteers</strong>.</p>
+            <p>You are the Incident Commander of a small mountain town's underfunded SAR Operations Shack. You start with <strong>$0</strong>, <strong>2 Influence</strong>, and <strong>2 local volunteers</strong>.</p>
           </div>
           <div>
             <h4 class="text-amber-400 font-mono-tac uppercase font-bold mb-1">2. Operations HQ Stations</h4>
             <p>Between missions, manage your command from inside HQ by tapping any of the four stations:</p>
             <ul class="list-disc pl-4 mt-1.5 space-y-1 text-slate-300">
-              <li><strong>Computer Desk:</strong> Opens the Dispatch Board to review incoming emergency calls (30-minute time intervals, starting Intel ratings, and HQ-to-Trailhead transit times).</li>
-              <li><strong>Radio Console:</strong> Opens the Crew Roster to inspect crew stats (<strong>TRV</strong>, <strong>SRC</strong>, <strong>CAP</strong>), recruit <strong>Paid Employees</strong>, or dismiss crew to free up slots.</li>
+              <li><strong>Computer Desk:</strong> Opens the Dispatch Board to review incoming emergency calls (30-minute time intervals, starting Intel ratings, and HQ-to-Trailhead transit times). You can pay <strong>$50</strong> once per dispatch cycle to refresh all calls on the board.</li>
+              <li><strong>Radio Console:</strong> Opens the Crew Roster to inspect crew stats (<strong>TRV</strong>, <strong>SRC</strong>, <strong>CAP</strong>), onboard affordable <strong>Local Volunteers</strong> (1–3 stats), hire <strong>Paid Employees</strong> (3–5 stats), or dismiss crew to free up slots.</li>
               <li><strong>Toolbox / Workbench:</strong> Upgrade your HQ facility (Levels 1–4) for more crew, <strong>Vehicle Bays</strong>, and starting <strong>Intel</strong> bonuses, and buy <strong>Field Gear &amp; Vehicles</strong>.</li>
               <li><strong>Wall Corkboard / County Phone:</strong> Tracks your Influence standing and unlocked field support with Police, Fire, EMS, and National Guard.</li>
             </ul>
@@ -777,8 +794,9 @@
             <h4 class="text-amber-400 font-mono-tac uppercase font-bold mb-1">4. Intel (0–10), Field Radio &amp; Weather</h4>
             <p>Every report starts with an <strong>Intel (0–10)</strong> rating boosted by your HQ tier (<strong>+1</strong> at Lvl 2, <strong>+2</strong> at Lvl 3, <strong>+4</strong> at Lvl 4):</p>
             <ul class="list-disc pl-4 mt-1.5 space-y-1 text-slate-300">
-              <li><strong>Assumed Quadrant &amp; Clue Stories:</strong> Intel <strong>0</strong> means no lead (<strong>?</strong>); higher Intel narrows the assumed quadrant until <strong>10/10</strong> pinpoints the patient. Clearing an assumed quadrant shifts Intel and logs directional radio clue stories.</li>
-              <li><strong>Clickable Field Radio Log:</strong> Tap the <strong>Field Radio Log</strong> during any mission to inspect Current Intel, the Assumed Quadrant, <strong>Current &amp; Forecasted Weather</strong> modifiers, and the full scrollable Radio Transcript.</li>
+              <li><strong>Assumed Quadrant &amp; Clue Stories:</strong> Intel <strong>0</strong> means no lead (<strong>?</strong>); higher Intel narrows the assumed quadrant (highlighted directly on the search grid) until <strong>10/10</strong> pinpoints the patient. Clearing an assumed quadrant shifts Intel and pops up directional radio clue stories.</li>
+              <li><strong>Radio Pull-Out Overrides:</strong> When a searcher radios to pull out, you can spend <strong>Influence</strong> to keep them in the field—<strong>1 Inf</strong> for non-injury excuses (no penalty), or <strong>4–7 Inf</strong> to push through a field injury with temporary mission-only stat penalties.</li>
+              <li><strong>Clickable Field Radio Log &amp; NOAA Alerts:</strong> Tap the <strong>Field Radio Log</strong> during any mission to inspect Current Intel, the Assumed Quadrant, <strong>Current &amp; Forecasted Weather</strong> modifiers, and the full scrollable Radio Transcript.</li>
             </ul>
           </div>
           <div>
@@ -809,7 +827,7 @@
             <p>After every call, your town's <strong>Agency Administrator</strong> reviews your outcome (timely rescues, missed survival windows, or field safety incidents). Full successes reset your strike count to <strong>0</strong>, and partial rescues hold it steady—but consecutive full failures (0 patients saved) escalate across <strong>4 strikes</strong>:</p>
             <ul class="list-disc pl-4 mt-1.5 space-y-1 text-slate-300">
               <li><strong>Strike 1:</strong> Formal warning on file and minor Influence dip.</li>
-              <li><strong>Strike 2:</strong> Agency Oversight Fine deducted from unit funds plus sharper Influence loss.</li>
+              <li><strong>Strike 2:</strong> Agency Oversight Fine deducted from unit funds (balances can drop into negative debt, blocking purchases until earned back) plus sharper Influence loss.</li>
               <li><strong>Strike 3:</strong> Crew Morale Crisis—one crew member resigns (or a Probation Fine &amp; Final Warning if you only have 1 crew member left).</li>
               <li><strong>Strike 4:</strong> Your commission is revoked (<strong>Command Terminated / Game Over</strong>).</li>
             </ul>
@@ -861,6 +879,22 @@
         <div class="grid grid-cols-2 gap-2 pt-1">
           <button id="btn-dismiss-cancel" type="button" class="btn-secondary py-2.5 rounded-xl text-xs">Cancel</button>
           <button id="btn-dismiss-confirm" type="button" class="py-2.5 rounded-xl text-xs font-bold bg-rose-600 text-white active:scale-95">Dismiss</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         MODAL: REFRESH CREW CANDIDATES CONFIRMATION ($100)
+         ========================================================= -->
+    <div id="modal-roster-refresh" class="hidden absolute inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-5">
+      <div class="bg-[#161e27] border border-slate-700 rounded-2xl w-full max-w-[320px] p-4 space-y-3 shadow-2xl">
+        <h3 class="text-base font-extrabold text-white">Refresh Roster Candidates?</h3>
+        <p class="text-xs text-slate-300 leading-relaxed">
+          Spend <strong class="text-amber-300 font-mono-tac">$100</strong> to recruit a new set of <strong id="roster-refresh-pool-label" class="text-white">Local Volunteers</strong>?
+        </p>
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <button id="btn-roster-refresh-deny" type="button" class="btn-secondary py-2.5 rounded-xl text-xs font-mono-tac uppercase tracking-wide">Deny</button>
+          <button id="btn-roster-refresh-confirm" type="button" class="btn-primary py-2.5 rounded-xl text-xs font-mono-tac uppercase tracking-wide">Confirm ($100)</button>
         </div>
       </div>
     </div>

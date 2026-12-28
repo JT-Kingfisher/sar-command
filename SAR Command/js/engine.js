@@ -17,7 +17,8 @@ import {
   saveGame,
   clearSavedGame,
   hasEquipment,
-  generateIncidentReport
+  generateIncidentReport,
+  populateDispatchBoard
 } from './state.js';
 import {
   generateTerrainMap,
@@ -125,20 +126,57 @@ export function generateClueStory(volName, tile, targetTile, newIntel, newAssume
 }
 
 /**
- * Generates a risk-weighted failed risk check transmission (Field Injury vs. Funny Pull-Out)
- * along with its log line and structured radio alert payload.
+ * Appends a single entry to both the full mission transcript and compact 2-line Field Radio Log.
  */
-export function generatePullOutTransmission(volName, tile) {
+function appendMissionRadioLog(msg) {
+  if (!state.missionState || !msg) return;
+  if (!Array.isArray(state.missionState.fullRadioLog)) {
+    state.missionState.fullRadioLog = [];
+  }
+  state.missionState.fullRadioLog.push(msg);
+  state.missionState.radioLog = [...(state.missionState.radioLog || []), msg].slice(-2);
+}
+
+/**
+ * Generates a risk-weighted failed risk check transmission (Field Injury vs. Funny Pull-Out)
+ * along with its log line and structured Influence-override radio alert payload.
+ */
+export function generatePullOutTransmission(vol, tile, wasTileCleared = false) {
+  const volId = typeof vol === 'object' && vol ? vol.id : null;
+  const volName = typeof vol === 'object' && vol ? vol.name : String(vol || 'Searcher');
   const risk = Math.max(1, Math.min(5, Number(tile.risk) || 1));
   const funnyChance = PULLOUT_FUNNY_CHANCE_BY_RISK[risk] ?? 0.25;
   const isFunny = Math.random() < funnyChance;
 
   let story = '';
+  let tier = 'funny';
+  let overrideCost = 1;
+  let penalties = null;
+  let penaltyText = '';
+  let overrideLabel = 'Stay in Field (-1 Inf)';
+  let overrideSubtext = 'No stat penalties • Keep searching';
+
   if (isFunny) {
     story = pick(RADIO_PULLOUT_STORIES.funny)(tile.id);
   } else {
-    const tier = risk <= 2 ? 'low' : risk === 3 ? 'medium' : 'high';
+    tier = risk <= 2 ? 'low' : risk === 3 ? 'medium' : 'high';
     story = pick(RADIO_PULLOUT_STORIES.injuries[tier])(tile.id);
+
+    if (tier === 'low') {
+      overrideCost = 4;
+      penalties = { travelSpeed: 1, searchSpeed: 1, capability: 0 };
+      penaltyText = '-1 TRV, -1 SRC';
+    } else if (tier === 'medium') {
+      overrideCost = 4;
+      penalties = { travelSpeed: 1, searchSpeed: 1, capability: 1 };
+      penaltyText = '-1 TRV, -1 SRC, -1 CAP';
+    } else {
+      overrideCost = 7;
+      penalties = { travelSpeed: 2, searchSpeed: 1, capability: 1 };
+      penaltyText = '-2 TRV, -1 SRC, -1 CAP';
+    }
+    overrideLabel = `Push Through (-${overrideCost} Inf)`;
+    overrideSubtext = `Injured in field: ${penaltyText} (this mission)`;
   }
 
   const tag = isFunny ? 'Pull-Out' : `Risk ${risk} Injury`;
@@ -153,15 +191,88 @@ export function generatePullOutTransmission(volName, tile) {
     metaLabel: isFunny ? `NON-INJURY • R:${risk}` : `FIELD INJURY • R:${risk}`,
     message: story,
     choices: [
+      {
+        id: 'override_stay',
+        label: overrideLabel,
+        subtext: overrideSubtext,
+        influenceCost: overrideCost,
+        style: 'override'
+      },
       { id: 'copy', label: 'Copy', style: 'secondary' },
-      { id: 'understood', label: 'Understood', style: 'secondary' },
       { id: 'roger_rtb', label: 'Roger, RTB', style: 'primary' }
     ],
     context: {
+      volunteerId: volId,
       volunteerName: volName,
       tileId: tile.id,
       risk,
-      isFunny
+      tier,
+      isFunny,
+      overrideCost,
+      penalties
+    },
+    onChoice: (choiceId) => {
+      if (!state.commanderState || !state.missionState) return;
+      const targetVol = state.commanderState.roster.find((v) =>
+        volId ? v.id === volId : v.name === volName
+      );
+      if (!targetVol) return;
+
+      if (choiceId === 'override_stay') {
+        const curInf = state.commanderState.influence || 0;
+        if (curInf < overrideCost) return false;
+
+        state.commanderState.influence = Math.max(0, curInf - overrideCost);
+        state.commanderState.rank = getCommanderRank(state.commanderState.influence).title;
+
+        const targetTile = state.missionState.tiles.find((t) => t.id === tile.id);
+        const isCleared = Boolean(wasTileCleared || targetTile?.cleared);
+        targetVol.location = tile.id;
+        targetVol.transitRemaining = 0;
+        targetVol.routeWaypoints = [];
+        if (isCleared) {
+          targetVol.status = 'ready';
+          targetVol.assignedTileId = null;
+        } else {
+          targetVol.status = 'assigned';
+          targetVol.assignedTileId = tile.id;
+        }
+
+        if (!isFunny && penalties) {
+          targetVol.injuredInField = true;
+          if (!targetVol.tempPenalties) {
+            targetVol.tempPenalties = { travelSpeed: 0, searchSpeed: 0, capability: 0 };
+          }
+          targetVol.tempPenalties.travelSpeed += penalties.travelSpeed || 0;
+          targetVol.tempPenalties.searchSpeed += penalties.searchSpeed || 0;
+          targetVol.tempPenalties.capability += penalties.capability || 0;
+          appendMissionRadioLog(
+            `IC Override (-${overrideCost} Inf): Kept ${targetVol.name} pushing through injury in ${tile.id} (${penaltyText}).`
+          );
+        } else {
+          appendMissionRadioLog(
+            `IC Override (-${overrideCost} Inf): Persuaded ${targetVol.name} to stay on task in ${tile.id}.`
+          );
+        }
+
+        const firstReady = state.commanderState.roster.find((v) => v.status === 'ready');
+        state.selectedVolunteerId = firstReady ? firstReady.id : null;
+        renderSearchScreen();
+        return true;
+      }
+
+      // Standard acknowledgement: pull the searcher out of the field to HQ
+      targetVol.status = 'injured';
+      targetVol.assignedTileId = null;
+      targetVol.location = 'HQ';
+      targetVol.transitRemaining = 0;
+      targetVol.routeWaypoints = [];
+      updateSearchStatus(-12);
+
+      const firstReady = state.commanderState.roster.find((v) => v.status === 'ready');
+      state.selectedVolunteerId = firstReady ? firstReady.id : null;
+      renderSearchScreen();
+      return true;
     }
   };
 
@@ -253,7 +364,8 @@ export function handleRadioAlertChoice(choiceId) {
   if (!current) return;
 
   if (typeof current.onChoice === 'function') {
-    current.onChoice(choiceId, current);
+    const result = current.onChoice(choiceId, current);
+    if (result === false) return;
   }
 
   state.activeRadioAlert = null;
@@ -272,6 +384,20 @@ export function handleRadioAlertChoice(choiceId) {
       setTimeout(() => endMission(endCfg.outcome, endCfg.reason), endCfg.delayMs);
     } else {
       endMission(endCfg.outcome, endCfg.reason);
+    }
+    return;
+  }
+
+  // Re-evaluate healthy crew after all pull-out override choices are resolved
+  if (state.missionState && state.commanderState) {
+    const anyHealthy = state.commanderState.roster.some((v) => v.status !== 'injured');
+    if (!anyHealthy) {
+      const rescuedCount = (state.missionState.patients || []).filter((p) => p.status === 'rescued').length;
+      if (rescuedCount > 0) {
+        endMission('partial', 'injured_partial');
+      } else {
+        endMission('fail', 'injured');
+      }
     }
   }
 }
@@ -292,6 +418,8 @@ export function startMission(report) {
   }
 
   state.commanderState.roster.forEach((v) => {
+    v.injuredInField = false;
+    delete v.tempPenalties;
     const transitMins = getEffectiveTransitMinutes(v, baseHqTransit);
     v.status = 'assigned';
     v.assignedTileId = 'TH';
@@ -696,15 +824,9 @@ export function resolveOneMinute() {
     }
 
     if (gotInjured) {
-      vol.status = 'injured';
-      vol.assignedTileId = null;
-      vol.location = 'HQ';
-      vol.transitRemaining = 0;
-      vol.routeWaypoints = [];
       injuryOccurred = true;
       eventOccurred = true;
-      updateSearchStatus(-12);
-      const pullOutRes = generatePullOutTransmission(vol.name, tile);
+      const pullOutRes = generatePullOutTransmission(vol, tile, tile.cleared);
       eventLogs.push(pullOutRes.logLine);
       radioAlerts.push(pullOutRes.alert);
     } else if (tile.cleared) {
@@ -820,7 +942,8 @@ export function toggleExecuteMission() {
     }
 
     if (hasRadioAlerts) {
-      if (endConfig) {
+      // Only defer allResolved mission end; !anyHealthy is re-evaluated after Influence override choices
+      if (res.allResolved && endConfig) {
         state.pendingMissionEnd = endConfig;
       }
       enqueueRadioAlerts(res.radioAlerts);
@@ -857,10 +980,13 @@ export function endMission(outcomeOrBool, reason) {
         : 'timer_expired';
 
   const cmd = state.commanderState;
+  const wasFirstMission = !cmd.firstMissionDone;
   const previousStreak = cmd.consecutiveFailures || 0;
   const maxStrikes = CONFIG.MAX_CONSECUTIVE_FAILURES || 4;
   const stationLvl = cmd.station?.level || 1;
 
+  cmd.firstMissionDone = true;
+  cmd.dispatchRefreshedThisCycle = false;
   cmd.patientsRescued = (cmd.patientsRescued || 0) + rescuedCount;
 
   let pay = rep.failPay;
@@ -882,7 +1008,7 @@ export function endMission(outcomeOrBool, reason) {
     cmd.consecutiveFailures = Math.min(maxStrikes, previousStreak + 1);
   }
 
-  // Reset field crew statuses before evaluating Strike 3 departures
+  // Reset field crew statuses and restore normal baseline stats before Strike 3 evaluation
   cmd.roster.forEach((v) => {
     v.status = 'ready';
     v.assignedTileId = null;
@@ -891,10 +1017,13 @@ export function endMission(outcomeOrBool, reason) {
     v.transitTotal = 0;
     v.hqLegHours = 0;
     v.routeWaypoints = [];
+    v.injuredInField = false;
+    delete v.tempPenalties;
   });
   state.pendingAssignment = null;
 
-  cmd.money = Math.max(0, (cmd.money || 0) + pay);
+  // Allow negative money (debt): add pay without clamping to $0
+  cmd.money = (cmd.money || 0) + pay;
 
   const strikes = cmd.consecutiveFailures || 0;
   let fineAmount = 0;
@@ -916,15 +1045,13 @@ export function endMission(outcomeOrBool, reason) {
       if (infLoss > 0) penaltyNotes.push(`-${infLoss} Influence (Agency confidence dip).`);
     } else if (strikes === 2) {
       const rawFine = 150 + (stationLvl - 1) * 100;
-      fineAmount = Math.min(cmd.money, rawFine);
-      cmd.money = Math.max(0, cmd.money - fineAmount);
+      fineAmount = rawFine;
+      cmd.money -= fineAmount;
       const infLoss = Math.min(cmd.influence || 0, 2);
       cmd.influence = Math.max(0, (cmd.influence || 0) - infLoss);
       infDelta = -infLoss;
       penaltyNotes.push(
-        fineAmount > 0
-          ? `Strike 2 of 4: Agency Oversight Fine (-$${fineAmount.toLocaleString()}) deducted from unit funds.`
-          : 'Strike 2 of 4: Agency Oversight Fine levied (unit funds already depleted at $0).'
+        `Strike 2 of 4: Agency Oversight Fine (-$${fineAmount.toLocaleString()}) deducted from unit funds${cmd.money < 0 ? ' (account now in debt)' : ''}.`
       );
       if (infLoss > 0) penaltyNotes.push(`-${infLoss} Influence (oversight penalty).`);
     } else if (strikes === 3) {
@@ -945,13 +1072,13 @@ export function endMission(outcomeOrBool, reason) {
         // Soft-lock safeguard: never drop roster to 0
         nearWalkoutCrew = cmd.roster[0]?.name || 'Your last volunteer';
         const rawFine = 200 + (stationLvl - 1) * 100;
-        fineAmount = Math.min(cmd.money, rawFine);
-        cmd.money = Math.max(0, cmd.money - fineAmount);
+        fineAmount = rawFine;
+        cmd.money -= fineAmount;
         const infLoss = Math.min(cmd.influence || 0, 3);
         cmd.influence = Math.max(0, (cmd.influence || 0) - infLoss);
         infDelta = -infLoss;
         penaltyNotes.push(
-          `Strike 3 of 4 (Final Warning): ${nearWalkoutCrew} nearly walked out over safety concerns. Agency Probation Fine (-$${fineAmount.toLocaleString()}) deducted.`
+          `Strike 3 of 4 (Final Warning): ${nearWalkoutCrew} nearly walked out over safety concerns. Agency Probation Fine (-$${fineAmount.toLocaleString()}) deducted${cmd.money < 0 ? ' (account now in debt)' : ''}.`
         );
         if (infLoss > 0) penaltyNotes.push(`-${infLoss} Influence (probation penalty).`);
       }
@@ -980,9 +1107,14 @@ export function endMission(outcomeOrBool, reason) {
     });
   }
 
-  state.dispatchReports = state.dispatchReports.filter((r) => r.id !== rep.id);
-  while (state.dispatchReports.length < CONFIG.DISPATCH_COUNT) {
-    state.dispatchReports.push(generateIncidentReport());
+  // After the first starter mission, replace the whole board with normal-scaling county reports
+  if (wasFirstMission) {
+    populateDispatchBoard();
+  } else {
+    state.dispatchReports = state.dispatchReports.filter((r) => r.id !== rep.id);
+    while (state.dispatchReports.length < CONFIG.DISPATCH_COUNT) {
+      state.dispatchReports.push(generateIncidentReport());
+    }
   }
 
   const brokeStreak = outcomeReason === 'full_success' && previousStreak > 0;
@@ -997,9 +1129,16 @@ export function endMission(outcomeOrBool, reason) {
     outcomeReason
   };
 
-  const reviewPool = brokeStreak
-    ? AGENCY_ADMIN_REVIEWS.streak_broken
-    : (AGENCY_ADMIN_REVIEWS[outcomeReason] || AGENCY_ADMIN_REVIEWS.timer_expired);
+  let reviewPool;
+  if (wasFirstMission) {
+    reviewPool = (outcome === 'full' || (outcome === 'partial' && rescuedCount > 0))
+      ? AGENCY_ADMIN_REVIEWS.first_mission_pass
+      : AGENCY_ADMIN_REVIEWS.first_mission_fail;
+  } else if (brokeStreak) {
+    reviewPool = AGENCY_ADMIN_REVIEWS.streak_broken;
+  } else {
+    reviewPool = AGENCY_ADMIN_REVIEWS[outcomeReason] || AGENCY_ADMIN_REVIEWS.timer_expired;
+  }
   const adminQuote = pick(reviewPool)(reviewContext);
   const terminationNotice = terminated
     ? pick(AGENCY_ADMIN_REVIEWS.termination)(reviewContext)
