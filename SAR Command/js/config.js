@@ -4,12 +4,17 @@
 export const CONFIG = {
   MINUTES_PER_TICK: 1,
   TICK_INTERVAL_MS: 48,
-  SAVE_VERSION: 5,
+  SAVE_VERSION: 6,
   STORAGE_KEY: 'sar_command_save_v1',
   DISPATCH_COUNT: 3,
   DISPATCH_REFRESH_COST: 50,
   ROSTER_REFRESH_COST: 100,
   MAX_CONSECUTIVE_FAILURES: 4,
+  AGENCY_STANDING_START: 3,
+  AGENCY_STANDING_MIN: 0,
+  AGENCY_STANDING_MAX: 10,
+  AGENCY_STANDING_STAT_BONUS_MIN: 8,
+  AGENCY_STANDING_PAY_BONUS_MIN: 10,
   REST_QUICK_MINUTES: 20,
   REST_QUICK_GAIN: 1.0,
   REST_FULL_MINUTES: 90,
@@ -755,6 +760,23 @@ export const AGENCY_ADMIN_REVIEWS = {
     ({ townName, location, injuredRtbCount = 0, pulledOutRtbCount = 0 }) => injuredRtbCount === 0 && pulledOutRtbCount > 0
       ? `Zero patients recovered and every searcher pulled out of ${location} mid-mission. The Agency cannot fund a unit that abandons an active search.`
       : `Zero patients recovered and every searcher pulled out of ${location}. The Agency cannot tolerate avoidable crew casualties—get your safety protocol under control.`
+  ],
+  first_failure_grace: [
+    ({ townName, location, wasFirstMission }) => wasFirstMission
+      ? `That starter call at ${location} got away from us. Because this is your first failed operation, I am holding off on a formal strike or fine—consider this your one-time grace warning. Your SAR Agency Standing took a -1 hit, and future county calls in ${townName} will only get tougher with full strikes and escalating penalties.`
+      : `We lost that call at ${location}, Commander. Because this is your first failed mission, I am granting a one-time grace warning—no formal strike, fine, or Influence loss this time. Your SAR Agency Standing still dropped by -1, and any future failure in ${townName} will carry full strikes and penalties.`,
+    ({ townName, repType, wasFirstMission }) => wasFirstMission
+      ? `Losing an easy opening ${repType} call is a rough start, Commander. I am extending a one-time first-failure grace—no strike on your record yet, only a -1 drop in SAR Agency Standing. Real emergencies in ${townName} get much harder from here, and future failures will trigger full strikes and penalties.`
+      : `A failed ${repType} response hurts, but I am holding your strike count at 0/4 under our first-failure grace policy. Take the -1 SAR Agency Standing warning seriously—every failed operation in ${townName} after this one brings formal strikes, fines, and oversight action.`,
+    ({ townName, location }) => `Because this is your first failed operation at ${location}, County Oversight is applying a one-time grace warning instead of a formal strike. Your SAR Agency Standing still dropped -1—tighten your dispatch plan before the next call in ${townName}, because full strikes apply from here on out.`
+  ],
+  termination_standing_zero: [
+    ({ commanderName, townName }) => `Effective immediately, the County SAR Oversight Board has revoked the commission of Incident Commander ${commanderName} for ${townName}. Your SAR Agency Standing has fallen to 0/10, leaving the county with zero operational confidence in your command.`,
+    ({ commanderName, townName }) => `Order of Removal — ${townName} SAR Unit: With SAR Agency Standing collapsing to 0/10, County Oversight can no longer authorize Incident Commander ${commanderName} to lead emergency field operations. Your contract is terminated effective immediately.`
+  ],
+  termination_both: [
+    ({ commanderName, townName }) => `Effective immediately, the County SAR Oversight Board has permanently revoked the commission of Incident Commander ${commanderName} for ${townName}. Reaching both 4 consecutive mission failures and 0/10 SAR Agency Standing leaves this office no choice but to relieve you of command.`,
+    ({ commanderName, townName }) => `Order of Removal — ${townName} SAR Unit: Four consecutive failed operations and a complete collapse to 0/10 SAR Agency Standing have forced the Agency Administrator to terminate Commander ${commanderName}'s appointment effective immediately.`
   ],
   termination: [
     ({ commanderName, townName, outcomeReason }) => outcomeReason === 'crew_sidelined'

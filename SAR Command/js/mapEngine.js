@@ -304,14 +304,25 @@ export function getQuadrantSearchStaminaCost(tile) {
 }
 
 /**
- * Effective transit minutes adjusted by volunteer Travel Speed (1-5) and Stamina fatigue.
+ * Returns true when SAR Agency Standing is 8-10, granting a dynamic non-destructive
+ * +10% mission performance boost (travel speed, search speed, and risk mitigation).
+ */
+export function hasHighStandingBonus() {
+  const standing = state.commanderState?.agencyStanding ?? (CONFIG.AGENCY_STANDING_START ?? 3);
+  return standing >= (CONFIG.AGENCY_STANDING_STAT_BONUS_MIN ?? 8);
+}
+
+/**
+ * Effective transit minutes adjusted by volunteer Travel Speed (1-5), Stamina fatigue,
+ * and High SAR Agency Standing (8-10: -10% travel time).
  */
 export function getEffectiveTransitMinutes(volunteer, baseMinutes) {
   if (baseMinutes <= 0) return 0;
   const travelSpeed = getEffectiveVolunteerStats(volunteer).travelSpeed;
   const mult = Math.max(0.55, 1 - (travelSpeed - 2) * 0.14);
   const stmMult = getStaminaModifiers(volunteer).travelMult;
-  return Math.max(5, Math.round(baseMinutes * mult * stmMult));
+  const standingMult = hasHighStandingBonus() ? 0.90 : 1.0;
+  return Math.max(5, Math.round(baseMinutes * mult * stmMult * standingMult));
 }
 
 /**
@@ -353,12 +364,14 @@ export function getSearchGainPerMinute(volunteer, tile) {
   }
   const wxSearchMult = state.missionState?.currentWeather?.searchMult ?? 1.0;
   const stmSearchMult = getStaminaModifiers(volunteer).searchMult;
-  mult *= wxSearchMult * stmSearchMult;
+  const standingSearchMult = hasHighStandingBonus() ? 1.10 : 1.0;
+  mult *= wxSearchMult * stmSearchMult * standingSearchMult;
   return (basePerHour * mult) / 60;
 }
 
 /**
- * Effective hourly injury probability, modified by Capability, gear, Fire Support, and weather.
+ * Effective hourly injury probability, modified by Capability, gear, Fire Support, weather,
+ * Stamina fatigue, and High SAR Agency Standing (8-10: -10% risk).
  */
 export function getEffectiveHourlyRisk(volunteer, tile) {
   const riskChanceMap = { 1: 0.02, 2: 0.06, 3: 0.12, 4: 0.20, 5: 0.28 };
@@ -381,7 +394,8 @@ export function getEffectiveHourlyRisk(volunteer, tile) {
   }
   const wxRiskMult = state.missionState?.currentWeather?.riskMult ?? 1.0;
   const stmRiskMult = getStaminaModifiers(volunteer).riskMult;
-  eff *= wxRiskMult * stmRiskMult;
+  const standingRiskMult = hasHighStandingBonus() ? 0.90 : 1.0;
+  eff *= wxRiskMult * stmRiskMult * standingRiskMult;
   return Math.max(0.005, eff);
 }
 
@@ -519,6 +533,9 @@ export function buildAssignmentPreview(vol, tileId) {
   ) {
     activeBonuses.push('Fire Dept -50% Risk');
   }
+  if (hasHighStandingBonus()) {
+    activeBonuses.push('Standing 8+: +10% Stats');
+  }
 
   const stmMod = getStaminaModifiers(vol);
   if (stmMod.state === 'exhausted') {
@@ -646,6 +663,9 @@ export function getSectorModifiers(tile) {
     (isFireMission || tile.terrain === 'ridge' || tile.terrain === 'timber')
   ) {
     mods.push({ label: 'Fire Dept (-50% Risk)', tone: 'emerald' });
+  }
+  if (hasHighStandingBonus()) {
+    mods.push({ label: 'Standing 8+: +10% Stats', tone: 'sky' });
   }
 
   return mods;

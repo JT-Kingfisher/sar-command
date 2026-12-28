@@ -29,6 +29,7 @@ export const state = {
   selectedVolunteerId: null,
   pendingAssignment: null,
   pendingTownName: '',
+  pendingDifficulty: 'easy',
   executionTimer: null,
   hireableCandidates: [],
   volunteerCandidates: [],
@@ -55,7 +56,9 @@ export function setToastNotifier(fn) {
 /**
  * Creates a fresh Commander State with all roadmap placeholders.
  */
-export function createNewCommanderState(commanderName, townName) {
+export function createNewCommanderState(commanderName, townName, difficulty = 'easy') {
+  const isHard = difficulty === 'hard';
+  const startInfluence = isHard ? 0 : 2;
   const vol1 = createVolunteer('vol-1');
   let vol2 = createVolunteer('vol-2');
   // Ensure the two starting volunteers have distinct stat blocks
@@ -74,14 +77,17 @@ export function createNewCommanderState(commanderName, townName) {
     saveVersion: CONFIG.SAVE_VERSION,
     commanderName: commanderName.trim(),
     townName: townName,
+    difficulty: isHard ? 'hard' : 'easy',
     rank: COMMANDER_RANKS[0].title,
     money: 0,
-    influence: 2,
+    influence: startInfluence,
+    agencyStanding: CONFIG.AGENCY_STANDING_START ?? 3,
     consecutiveFailures: 0,
+    firstFailureGraceUsed: isHard,
     missionsCompleted: 0,
     missionsFailed: 0,
     patientsRescued: 0,
-    firstMissionDone: false,
+    firstMissionDone: isHard,
     dispatchRefreshedThisCycle: false,
     standingOrders: 'checkin',
     station: {
@@ -107,10 +113,10 @@ export function createNewCommanderState(commanderName, townName) {
       medical: 0
     },
     agencies: {
-      police: { influence: 2, priority: false },
-      fire: { influence: 2, priority: false },
-      ems: { influence: 2, priority: false },
-      nationalGuard: { influence: 2, priority: false }
+      police: { influence: startInfluence, priority: false },
+      fire: { influence: startInfluence, priority: false },
+      ems: { influence: startInfluence, priority: false },
+      nationalGuard: { influence: startInfluence, priority: false }
     }
   };
 }
@@ -509,11 +515,16 @@ export function loadSavedGame() {
     }
 
     // Allow negative money (debt) without clamping to $0
+    parsed.difficulty = parsed.difficulty === 'hard' ? 'hard' : 'easy';
     parsed.money = Number.isFinite(Number(parsed.money)) ? Math.round(Number(parsed.money)) : 0;
     parsed.influence = Number.isFinite(Number(parsed.influence)) ? Math.max(0, Math.round(Number(parsed.influence))) : 0;
+    parsed.agencyStanding = Number.isFinite(Number(parsed.agencyStanding))
+      ? Math.max(CONFIG.AGENCY_STANDING_MIN ?? 0, Math.min(CONFIG.AGENCY_STANDING_MAX ?? 10, Math.round(Number(parsed.agencyStanding))))
+      : (CONFIG.AGENCY_STANDING_START ?? 3);
     parsed.consecutiveFailures = Number.isFinite(Number(parsed.consecutiveFailures))
       ? Math.max(0, Math.min(CONFIG.MAX_CONSECUTIVE_FAILURES, Math.floor(Number(parsed.consecutiveFailures))))
       : 0;
+    parsed.firstFailureGraceUsed = parsed.difficulty === 'hard' ? true : Boolean(parsed.firstFailureGraceUsed);
     parsed.missionsCompleted = Number.isFinite(Number(parsed.missionsCompleted))
       ? Math.max(0, Math.floor(Number(parsed.missionsCompleted)))
       : 0;

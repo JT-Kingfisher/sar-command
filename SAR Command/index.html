@@ -102,12 +102,12 @@
           After the county slashed its backcountry budget, the previous Incident Commander packed up and left <span id="story-town-name" class="text-white font-semibold">Alder Pass</span> without a replacement. With hunting season and summer trail traffic colliding, the town council handed you the keys to the pitiful, leaky <span class="text-amber-300 font-medium">Small Operations Shack</span> behind the volunteer fire hall.
         </p>
         <p>
-          You are starting from rock bottom: <span class="font-mono-tac text-emerald-400 font-bold">$0</span> in the operating fund, <span class="font-mono-tac text-amber-400 font-bold">2 Influence</span> with county agencies, and just <span class="text-white font-semibold">2 local volunteers</span> willing to answer the radio. Prove you can bring people home alive, and the town will back you.
+          You are starting from rock bottom: <span class="font-mono-tac text-emerald-400 font-bold">$0</span> in the operating fund, <span id="story-starting-influence" class="font-mono-tac text-amber-400 font-bold">2 Influence</span> with county agencies, <span class="font-mono-tac text-sky-300 font-bold">3/10</span> Agency Standing, and just <span class="text-white font-semibold">2 local volunteers</span> willing to answer the radio. Prove you can bring people home alive, and the town will back you.
         </p>
       </div>
 
       <!-- Commander Name Input -->
-      <div class="mb-5">
+      <div class="mb-4">
         <label for="input-commander-name" class="block text-xs font-mono-tac uppercase text-slate-400 mb-1.5">
           Incident Commander Name
         </label>
@@ -121,6 +121,27 @@
         <p id="intro-name-error" class="hidden text-xs text-rose-400 mt-1.5 font-medium">
           Please enter your Commander name to sign the roster.
         </p>
+      </div>
+
+      <!-- Difficulty Mode Selector (Easy vs. Hard) -->
+      <div class="bg-[#141b22] border border-slate-800 rounded-2xl p-3.5 mb-4 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] font-mono-tac uppercase tracking-wider text-slate-400 font-bold">Command Difficulty</span>
+          <span id="intro-diff-tag" class="text-[10px] font-mono-tac font-bold uppercase px-2 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-600/60">EASY MODE</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btn-diff-easy" type="button" class="py-2.5 px-3 rounded-xl text-xs font-mono-tac font-extrabold uppercase tracking-wider border bg-emerald-950/80 border-emerald-400 text-emerald-200 active:scale-[0.98] transition">
+            Easy (Standard)
+          </button>
+          <button id="btn-diff-hard" type="button" class="py-2.5 px-3 rounded-xl text-xs font-mono-tac font-extrabold uppercase tracking-wider border bg-[#0f141a] border-slate-700 text-slate-400 active:scale-[0.98] transition">
+            Hard (Veteran)
+          </button>
+        </div>
+        <ul id="intro-diff-bullets" class="text-[11px] text-slate-300 space-y-1 pl-4 list-disc leading-snug">
+          <li>Starter tutorial calls on Mission 1 for a clean warm-up.</li>
+          <li>Start with <strong class="text-amber-300">2 Influence</strong> &amp; <strong class="text-sky-300">3/10</strong> Agency Standing.</li>
+          <li><strong>First-Failure Grace:</strong> 1st failed call costs -1 Standing only (no strike or fine).</li>
+        </ul>
       </div>
 
       <div class="mt-auto pt-2">
@@ -138,7 +159,10 @@
       <header class="bg-[#161e27] border-b border-slate-800 px-4 py-3 shrink-0">
         <div class="flex items-center justify-between gap-2">
           <div class="min-w-0">
-            <h2 id="hq-town-name" class="text-base font-extrabold text-white truncate">Alder Pass</h2>
+            <div class="flex items-center gap-1.5 min-w-0">
+              <h2 id="hq-town-name" class="text-base font-extrabold text-white truncate">Alder Pass</h2>
+              <span id="hq-difficulty-badge" class="text-[8px] font-mono-tac font-extrabold uppercase px-1.5 py-0.5 rounded border bg-emerald-950/80 text-emerald-300 border-emerald-700/60 shrink-0">EASY</span>
+            </div>
             <div class="flex items-center gap-1.5 mt-0.5 min-w-0">
               <span id="hq-rank-badge" class="text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 shrink-0">Volunteer Lead</span>
               <p id="hq-station-name" class="text-[10px] font-mono-tac text-slate-400 truncate">Small Operations Shack</p>
@@ -162,14 +186,23 @@
         </div>
       </header>
 
-      <!-- HQ Header Strip -->
-      <div class="px-4 py-2 flex items-center justify-between gap-2 bg-[#11161c] border-b border-slate-800/80 shrink-0">
-        <span class="text-[11px] font-mono-tac uppercase tracking-wider text-amber-400 font-bold truncate">OPERATIONS HQ // COMPOUND</span>
-        <span id="hq-strike-pill" class="hidden inline-flex items-center gap-1.5 text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-amber-950/80 border-amber-500/60 text-amber-300 shrink-0">
-          <span id="hq-strike-dot" class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
-          <span id="hq-strike-text">AGENCY WARNING: 1/4 STRIKES</span>
-        </span>
-        <span id="hq-inspect-hint" class="text-[11px] font-mono-tac text-slate-400 shrink-0">Tap a zone to inspect</span>
+      <!-- HQ Header Strip: SAR Agency Standing (0-10) + Strikes -->
+      <div class="px-3.5 py-2 space-y-1.5 bg-[#11161c] border-b border-slate-800/80 shrink-0">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-[10px] font-mono-tac uppercase tracking-wider text-slate-400 font-bold shrink-0">Agency Standing</span>
+            <span id="hq-standing-val" class="text-[11px] font-mono-tac font-extrabold text-sky-300 shrink-0">3/10</span>
+            <span id="hq-standing-bonus" class="hidden text-[8px] font-mono-tac font-extrabold uppercase px-1.5 py-0.5 rounded border shrink-0"></span>
+          </div>
+          <span id="hq-strike-pill" class="hidden inline-flex items-center gap-1.5 text-[9px] font-mono-tac font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-amber-950/80 border-amber-500/60 text-amber-300 shrink-0">
+            <span id="hq-strike-dot" class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+            <span id="hq-strike-text">AGENCY WARNING: 1/4 STRIKES</span>
+          </span>
+          <span id="hq-inspect-hint" class="text-[10px] font-mono-tac text-slate-500 shrink-0">Tap a zone</span>
+        </div>
+        <div class="standing-track w-full h-[6px]">
+          <div id="hq-standing-bar" class="h-full rounded-full bg-sky-400/85 transition-all" style="width: 30%;"></div>
+        </div>
       </div>
 
       <!-- Compact Owned Equipment & Vehicle Loadout Strip -->
@@ -730,6 +763,26 @@
             </div>
           </div>
 
+          <!-- SAR Agency Standing (0-10) Sliding Scale -->
+          <div class="bg-[#0e141a] border border-slate-800/90 rounded-xl p-2.5 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[10px] font-mono-tac uppercase tracking-wider text-slate-400 font-bold">SAR Agency Standing</span>
+              <div class="flex items-center gap-1.5">
+                <span id="debrief-standing-val" class="text-xs font-mono-tac font-extrabold text-white">4 / 10</span>
+                <span id="debrief-standing-delta" class="text-[10px] font-mono-tac font-bold px-1.5 py-0.5 rounded border bg-emerald-950/80 border-emerald-600/60 text-emerald-300">+1</span>
+              </div>
+            </div>
+            <div class="standing-track">
+              <div id="debrief-standing-fill" class="h-full rounded-full bg-sky-400/45 transition-all" style="width: 40%;"></div>
+              <div id="debrief-standing-marker" class="standing-marker bg-white" style="left: 40%;"></div>
+            </div>
+            <div class="flex items-center justify-between text-[8px] font-mono-tac leading-tight gap-1">
+              <span id="debrief-scale-zero" class="text-rose-400 font-bold">0: Terminated</span>
+              <span id="debrief-scale-eight" class="text-emerald-300/80">8&ndash;10: +10% Stats</span>
+              <span id="debrief-scale-ten" class="text-amber-300/85">10: +10% Pay</span>
+            </div>
+          </div>
+
           <p id="debrief-admin-quote" class="text-xs text-slate-200 leading-relaxed italic border-l-2 border-slate-700 pl-3">
             &ldquo;Clean extraction and decisive field dispatch.&rdquo;
           </p>
@@ -752,6 +805,7 @@
           <div class="bg-[#19212a] border border-slate-800 rounded-xl p-3.5">
             <div class="text-[10px] font-mono-tac uppercase text-slate-400">Net Funds</div>
             <div id="debrief-pay" class="text-xl font-mono-tac font-extrabold text-emerald-400 mt-0.5">+$350</div>
+            <div id="debrief-pay-bonus" class="hidden text-[10px] font-mono-tac text-amber-300 mt-0.5 leading-tight"></div>
             <div id="debrief-pay-sub" class="hidden text-[10px] font-mono-tac text-rose-300 mt-0.5 leading-tight"></div>
           </div>
           <div class="bg-[#19212a] border border-slate-800 rounded-xl p-3.5">
@@ -789,7 +843,7 @@
             <span class="text-[10px] font-mono-tac font-bold uppercase tracking-widest text-rose-300">
               COUNTY SAR OVERSIGHT // ORDER OF REMOVAL
             </span>
-            <span class="text-[9px] font-mono-tac font-bold uppercase px-2 py-0.5 rounded bg-rose-500/20 text-rose-200 border border-rose-500/50 shrink-0">
+            <span id="gameover-reason-badge" class="text-[9px] font-mono-tac font-bold uppercase px-2 py-0.5 rounded bg-rose-500/20 text-rose-200 border border-rose-500/50 shrink-0">
               4/4 STRIKES
             </span>
           </div>
@@ -828,6 +882,18 @@
             <div class="bg-[#0f141a] border border-slate-800/90 rounded-xl p-2.5">
               <div class="text-[9px] font-mono-tac uppercase text-slate-500">Town Unit</div>
               <div id="gameover-town" class="font-bold text-white truncate mt-0.5">Alder Pass</div>
+            </div>
+            <div class="bg-[#0f141a] border border-slate-800/90 rounded-xl p-2.5">
+              <div class="text-[9px] font-mono-tac uppercase text-slate-500">Difficulty Mode</div>
+              <div id="gameover-difficulty" class="font-mono-tac font-bold text-emerald-300 mt-0.5">Easy</div>
+            </div>
+            <div class="bg-[#0f141a] border border-slate-800/90 rounded-xl p-2.5">
+              <div class="text-[9px] font-mono-tac uppercase text-slate-500">Final Standing</div>
+              <div id="gameover-standing" class="font-mono-tac font-bold text-rose-400 mt-0.5">0 / 10</div>
+            </div>
+            <div class="bg-[#0f141a] border border-slate-800/90 rounded-xl p-2.5 col-span-2">
+              <div class="text-[9px] font-mono-tac uppercase text-slate-500">Termination Cause</div>
+              <div id="gameover-cause" class="font-mono-tac font-bold text-rose-300 mt-0.5">4 Consecutive Mission Failures</div>
             </div>
             <div class="bg-[#0f141a] border border-slate-800/90 rounded-xl p-2.5 col-span-2">
               <div class="text-[9px] font-mono-tac uppercase text-slate-500">HQ Tier Reached</div>
@@ -875,8 +941,12 @@
         </div>
         <div class="p-4 scroll-area space-y-4 text-xs leading-relaxed text-slate-300">
           <div>
-            <h4 class="text-amber-400 font-mono-tac uppercase font-bold mb-1">1. Your Role</h4>
-            <p>You are the Incident Commander of a small mountain town's underfunded SAR Operations Shack. You start with <strong>$0</strong>, <strong>2 Influence</strong>, and <strong>2 local volunteers</strong>.</p>
+            <h4 class="text-amber-400 font-mono-tac uppercase font-bold mb-1">1. Your Role &amp; Difficulty Modes</h4>
+            <p>You are the Incident Commander of a small mountain town's underfunded SAR Operations Shack. You start with <strong>$0</strong>, <strong>3/10 SAR Agency Standing</strong>, and <strong>2 local volunteers</strong>. Choose your difficulty at New Game:</p>
+            <ul class="list-disc pl-4 mt-1.5 space-y-1 text-slate-300">
+              <li><strong>Easy (Standard):</strong> Starts with <strong>2 Influence</strong>, starter tutorial calls on Mission 1, and a one-time <strong>First-Failure Grace</strong> warning (your first failed call lowers Standing by -1 with no strike, fine, or Influence loss).</li>
+              <li><strong>Hard (Veteran):</strong> Starts with <strong>0 Influence</strong>, full county emergencies from Mission 1, and <strong>no first-failure grace</strong>—every failure counts immediately.</li>
+            </ul>
           </div>
           <div>
             <h4 class="text-amber-400 font-mono-tac uppercase font-bold mb-1">2. Operations HQ Compound</h4>
@@ -933,13 +1003,13 @@
             <p>As your Influence grows, your <strong>Commander Rank</strong> advances from <em>Volunteer Lead</em> &rarr; <em>Operations Chief</em> &rarr; <em>County Coordinator</em> &rarr; <em>Regional Director</em>, unlocking high-paying <strong>Regional Emergencies</strong> (5x5 and 6x6 grids with 2–3 independently timed patients). Saving some patients awards a <strong>Partial Success</strong> payout; saving everyone earns the full Regional reward.</p>
           </div>
           <div>
-            <h4 class="text-amber-400 font-mono-tac uppercase font-bold mb-1">8. Agency Oversight &amp; 4-Strike Policy</h4>
-            <p>After every call, your town's <strong>Agency Administrator</strong> reviews your outcome (timely rescues, missed survival windows, or field safety incidents). Full successes reset your strike count to <strong>0</strong>, and partial rescues hold it steady—but consecutive full failures (0 patients saved) escalate across <strong>4 strikes</strong>:</p>
+            <h4 class="text-amber-400 font-mono-tac uppercase font-bold mb-1">8. SAR Agency Standing (0–10) &amp; 4-Strike Policy</h4>
+            <p>After every call, your town's <strong>Agency Administrator</strong> updates your <strong>SAR Agency Standing (0–10)</strong> and reviews your outcome:</p>
             <ul class="list-disc pl-4 mt-1.5 space-y-1 text-slate-300">
-              <li><strong>Strike 1:</strong> Formal warning on file and minor Influence dip.</li>
-              <li><strong>Strike 2:</strong> Agency Oversight Fine deducted from unit funds (balances can drop into negative debt, blocking purchases until earned back) plus sharper Influence loss.</li>
-              <li><strong>Strike 3:</strong> Crew Morale Crisis—one crew member resigns (or a Probation Fine &amp; Final Warning if you only have 1 crew member left).</li>
-              <li><strong>Strike 4:</strong> Your commission is revoked (<strong>Command Terminated / Game Over</strong>).</li>
+              <li><strong>Standing Scale:</strong> Starts at <strong>3/10</strong>. Full Success grants <strong>+1</strong>, Partial Success holds steady (<strong>0</strong>), and Full Failure deducts <strong>-1</strong>.</li>
+              <li><strong>High Standing Bonuses:</strong> At <strong>8–10</strong>, all searchers gain a dynamic <strong>+10%</strong> mission performance boost (faster travel, faster search, lower risk). At <strong>10/10</strong>, you also earn a <strong>+10% Mission Pay Bonus</strong>.</li>
+              <li><strong>Standing 0 Termination:</strong> If SAR Agency Standing drops to <strong>0/10</strong>, your command is immediately terminated (<strong>Game Over</strong>).</li>
+              <li><strong>4-Consecutive-Failure Policy:</strong> Full successes reset strikes to <strong>0</strong> and partial rescues hold steady. On Easy mode, your very first failed mission triggers a one-time <strong>First-Failure Grace</strong> (-1 Standing only, no strike/fine). After that (or from Mission 1 on Hard), consecutive full failures escalate: <strong>Strike 1</strong> (warning + Inf dip), <strong>Strike 2</strong> (Agency Oversight Fine — can drop into negative debt), <strong>Strike 3</strong> (Crew Morale Crisis / walkout), and <strong>Strike 4</strong> (<strong>Command Terminated / Game Over</strong>).</li>
             </ul>
           </div>
         </div>

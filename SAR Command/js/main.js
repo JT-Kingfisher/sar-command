@@ -12,6 +12,7 @@ import {
   showScreen,
   showToast,
   refreshStartScreen,
+  renderIntroDifficulty,
   renderHqHub,
   renderCrewRoster,
   hireCandidate,
@@ -57,10 +58,12 @@ function initEventListeners() {
   // Start Screen
   document.getElementById('btn-new-game').addEventListener('click', () => {
     state.pendingTownName = generateTownName();
+    state.pendingDifficulty = 'easy';
     document.getElementById('intro-town-name').textContent = state.pendingTownName;
     document.getElementById('story-town-name').textContent = state.pendingTownName;
     document.getElementById('input-commander-name').value = '';
     document.getElementById('intro-name-error').classList.add('hidden');
+    renderIntroDifficulty();
     showScreen('screen-intro');
   });
 
@@ -93,6 +96,16 @@ function initEventListeners() {
     document.getElementById('story-town-name').textContent = state.pendingTownName;
   });
 
+  document.getElementById('btn-diff-easy').addEventListener('click', () => {
+    state.pendingDifficulty = 'easy';
+    renderIntroDifficulty();
+  });
+
+  document.getElementById('btn-diff-hard').addEventListener('click', () => {
+    state.pendingDifficulty = 'hard';
+    renderIntroDifficulty();
+  });
+
   document.getElementById('btn-take-command').addEventListener('click', () => {
     const nameInput = document.getElementById('input-commander-name');
     const nameVal = nameInput.value.trim();
@@ -105,7 +118,7 @@ function initEventListeners() {
     }
     errEl.classList.add('hidden');
 
-    state.commanderState = createNewCommanderState(nameVal, state.pendingTownName);
+    state.commanderState = createNewCommanderState(nameVal, state.pendingTownName, state.pendingDifficulty);
     saveGame(false);
     populateDispatchBoard();
     renderHqHub();
@@ -347,10 +360,12 @@ function initEventListeners() {
     state.missionState = null;
     state.lastDebrief = null;
     state.pendingTownName = generateTownName();
+    state.pendingDifficulty = 'easy';
     document.getElementById('intro-town-name').textContent = state.pendingTownName;
     document.getElementById('story-town-name').textContent = state.pendingTownName;
     document.getElementById('input-commander-name').value = '';
     document.getElementById('intro-name-error').classList.add('hidden');
+    renderIntroDifficulty();
     showScreen('screen-intro');
   });
 

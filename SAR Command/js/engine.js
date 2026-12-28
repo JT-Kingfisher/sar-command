@@ -1290,6 +1290,9 @@ export function endMission(outcomeOrBool, reason) {
   const cmd = state.commanderState;
   const wasFirstMission = !cmd.firstMissionDone;
   const previousStreak = cmd.consecutiveFailures || 0;
+  const previousStanding = Number.isFinite(Number(cmd.agencyStanding))
+    ? Math.max(CONFIG.AGENCY_STANDING_MIN ?? 0, Math.min(CONFIG.AGENCY_STANDING_MAX ?? 10, Math.round(Number(cmd.agencyStanding))))
+    : (CONFIG.AGENCY_STANDING_START ?? 3);
   const maxStrikes = CONFIG.MAX_CONSECUTIVE_FAILURES || 4;
   const stationLvl = cmd.station?.level || 1;
 
@@ -1299,21 +1302,40 @@ export function endMission(outcomeOrBool, reason) {
 
   let pay = rep.failPay;
   let inf = 0;
+  let graceTriggered = false;
+  let standingDelta = 0;
+  let standingAtMax = false;
 
   if (outcome === 'full') {
     pay = rep.successPay;
     inf = rep.influenceReward;
     cmd.missionsCompleted = (cmd.missionsCompleted || 0) + 1;
     cmd.consecutiveFailures = 0;
+    const nextStanding = Math.min(CONFIG.AGENCY_STANDING_MAX ?? 10, previousStanding + 1);
+    standingDelta = nextStanding - previousStanding;
+    standingAtMax = previousStanding >= (CONFIG.AGENCY_STANDING_MAX ?? 10);
+    cmd.agencyStanding = nextStanding;
   } else if (outcome === 'partial' && rescuedCount > 0) {
     const ratio = rescuedCount / totalPatients;
     pay = Math.round((rep.failPay + (rep.successPay - rep.failPay) * ratio) / 10) * 10;
     inf = Math.max(1, Math.round(rep.influenceReward * ratio));
     cmd.missionsCompleted = (cmd.missionsCompleted || 0) + 1;
-    // Partial success holds consecutiveFailures steady (no increment, no reset)
+    // Partial success holds both consecutiveFailures and agencyStanding steady
+    cmd.agencyStanding = previousStanding;
+    standingDelta = 0;
   } else {
     cmd.missionsFailed = (cmd.missionsFailed || 0) + 1;
-    cmd.consecutiveFailures = Math.min(maxStrikes, previousStreak + 1);
+    const nextStanding = Math.max(CONFIG.AGENCY_STANDING_MIN ?? 0, previousStanding - 1);
+    standingDelta = nextStanding - previousStanding;
+    cmd.agencyStanding = nextStanding;
+
+    // Easy-Mode First-Failure Grace Rule: absorbs strike, fine, crew walkout, and Influence loss once
+    if (cmd.difficulty !== 'hard' && !cmd.firstFailureGraceUsed) {
+      graceTriggered = true;
+      cmd.firstFailureGraceUsed = true;
+    } else {
+      cmd.consecutiveFailures = Math.min(maxStrikes, previousStreak + 1);
+    }
   }
 
   // Snapshot mission crew statuses before resetting roster for After-Action Debrief
@@ -1362,8 +1384,13 @@ export function endMission(outcomeOrBool, reason) {
   state.pendingAssignment = null;
   state.inspectedTileId = null;
 
-  // Allow negative money (debt): add pay without clamping to $0
-  cmd.money = (cmd.money || 0) + pay;
+  // Standing 10 (+10% Mission Money Bonus — includes the mission that reaches Standing 10)
+  const standingPayBonus = (cmd.agencyStanding >= (CONFIG.AGENCY_STANDING_PAY_BONUS_MIN ?? 10) && pay > 0)
+    ? Math.round(pay * 0.10)
+    : 0;
+
+  // Allow negative money (debt): add pay + standing bonus without clamping to $0
+  cmd.money = (cmd.money || 0) + pay + standingPayBonus;
 
   const strikes = cmd.consecutiveFailures || 0;
   let fineAmount = 0;
@@ -1371,10 +1398,16 @@ export function endMission(outcomeOrBool, reason) {
   let departedCrew = null;
   let nearWalkoutCrew = null;
   let terminated = false;
+  let terminationReason = null;
   const penaltyNotes = [];
 
   if (outcome === 'full' || (outcome === 'partial' && rescuedCount > 0)) {
     cmd.influence = Math.max(0, (cmd.influence || 0) + inf);
+  } else if (graceTriggered) {
+    infDelta = 0;
+    penaltyNotes.push(
+      'First-Failure Grace (Easy Mode): SAR Agency Standing -1 as a warning. No strike, fine, or Influence loss applied — future failures carry full strikes and penalties.'
+    );
   } else {
     // Escalating 4-strike consecutive failure consequences
     if (strikes === 1) {
@@ -1423,11 +1456,25 @@ export function endMission(outcomeOrBool, reason) {
         if (infLoss > 0) penaltyNotes.push(`-${infLoss} Influence (probation penalty).`);
       }
     } else if (strikes >= maxStrikes) {
-      terminated = true;
       const infLoss = Math.min(cmd.influence || 0, 4);
       cmd.influence = Math.max(0, (cmd.influence || 0) - infLoss);
       infDelta = -infLoss;
       penaltyNotes.push(`Strike ${maxStrikes} of ${maxStrikes}: County SAR Oversight Board has permanently revoked your command.`);
+    }
+  }
+
+  // Dual Game Over Termination Check: SAR Agency Standing 0/10 OR 4 Consecutive Failures
+  const hitMaxStrikes = !graceTriggered && strikes >= maxStrikes;
+  const hitZeroStanding = cmd.agencyStanding <= (CONFIG.AGENCY_STANDING_MIN ?? 0);
+  if (hitMaxStrikes || hitZeroStanding) {
+    terminated = true;
+    terminationReason = (hitMaxStrikes && hitZeroStanding)
+      ? 'both'
+      : hitZeroStanding
+        ? 'standing_zero'
+        : 'consecutive_failures';
+    if (hitZeroStanding) {
+      penaltyNotes.push('SAR Agency Standing reached 0/10: County SAR Oversight Board has permanently revoked your command.');
     }
   }
 
@@ -1468,11 +1515,14 @@ export function endMission(outcomeOrBool, reason) {
     previousStreak,
     outcomeReason,
     injuredRtbCount,
-    pulledOutRtbCount
+    pulledOutRtbCount,
+    wasFirstMission
   };
 
   let reviewPool;
-  if (wasFirstMission) {
+  if (graceTriggered && !terminated) {
+    reviewPool = AGENCY_ADMIN_REVIEWS.first_failure_grace;
+  } else if (wasFirstMission) {
     reviewPool = (outcome === 'full' || (outcome === 'partial' && rescuedCount > 0))
       ? AGENCY_ADMIN_REVIEWS.first_mission_pass
       : AGENCY_ADMIN_REVIEWS.first_mission_fail;
@@ -1482,18 +1532,28 @@ export function endMission(outcomeOrBool, reason) {
     reviewPool = AGENCY_ADMIN_REVIEWS[outcomeReason] || AGENCY_ADMIN_REVIEWS.timer_expired;
   }
   const adminQuote = pick(reviewPool)(reviewContext);
-  const terminationNotice = terminated
-    ? pick(AGENCY_ADMIN_REVIEWS.termination)(reviewContext)
-    : null;
+
+  let terminationNotice = null;
+  if (terminated) {
+    const termPool = terminationReason === 'both'
+      ? AGENCY_ADMIN_REVIEWS.termination_both
+      : terminationReason === 'standing_zero'
+        ? AGENCY_ADMIN_REVIEWS.termination_standing_zero
+        : AGENCY_ADMIN_REVIEWS.termination;
+    terminationNotice = pick(termPool)(reviewContext);
+  }
 
   let adminBadge = 'COMMENDATION';
   let adminTone = 'emerald';
-  if (outcomeReason === 'partial_success') {
-    adminBadge = 'OPERATIONAL CAUTION';
-    adminTone = 'amber';
-  } else if (terminated) {
+  if (terminated) {
     adminBadge = 'TERMINATION NOTICE';
     adminTone = 'rose';
+  } else if (graceTriggered) {
+    adminBadge = 'FIRST-FAILURE GRACE';
+    adminTone = 'amber';
+  } else if (outcomeReason === 'partial_success') {
+    adminBadge = 'OPERATIONAL CAUTION';
+    adminTone = 'amber';
   } else if (outcome === 'fail') {
     adminBadge = strikes >= 3 ? 'FINAL WARNING' : 'FORMAL REPRIMAND';
     adminTone = strikes >= 3 ? 'rose' : 'amber';
@@ -1504,13 +1564,19 @@ export function endMission(outcomeOrBool, reason) {
     reason,
     outcomeReason,
     pay,
+    standingPayBonus,
     fineAmount,
-    netPay: pay - fineAmount,
+    netPay: pay + standingPayBonus - fineAmount,
     infDelta,
     previousStreak,
     strikes,
     maxStrikes,
     brokeStreak,
+    previousStanding,
+    agencyStanding: cmd.agencyStanding,
+    standingDelta,
+    standingAtMax,
+    graceTriggered,
     adminBadge,
     adminTone,
     adminQuote,
@@ -1518,6 +1584,7 @@ export function endMission(outcomeOrBool, reason) {
     departedCrew,
     nearWalkoutCrew,
     terminated,
+    terminationReason,
     terminationNotice,
     crewSummary,
     injuredRtbCount,
