@@ -1,0 +1,1300 @@
+import {
+  SCREENS,
+  HQ_TIERS,
+  EQUIPMENT_CATALOG,
+  SPECIALIST_TEMPLATES,
+  WEATHER_TYPES,
+  COUNTY_AGENCIES,
+  getCommanderRank,
+  formatClockHHMM,
+  formatDuration,
+  formatReportHours
+} from './config.js';
+import {
+  state,
+  createSpecialistCandidate,
+  generateHireableCandidates,
+  saveGame,
+  loadSavedGame,
+  hasEquipment,
+  getUsedVehicleBays
+} from './state.js';
+import {
+  buildAssignmentPreview,
+  getMostUrgentMissingPatient
+} from './mapEngine.js';
+import {
+  renderSearchMapCanvas,
+  renderTrailheadCanvas
+} from './renderers/searchMapCanvas.js';
+import {
+  renderStagingCanvas,
+  startHqAnimation,
+  stopHqAnimation,
+  renderHqInteriorCanvas
+} from './renderers/hqCanvas.js';
+
+/* =======================================================
+   UI RENDERING FUNCTIONS
+   ======================================================= */
+export function showScreen(screenId) {
+  SCREENS.forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('hidden', id !== screenId);
+  });
+  if (screenId === 'screen-hq') {
+    startHqAnimation();
+  } else {
+    stopHqAnimation();
+  }
+}
+
+export function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+export function refreshStartScreen() {
+  const saved = loadSavedGame();
+  const btnLoad = document.getElementById('btn-load-game');
+  const sub = document.getElementById('load-btn-sub');
+
+  if (saved) {
+    btnLoad.disabled = false;
+    sub.textContent = `Cmdr. ${saved.commanderName} • ${saved.townName} ($${saved.money})`;
+    sub.classList.remove('text-slate-400');
+    sub.classList.add('text-emerald-400');
+  } else {
+    btnLoad.disabled = true;
+    sub.textContent = 'No Save Found';
+    sub.classList.remove('text-emerald-400');
+    sub.classList.add('text-slate-400');
+  }
+}
+
+export function renderHqHub() {
+  if (!state.commanderState) return;
+  document.getElementById('hq-town-name').textContent = state.commanderState.townName;
+  document.getElementById('hq-station-name').textContent = state.commanderState.station.name;
+  document.getElementById('hq-money').textContent = `$${state.commanderState.money.toLocaleString()}`;
+  document.getElementById('hq-influence').textContent = state.commanderState.influence;
+
+  const rank = getCommanderRank(state.commanderState.influence);
+  state.commanderState.rank = rank.title;
+  const rankBadge = document.getElementById('hq-rank-badge');
+  if (rankBadge) {
+    rankBadge.textContent = rank.title;
+    rankBadge.className = `text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded border shrink-0 ${rank.badgeClass}`;
+  }
+
+  const radioBadge = document.getElementById('hq-radio-badge');
+  if (radioBadge) {
+    radioBadge.textContent = `${state.commanderState.roster.length}/${state.commanderState.station.maxVolunteers} Crew`;
+  }
+  const compBadge = document.getElementById('hq-computer-badge');
+  if (compBadge) {
+    const count = state.dispatchReports.length;
+    compBadge.textContent = `${count} Report${count === 1 ? '' : 's'}`;
+  }
+
+  renderLoadoutStrip('hq-loadout-strip', false);
+  renderHqInteriorCanvas();
+}
+
+/**
+ * Renders a compact owned-equipment & vehicle icon/pill strip into the target container.
+ */
+export function renderLoadoutStrip(containerId, hideWhenEmpty = false) {
+  const el = document.getElementById(containerId);
+  if (!el || !state.commanderState) return;
+
+  const badgeMeta = {
+    vhf_radios:      { icon: '📻', label: 'VHF Radios' },
+    trauma_med_kits: { icon: '🩹', label: 'Med Kits' },
+    climbing_rig:    { icon: '🧗', label: 'Climbing Rig' },
+    trail_atv:       { icon: '🛻', label: '4x4 ATV' },
+    thermal_drone:   { icon: '🛸', label: 'Thermal Drone' },
+    command_truck:   { icon: '🚒', label: '4WD Truck' }
+  };
+
+  const ownedItems = EQUIPMENT_CATALOG.filter((item) => hasEquipment(item.id));
+  const bays = state.commanderState.station?.vehicleBays || 0;
+  const usedBays = getUsedVehicleBays();
+
+  if (ownedItems.length === 0) {
+    if (hideWhenEmpty) {
+      el.classList.add('hidden');
+      el.innerHTML = '';
+      return;
+    }
+    el.classList.remove('hidden');
+    el.innerHTML = `
+      <span class="text-[9px] font-mono-tac uppercase tracking-wider text-slate-500">Loadout:</span>
+      <span class="text-[10px] font-mono-tac text-slate-400">No Gear or Vehicles</span>
+      <span class="ml-auto text-[9px] font-mono-tac text-slate-500">Bays ${usedBays}/${bays}</span>
+    `;
+    return;
+  }
+
+  el.classList.remove('hidden');
+  const pills = ownedItems.map((item) => {
+    const meta = badgeMeta[item.id] || { icon: '⚙️', label: item.name };
+    const style = item.usesBay
+      ? 'bg-sky-950/80 text-sky-300 border-sky-700/60'
+      : 'bg-amber-950/70 text-amber-300 border-amber-700/60';
+    return `<span title="${item.name}: ${item.effectTag}" class="inline-flex items-center gap-1 text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded border ${style}"><span>${meta.icon}</span><span>${meta.label}</span></span>`;
+  }).join('');
+
+  el.innerHTML = `
+    <span class="text-[9px] font-mono-tac uppercase tracking-wider text-slate-500 mr-0.5">Active:</span>
+    ${pills}
+  `;
+}
+
+/**
+ * Renders the Crew Roster screen with capacity badge, active crew cards (with Dismiss),
+ * and hireable SAR specialists.
+ */
+export function renderCrewRoster() {
+  if (!state.commanderState) return;
+  if (state.hireableCandidates.length === 0) {
+    generateHireableCandidates();
+  }
+
+  const crewCount = state.commanderState.roster.length;
+  const maxCrew = state.commanderState.station.maxVolunteers || 2;
+  const badgeEl = document.getElementById('roster-capacity-badge');
+  if (badgeEl) {
+    badgeEl.textContent = `${crewCount}/${maxCrew} Crew`;
+  }
+  const fundsEl = document.getElementById('roster-funds-badge');
+  if (fundsEl) {
+    fundsEl.textContent = `$${state.commanderState.money.toLocaleString()}`;
+  }
+
+  const buildStatRow = (label, value, fillClass) => {
+    const clamped = Math.max(1, Math.min(5, value || 1));
+    let segs = '';
+    for (let i = 1; i <= 5; i++) {
+      segs += `<span class="h-1.5 flex-1 rounded-xs ${i <= clamped ? fillClass : 'bg-slate-800'}"></span>`;
+    }
+    return `
+      <div class="flex items-center gap-2 text-[10px] font-mono-tac">
+        <span class="w-8 text-slate-400 font-bold">${label}</span>
+        <div class="flex-1 flex items-center gap-1">${segs}</div>
+        <span class="w-5 text-right text-slate-200 font-bold">${clamped}/5</span>
+      </div>
+    `;
+  };
+
+  const listEl = document.getElementById('roster-personnel-list');
+  if (listEl) {
+    listEl.innerHTML = '';
+    const canDismiss = state.commanderState.roster.length > 1;
+
+    state.commanderState.roster.forEach((member) => {
+      const isEmp = member.type === 'employee';
+      const stats = member.stats || {};
+      const roleText = isEmp ? `${member.role || 'SAR Specialist'} • Paid Employee` : 'Local Volunteer';
+      const card = document.createElement('article');
+      card.className = 'bg-[#19212a] border border-slate-700/80 rounded-2xl p-3.5 space-y-2.5 shadow-md';
+      card.innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <h3 class="text-sm font-extrabold text-white truncate">${member.name}</h3>
+              ${isEmp ? '<span class="text-[8px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-sky-950/90 text-sky-300 border border-sky-700/70 shrink-0">PRO</span>' : ''}
+            </div>
+            <p class="text-[10px] font-mono-tac ${isEmp ? 'text-sky-400' : 'text-emerald-400'} truncate">
+              ${roleText}
+            </p>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <span class="text-[10px] font-mono-tac font-bold uppercase px-2 py-0.5 rounded-md bg-emerald-950/70 text-emerald-300 border border-emerald-700/60">
+              Ready
+            </span>
+            <button type="button" data-dismiss-id="${member.id}" ${canDismiss ? '' : 'disabled'} class="text-[10px] font-mono-tac font-bold px-2 py-0.5 rounded-md border ${canDismiss ? 'text-rose-300 bg-rose-950/40 border-rose-800/70 active:scale-95' : 'text-slate-500 bg-slate-900 border-slate-800 opacity-50 cursor-not-allowed'}">
+              Dismiss
+            </button>
+          </div>
+        </div>
+        <div class="bg-[#11161c] border border-slate-800 rounded-xl p-2.5 space-y-1.5">
+          ${buildStatRow('TRV', stats.travelSpeed ?? 1, 'bg-sky-400')}
+          ${buildStatRow('SRC', stats.searchSpeed ?? 1, 'bg-amber-400')}
+          ${buildStatRow('CAP', stats.capability ?? 1, 'bg-emerald-400')}
+        </div>
+      `;
+      listEl.appendChild(card);
+    });
+  }
+
+  const candEl = document.getElementById('roster-candidates-list');
+  if (candEl) {
+    candEl.innerHTML = '';
+    const hasSlot = crewCount < maxCrew;
+
+    state.hireableCandidates.forEach((cand) => {
+      const canAfford = state.commanderState.money >= cand.cost;
+      let btnHtml = '';
+      if (!hasSlot) {
+        btnHtml = `<button type="button" disabled class="btn-secondary w-full py-2 rounded-xl text-[11px] font-mono-tac uppercase tracking-wider">Roster Full (${crewCount}/${maxCrew}) &mdash; Upgrade HQ or Dismiss</button>`;
+      } else if (!canAfford) {
+        const needed = cand.cost - state.commanderState.money;
+        btnHtml = `<button type="button" disabled class="btn-secondary w-full py-2 rounded-xl text-[11px] font-mono-tac uppercase tracking-wider">Need $${needed.toLocaleString()} More</button>`;
+      } else {
+        btnHtml = `<button type="button" data-hire-id="${cand.id}" class="btn-primary w-full py-2.5 rounded-xl text-xs uppercase tracking-wider">Hire ${cand.role} &mdash; $${cand.cost.toLocaleString()}</button>`;
+      }
+
+      const card = document.createElement('article');
+      card.className = `bg-[#11161c] border ${hasSlot && canAfford ? 'border-amber-500/50' : 'border-slate-800'} rounded-xl p-3 space-y-2`;
+      card.innerHTML = `
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-xs font-extrabold text-white truncate">${cand.name}</div>
+            <div class="text-[10px] font-mono-tac text-sky-400">${cand.role} &bull; ${cand.specialty}</div>
+          </div>
+          <span class="text-[11px] font-mono-tac font-bold px-2 py-0.5 rounded bg-[#0f141a] text-emerald-400 border border-slate-700 shrink-0">
+            $${cand.cost.toLocaleString()}
+          </span>
+        </div>
+        <div class="space-y-1">
+          ${buildStatRow('TRV', cand.stats.travelSpeed, 'bg-sky-400')}
+          ${buildStatRow('SRC', cand.stats.searchSpeed, 'bg-amber-400')}
+          ${buildStatRow('CAP', cand.stats.capability, 'bg-emerald-400')}
+        </div>
+        ${btnHtml}
+      `;
+      candEl.appendChild(card);
+    });
+  }
+}
+
+/**
+ * Hires a paid SAR specialist if funds and crew capacity allow.
+ */
+export function hireCandidate(candId) {
+  if (!state.commanderState) return;
+  const idx = state.hireableCandidates.findIndex((c) => c.id === candId);
+  if (idx === -1) return;
+  const cand = state.hireableCandidates[idx];
+
+  const maxCrew = state.commanderState.station.maxVolunteers || 2;
+  if (state.commanderState.roster.length >= maxCrew) {
+    showToast('Crew roster is full. Upgrade HQ or dismiss a member.');
+    return;
+  }
+  if (state.commanderState.money < cand.cost) {
+    showToast(`Insufficient funds ($${cand.cost.toLocaleString()} required).`);
+    return;
+  }
+
+  state.commanderState.money -= cand.cost;
+  state.commanderState.roster.push({
+    id: 'emp-' + Math.random().toString(36).slice(2, 9),
+    name: cand.name,
+    type: 'employee',
+    role: cand.role,
+    specialty: cand.specialty,
+    status: 'ready',
+    assignedTileId: null,
+    location: 'HQ',
+    transitRemaining: 0,
+    transitTotal: 0,
+    hqLegHours: 0,
+    routeWaypoints: [],
+    stats: { ...cand.stats }
+  });
+
+  const tpl = SPECIALIST_TEMPLATES.find((t) => t.role === cand.role) || SPECIALIST_TEMPLATES[0];
+  state.hireableCandidates.splice(idx, 1, createSpecialistCandidate(tpl));
+
+  saveGame(false);
+  renderCrewRoster();
+  renderHqHub();
+  showToast(`Hired ${cand.name} (${cand.role})!`);
+}
+
+/**
+ * Opens the custom dismissal confirmation modal (prevents dismissing last crew member).
+ */
+export function requestDismissCrew(memberId) {
+  if (!state.commanderState || state.commanderState.roster.length <= 1) {
+    showToast('You cannot dismiss your last remaining crew member.');
+    return;
+  }
+  const member = state.commanderState.roster.find((m) => m.id === memberId);
+  if (!member) return;
+
+  state.pendingDismissId = memberId;
+  document.getElementById('dismiss-member-name').textContent = member.name;
+  document.getElementById('dismiss-member-role').textContent =
+    member.type === 'employee' ? (member.role || 'Paid Employee') : 'Local Volunteer';
+  document.getElementById('modal-dismiss').classList.remove('hidden');
+}
+
+/**
+ * Confirms dismissal of the selected crew member and auto-saves.
+ */
+export function confirmDismissCrew() {
+  if (!state.commanderState || !state.pendingDismissId || state.commanderState.roster.length <= 1) {
+    state.pendingDismissId = null;
+    document.getElementById('modal-dismiss').classList.add('hidden');
+    return;
+  }
+  const idx = state.commanderState.roster.findIndex((m) => m.id === state.pendingDismissId);
+  if (idx !== -1) {
+    const removed = state.commanderState.roster.splice(idx, 1)[0];
+    saveGame(false);
+    showToast(`Dismissed ${removed.name} from roster.`);
+  }
+  state.pendingDismissId = null;
+  document.getElementById('modal-dismiss').classList.add('hidden');
+  renderCrewRoster();
+  renderHqHub();
+}
+
+export function renderUpgradesScreen() {
+  const station = state.commanderState.station || { name: 'Small Operations Shack', level: 1, maxVolunteers: 2, vehicleBays: 0 };
+  const bays = typeof station.vehicleBays === 'number' ? station.vehicleBays : 0;
+  const usedBays = getUsedVehicleBays();
+  document.getElementById('upgrades-money').textContent = `$${state.commanderState.money.toLocaleString()}`;
+  document.getElementById('upgrades-station-name').textContent = station.name;
+  document.getElementById('upgrades-station-level').textContent = `Level ${station.level}`;
+  document.getElementById('upgrades-crew-cap').textContent = `${station.maxVolunteers} Crew Cap`;
+  document.getElementById('upgrades-vehicle-bays').textContent = `${usedBays}/${bays} Bay${bays === 1 ? '' : 's'} Used`;
+
+  const baysBadge = document.getElementById('upgrades-bays-badge');
+  if (baysBadge) {
+    baysBadge.textContent = `${usedBays}/${bays} Bay${bays === 1 ? '' : 's'} Used`;
+  }
+
+  const listEl = document.getElementById('upgrades-hq-tiers-list');
+  if (!listEl) return;
+  listEl.innerHTML = '';
+
+  // Render Levels 2, 3, and 4 sequentially
+  HQ_TIERS.filter((t) => t.level > 1).forEach((tier) => {
+    const isOwned = station.level >= tier.level;
+    const isNext = tier.level === station.level + 1;
+    const canAfford = state.commanderState.money >= tier.cost;
+
+    let badgeHtml = '';
+    let buttonHtml = '';
+    let cardBorder = 'border-slate-800';
+
+    if (isOwned) {
+      cardBorder = 'border-emerald-700/60';
+      badgeHtml = `<span class="text-[10px] font-mono-tac font-bold uppercase px-2 py-0.5 rounded bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 shrink-0">Owned</span>`;
+      buttonHtml = `<button type="button" disabled class="btn-secondary w-full py-2 rounded-xl text-[11px] font-mono-tac uppercase tracking-wider text-emerald-400">Upgraded &#10003;</button>`;
+    } else if (isNext) {
+      cardBorder = canAfford ? 'border-amber-500/60' : 'border-slate-700/80';
+      badgeHtml = `<span class="text-[11px] font-mono-tac font-bold px-2 py-0.5 rounded bg-[#0f141a] text-emerald-400 border border-slate-700 shrink-0">$${tier.cost.toLocaleString()}</span>`;
+      if (canAfford) {
+        buttonHtml = `<button type="button" data-upgrade-level="${tier.level}" class="btn-primary w-full py-2.5 rounded-xl text-xs uppercase tracking-wider">Upgrade to Level ${tier.level} &mdash; $${tier.cost.toLocaleString()}</button>`;
+      } else {
+        const needed = tier.cost - state.commanderState.money;
+        buttonHtml = `<button type="button" disabled class="btn-secondary w-full py-2 rounded-xl text-[11px] font-mono-tac uppercase tracking-wider">Need $${needed.toLocaleString()} More</button>`;
+      }
+    } else {
+      badgeHtml = `<span class="text-[10px] font-mono-tac font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700 shrink-0">$${tier.cost.toLocaleString()}</span>`;
+      buttonHtml = `<button type="button" disabled class="btn-secondary w-full py-2 rounded-xl text-[11px] font-mono-tac uppercase tracking-wider">Requires Level ${tier.level - 1} HQ</button>`;
+    }
+
+    const card = document.createElement('article');
+    card.className = `bg-[#141b22] border ${cardBorder} rounded-2xl p-3.5 space-y-2.5 ${!isOwned && !isNext ? 'opacity-70' : ''}`;
+    card.innerHTML = `
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <div class="text-[10px] font-mono-tac uppercase text-amber-400/90 font-bold">Level ${tier.level} HQ Tier</div>
+          <h4 class="text-sm font-extrabold text-white leading-tight">${tier.name}</h4>
+        </div>
+        ${badgeHtml}
+      </div>
+      <p class="text-xs text-slate-400 leading-relaxed">
+        <strong class="text-slate-200">Unlocks:</strong> ${tier.unlocksText}
+      </p>
+      ${buttonHtml}
+    `;
+    listEl.appendChild(card);
+  });
+
+  // Render Purchasable Field Gear & Vehicles
+  const equipEl = document.getElementById('upgrades-equipment-list');
+  if (!equipEl) return;
+  equipEl.innerHTML = '';
+
+  const freeBays = Math.max(0, bays - usedBays);
+
+  EQUIPMENT_CATALOG.forEach((item) => {
+    const owned = hasEquipment(item.id);
+    const canAfford = state.commanderState.money >= item.cost;
+    const needsBay = item.usesBay && freeBays <= 0;
+
+    let cardBorder = 'border-slate-800';
+    let priceBadge = `<span class="text-[11px] font-mono-tac font-bold px-2 py-0.5 rounded bg-[#0f141a] text-emerald-400 border border-slate-700 shrink-0">$${item.cost.toLocaleString()}</span>`;
+    let btnHtml = '';
+
+    if (owned) {
+      cardBorder = 'border-emerald-700/60';
+      priceBadge = `<span class="text-[10px] font-mono-tac font-bold uppercase px-2 py-0.5 rounded bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 shrink-0">Owned</span>`;
+      btnHtml = `<button type="button" disabled class="btn-secondary w-full py-2 rounded-xl text-[11px] font-mono-tac uppercase tracking-wider text-emerald-400">Active in Field &#10003;</button>`;
+    } else if (needsBay) {
+      cardBorder = 'border-slate-800';
+      const bayMsg = bays === 0 ? 'Requires HQ Level 2+ (Vehicle Bay)' : `No Free Vehicle Bays (${usedBays}/${bays} Used)`;
+      btnHtml = `<button type="button" disabled class="btn-secondary w-full py-2 rounded-xl text-[11px] font-mono-tac uppercase tracking-wider">${bayMsg}</button>`;
+    } else if (!canAfford) {
+      const needed = item.cost - state.commanderState.money;
+      btnHtml = `<button type="button" disabled class="btn-secondary w-full py-2 rounded-xl text-[11px] font-mono-tac uppercase tracking-wider">Need $${needed.toLocaleString()} More</button>`;
+    } else {
+      cardBorder = 'border-amber-500/60';
+      btnHtml = `<button type="button" data-buy-equip="${item.id}" class="btn-primary w-full py-2.5 rounded-xl text-xs uppercase tracking-wider">Buy ${item.name} &mdash; $${item.cost.toLocaleString()}</button>`;
+    }
+
+    const typeLabel = item.usesBay ? 'Vehicle • Uses 1 Bay' : 'Field Gear • No Bay';
+    const typeColor = item.usesBay ? 'text-sky-400' : 'text-amber-400/90';
+
+    const card = document.createElement('article');
+    card.className = `bg-[#141b22] border ${cardBorder} rounded-2xl p-3.5 space-y-2`;
+    card.innerHTML = `
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <div class="text-[10px] font-mono-tac uppercase ${typeColor} font-bold">${typeLabel}</div>
+          <h4 class="text-sm font-extrabold text-white leading-tight">${item.name}</h4>
+        </div>
+        ${priceBadge}
+      </div>
+      <div class="text-[11px] font-mono-tac font-bold text-emerald-300">${item.effectTag}</div>
+      <p class="text-xs text-slate-400 leading-relaxed">${item.description}</p>
+      ${btnHtml}
+    `;
+    equipEl.appendChild(card);
+  });
+}
+
+/**
+ * Purchases a Field Gear upgrade or Vehicle, enforcing funds and Vehicle Bay capacity.
+ */
+export function purchaseEquipment(itemId) {
+  if (!state.commanderState) return;
+  const item = EQUIPMENT_CATALOG.find((e) => e.id === itemId);
+  if (!item) return;
+
+  if (hasEquipment(item.id)) {
+    showToast(`${item.name} is already owned.`);
+    return;
+  }
+
+  const bays = state.commanderState.station?.vehicleBays || 0;
+  if (item.usesBay && getUsedVehicleBays() >= bays) {
+    showToast('Not enough Vehicle Bays. Upgrade your HQ first.');
+    return;
+  }
+
+  if (state.commanderState.money < item.cost) {
+    showToast(`Insufficient funds ($${item.cost.toLocaleString()} required).`);
+    return;
+  }
+
+  if (!state.commanderState.equipment || typeof state.commanderState.equipment !== 'object') {
+    state.commanderState.equipment = { atvs: [], drones: [], trucks: [], gear: [] };
+  }
+  if (!Array.isArray(state.commanderState.equipment[item.storageKey])) {
+    state.commanderState.equipment[item.storageKey] = [];
+  }
+
+  state.commanderState.money -= item.cost;
+  state.commanderState.equipment[item.storageKey].push(item.id);
+
+  saveGame(false);
+  renderUpgradesScreen();
+  renderHqHub();
+  showToast(`Purchased ${item.name}!`);
+}
+
+/**
+ * Purchases the next sequential HQ facility tier, deducts funds, updates station stats, and auto-saves.
+ */
+export function purchaseHqUpgrade(targetLevel) {
+  if (!state.commanderState || !state.commanderState.station) return;
+  const currentLevel = state.commanderState.station.level || 1;
+  if (targetLevel !== currentLevel + 1) return;
+
+  const tier = HQ_TIERS.find((t) => t.level === targetLevel);
+  if (!tier) return;
+
+  if (state.commanderState.money < tier.cost) {
+    showToast(`Insufficient funds ($${tier.cost.toLocaleString()} required).`);
+    return;
+  }
+
+  state.commanderState.money -= tier.cost;
+  state.commanderState.station.level = tier.level;
+  state.commanderState.station.name = tier.name;
+  state.commanderState.station.maxVolunteers = tier.maxVolunteers;
+  state.commanderState.station.vehicleBays = tier.vehicleBays;
+  state.commanderState.station.intelBonus = tier.intelBonus;
+  if (!Array.isArray(state.commanderState.station.upgrades)) {
+    state.commanderState.station.upgrades = [];
+  }
+  if (!state.commanderState.station.upgrades.includes(tier.name)) {
+    state.commanderState.station.upgrades.push(tier.name);
+  }
+
+  saveGame(false);
+  renderUpgradesScreen();
+  renderHqHub();
+  showToast(`Upgraded HQ to ${tier.name}!`);
+}
+
+/**
+ * Renders the County Services Relations screen with current Influence
+ * and standing cards for Police, Fire, EMS, and National Guard.
+ */
+export function renderAgenciesScreen() {
+  if (!state.commanderState.agencies || typeof state.commanderState.agencies !== 'object') {
+    state.commanderState.agencies = {};
+  }
+  const defaultKeys = ['police', 'fire', 'ems', 'nationalGuard'];
+  defaultKeys.forEach((key) => {
+    if (!state.commanderState.agencies[key] || typeof state.commanderState.agencies[key] !== 'object') {
+      state.commanderState.agencies[key] = { influence: 0, priority: false };
+    }
+  });
+
+  const currentInf = state.commanderState.influence || 0;
+  const infEl = document.getElementById('agencies-influence');
+  if (infEl) infEl.textContent = currentInf;
+
+  const listEl = document.getElementById('agencies-list');
+  if (!listEl) return;
+  listEl.innerHTML = '';
+
+  COUNTY_AGENCIES.forEach((def) => {
+    const agencyData = state.commanderState.agencies[def.key];
+    const effectiveInf = Math.max(currentInf, agencyData.influence || 0);
+    const pct = Math.min(100, Math.round((effectiveInf / def.threshold) * 100));
+    const isUnlocked = Boolean(agencyData.priority) || effectiveInf >= def.threshold;
+
+    let badgeText = 'No Standing';
+    let badgeClass = 'bg-slate-800 text-slate-400 border-slate-700';
+    let barClass = 'bg-slate-600';
+    if (isUnlocked) {
+      badgeText = 'Unlocked — Available in Field';
+      badgeClass = 'bg-emerald-950/70 text-emerald-300 border-emerald-700/60';
+      barClass = 'bg-emerald-400';
+    } else if (effectiveInf > 0) {
+      badgeText = 'Building Standing';
+      badgeClass = 'bg-amber-950/70 text-amber-300 border-amber-700/60';
+      barClass = 'bg-amber-400';
+    }
+
+    const card = document.createElement('article');
+    card.className = `bg-[#19212a] border ${isUnlocked ? 'border-emerald-700/60' : 'border-slate-700/80'} rounded-2xl p-3.5 space-y-3 shadow-md`;
+    card.innerHTML = `
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <h3 class="text-sm font-extrabold text-white leading-tight">${def.name}</h3>
+          <p class="text-[11px] font-mono-tac text-slate-400 mt-0.5">${def.role}</p>
+        </div>
+        <span class="text-[10px] font-mono-tac font-bold px-2 py-0.5 rounded-md border shrink-0 ${badgeClass}">
+          ${badgeText}
+        </span>
+      </div>
+
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between text-[11px] font-mono-tac">
+          <span class="text-slate-400">Standing Progress</span>
+          <span class="text-amber-300 font-bold">${effectiveInf} / ${def.threshold} Influence</span>
+        </div>
+        <div class="h-2 w-full bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+          <div class="h-full ${barClass} rounded-full transition-all" style="width:${pct}%"></div>
+        </div>
+      </div>
+
+      <div class="bg-[#11161c] border border-slate-800 rounded-xl p-2.5 space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[10px] font-mono-tac uppercase tracking-wider text-slate-300 font-bold">Active Mission Support</span>
+          <span class="text-[9px] font-mono-tac uppercase ${isUnlocked ? 'text-emerald-400 font-bold' : 'text-slate-500'}">${def.cooldownLabel}</span>
+        </div>
+        <p class="text-xs text-slate-400 leading-relaxed">${def.assistance}</p>
+      </div>
+    `;
+    listEl.appendChild(card);
+  });
+}
+
+/**
+ * Renders the Request Agency Support Modal during an active mission.
+ */
+export function renderAgencySupportModal() {
+  if (!state.missionState || !state.commanderState) return;
+  const currentInf = state.commanderState.influence || 0;
+  const infEl = document.getElementById('agency-support-inf');
+  if (infEl) infEl.textContent = `${currentInf} Inf`;
+
+  const listEl = document.getElementById('agency-support-list');
+  if (!listEl) return;
+  listEl.innerHTML = '';
+
+  const deployedMap = state.missionState.agencySupport || {};
+
+  COUNTY_AGENCIES.forEach((def) => {
+    const agencyData = state.commanderState.agencies?.[def.key];
+    const effectiveInf = Math.max(currentInf, agencyData?.influence || 0);
+    const isUnlocked = Boolean(agencyData?.priority) || effectiveInf >= def.threshold;
+    const isDeployed = Boolean(deployedMap[def.key]);
+
+    let statusBadge = '';
+    let btnHtml = '';
+    let borderCls = 'border-slate-800';
+
+    if (isDeployed) {
+      borderCls = 'border-emerald-700/60';
+      statusBadge = `<span class="text-[10px] font-mono-tac font-bold uppercase px-2 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-700/60 shrink-0">Deployed &#10003;</span>`;
+      btnHtml = `<button type="button" disabled class="btn-secondary w-full py-2 rounded-xl text-[11px] font-mono-tac uppercase tracking-wider text-emerald-400">Active / Used This Mission</button>`;
+    } else if (isUnlocked) {
+      borderCls = 'border-amber-500/60';
+      statusBadge = `<span class="text-[10px] font-mono-tac font-bold uppercase px-2 py-0.5 rounded bg-amber-950/80 text-amber-300 border border-amber-600/60 shrink-0">Ready</span>`;
+      btnHtml = `<button type="button" data-deploy-agency="${def.key}" class="btn-primary w-full py-2 rounded-xl text-xs uppercase tracking-wider">Request ${def.name} Support</button>`;
+    } else {
+      statusBadge = `<span class="text-[10px] font-mono-tac font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700 shrink-0">Locked (${effectiveInf}/${def.threshold} Inf)</span>`;
+      btnHtml = `<button type="button" disabled class="btn-secondary w-full py-2 rounded-xl text-[11px] font-mono-tac uppercase tracking-wider">Requires ${def.threshold} Influence</button>`;
+    }
+
+    const card = document.createElement('article');
+    card.className = `bg-[#11161c] border ${borderCls} rounded-xl p-3 space-y-2 ${!isUnlocked && !isDeployed ? 'opacity-70' : ''}`;
+    card.innerHTML = `
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <h4 class="text-xs font-extrabold text-white leading-tight">${def.name}</h4>
+          <p class="text-[10px] font-mono-tac text-slate-400">${def.role}</p>
+        </div>
+        ${statusBadge}
+      </div>
+      <p class="text-[11px] text-slate-300 leading-snug">${def.abilityShort}</p>
+      ${btnHtml}
+    `;
+    listEl.appendChild(card);
+  });
+}
+
+/**
+ * Renders the Dispatch Board top bar and 3 incident cards.
+ */
+export function renderDispatchBoard() {
+  document.getElementById('disp-town-name').textContent = state.commanderState.townName;
+  document.getElementById('disp-station-name').textContent = state.commanderState.station.name;
+  document.getElementById('disp-money').textContent = `$${state.commanderState.money.toLocaleString()}`;
+  document.getElementById('disp-influence').textContent = state.commanderState.influence;
+  document.getElementById('disp-roster-count').textContent =
+    `${state.commanderState.roster.length}/${state.commanderState.station.maxVolunteers} Crew Ready`;
+
+  const feed = document.getElementById('dispatch-feed');
+  feed.innerHTML = '';
+
+  state.dispatchReports.forEach((rep) => {
+    const urgencyStyles = {
+      low: 'bg-emerald-950/70 text-emerald-300 border-emerald-700/60',
+      medium: 'bg-amber-950/70 text-amber-300 border-amber-700/60',
+      high: 'bg-rose-950/70 text-rose-300 border-rose-700/60'
+    };
+    const intelVal = Math.max(0, Math.min(10, Number(rep.intel) || 0));
+    const intelBadgeClass = intelVal >= 6
+      ? 'bg-emerald-950/70 text-emerald-300 border-emerald-700/60'
+      : intelVal >= 1
+        ? 'bg-amber-950/70 text-amber-300 border-amber-700/60'
+        : 'bg-slate-800/80 text-slate-400 border-slate-700';
+
+    const card = document.createElement('article');
+    card.className = `bg-[#19212a] border ${rep.isRegional ? 'border-purple-500/70 shadow-purple-950/40' : 'border-slate-700/80'} rounded-2xl p-3.5 space-y-2.5 shadow-md`;
+
+    const patCount = Array.isArray(rep.patients) ? rep.patients.length : 1;
+    const timeBadgeText = patCount > 1 && rep.longestMinutes && rep.longestMinutes !== rep.maxMinutes
+      ? `${formatReportHours(rep.maxMinutes).replace(' HRS', '')}–${formatReportHours(rep.longestMinutes)}`
+      : formatReportHours(rep.maxMinutes ?? ((rep.maxHours ?? 12) * 60));
+
+    card.innerHTML = `
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <h3 class="text-base font-extrabold text-white leading-tight">${rep.type}</h3>
+            ${rep.isRegional ? '<span class="text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-purple-950/90 text-purple-300 border border-purple-500/70">REGIONAL</span>' : ''}
+          </div>
+          <p class="text-xs text-slate-400 mt-0.5">${rep.location}</p>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <span class="text-[10px] font-mono-tac font-bold px-2 py-0.5 rounded-lg border ${intelBadgeClass}">
+            Intel: ${intelVal}/10
+          </span>
+          <span class="text-[11px] font-mono-tac font-bold px-2 py-0.5 rounded-lg border ${urgencyStyles[rep.urgency]}">
+            ${timeBadgeText}
+          </span>
+        </div>
+      </div>
+
+      <div class="bg-[#11161c] border border-slate-800 rounded-xl p-2.5 grid grid-cols-2 gap-y-1.5 gap-x-2 text-xs">
+        <div>
+          <span class="text-[10px] font-mono-tac uppercase text-slate-500 block">${patCount > 1 ? 'Casualties' : 'Subject'}</span>
+          <span class="${patCount > 1 ? 'text-purple-300' : 'text-slate-200'} font-semibold">${rep.victimName}</span>
+        </div>
+        <div>
+          <span class="text-[10px] font-mono-tac uppercase text-slate-500 block">Condition</span>
+          <span class="text-amber-300 font-semibold">${rep.severity}</span>
+        </div>
+        <div>
+          <span class="text-[10px] font-mono-tac uppercase text-slate-500 block">Search Grid</span>
+          <span class="font-mono-tac text-slate-200">${rep.gridSize}x${rep.gridSize} (${rep.gridSize * rep.gridSize} Quads)</span>
+        </div>
+        <div>
+          <span class="text-[10px] font-mono-tac uppercase text-slate-500 block">Diff / Risk</span>
+          <span class="font-mono-tac text-slate-200">D:${rep.diffRange[0]}-${rep.diffRange[1]} &bull; R:${rep.riskRange[0]}-${rep.riskRange[1]}</span>
+        </div>
+        <div class="col-span-2 flex items-center justify-between border-t border-slate-800/80 pt-1.5 mt-0.5">
+          <span class="text-[10px] font-mono-tac uppercase text-slate-500">HQ &rarr; Trailhead Transit</span>
+          <span class="font-mono-tac font-bold text-sky-300">${formatDuration(rep.hqToTrailheadMinutes ?? Math.round((rep.hqToTrailheadHours ?? 1) * 60))}</span>
+        </div>
+      </div>
+
+      <div class="flex items-center justify-between text-xs font-mono-tac px-0.5">
+        <span class="text-emerald-400 font-bold">Success: $${rep.successPay} <span class="text-amber-400">(+${rep.influenceReward} Inf)</span></span>
+        <span class="text-rose-400">Fail: $${rep.failPay}</span>
+      </div>
+
+      <div class="grid grid-cols-3 gap-2 pt-0.5">
+        <button data-action="pass" data-id="${rep.id}" class="btn-secondary py-2.5 rounded-xl text-xs">
+          Pass
+        </button>
+        <button data-action="accept" data-id="${rep.id}" class="btn-primary col-span-2 py-2.5 rounded-xl text-xs uppercase tracking-wider">
+          Accept Mission
+        </button>
+      </div>
+    `;
+    feed.appendChild(card);
+  });
+}
+
+/**
+ * Renders the Active Search Screen (Top bar, 16-bit Map + Grid, HQ Staging, Radio Log, Volunteer Bar).
+ */
+export function renderSearchScreen() {
+  const rep = state.missionState.report;
+  const patients = state.missionState.patients || [];
+  const isMulti = patients.length > 1;
+  const urgentPat = getMostUrgentMissingPatient(patients);
+
+  if (isMulti) {
+    const rescuedCnt = patients.filter((p) => p.status === 'rescued').length;
+    document.getElementById('search-event-title').textContent = `${rep.type} (${rescuedCnt}/${patients.length} Saved)`;
+    document.getElementById('search-patient-status').textContent = urgentPat
+      ? `Urgent: ${urgentPat.name} (${urgentPat.severity})`
+      : `All patients accounted for`;
+  } else {
+    document.getElementById('search-event-title').textContent = `${rep.type} — ${rep.victimName}`;
+    document.getElementById('search-patient-status').textContent = `Condition: ${rep.severity}`;
+  }
+
+  const patStrip = document.getElementById('search-patients-strip');
+  if (patStrip) {
+    if (isMulti) {
+      patStrip.classList.remove('hidden');
+      patStrip.innerHTML = patients.map((p) => {
+        const firstName = p.name.split(' ')[0];
+        if (p.status === 'rescued') {
+          return `<span title="${p.name}: ${p.severity}" class="text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded border bg-emerald-950/80 text-emerald-300 border-emerald-700/60">${firstName}: SAVED &#10003;</span>`;
+        }
+        if (p.status === 'lost') {
+          return `<span title="${p.name}: ${p.severity}" class="text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded border bg-rose-950/70 text-rose-400 border-rose-800/60 line-through">${firstName}: LOST</span>`;
+        }
+        const crit = p.minutesRemaining <= 180 || p.minutesRemaining / Math.max(1, p.maxMinutes) <= 0.25;
+        const style = crit
+          ? 'bg-rose-950/80 text-rose-300 border-rose-600/70 timer-critical'
+          : 'bg-[#0f141a] text-amber-300 border-slate-700';
+        return `<span title="${p.name}: ${p.severity}" class="text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded border ${style}">${firstName}: ${formatClockHHMM(p.minutesRemaining)}</span>`;
+      }).join('');
+    } else {
+      patStrip.classList.add('hidden');
+      patStrip.innerHTML = '';
+    }
+  }
+
+  renderLoadoutStrip('search-loadout-strip', true);
+
+  // Render 16-bit map once per mission (deterministic seed)
+  if (!state.missionState.mapRendered) {
+    renderSearchMapCanvas();
+    renderTrailheadCanvas();
+  }
+  // Size the external centered Trailhead quadrant to match 1 grid tile width
+  const thWrap = document.getElementById('trailhead-quad-wrapper');
+  if (thWrap) {
+    thWrap.style.width = `${100 / state.missionState.gridSize}%`;
+  }
+  // Show volunteers at or en route to the Trailhead (green = ready, yellow = en route)
+  const thBadge = document.getElementById('trailhead-vol-badge');
+  if (thBadge) {
+    const readyAtTh = state.commanderState.roster.filter((v) => v.status === 'ready' && v.location === 'TH');
+    const goingToTh = state.commanderState.roster.filter((v) => v.status === 'assigned' && v.assignedTileId === 'TH');
+    if (readyAtTh.length > 0) {
+      thBadge.textContent = readyAtTh.map((v) => v.name.split(' ')[0].slice(0, 3)).join(',');
+      thBadge.className = 'text-[8px] font-mono-tac font-bold bg-emerald-500 text-slate-950 px-1 rounded leading-tight';
+    } else if (goingToTh.length > 0) {
+      thBadge.textContent = goingToTh.map((v) => v.name.split(' ')[0].slice(0, 3)).join(',');
+      thBadge.className = 'text-[8px] font-mono-tac font-bold bg-yellow-400 text-slate-950 px-1 rounded leading-tight';
+    } else {
+      thBadge.className = 'hidden text-[8px] font-mono-tac font-bold bg-emerald-500 text-slate-950 px-1 rounded leading-tight';
+    }
+  }
+  // Update 16-bit HQ Staging Area canvas (reflects volunteers at HQ vs in field)
+  renderStagingCanvas();
+
+  // Timer styling (HH:MM countdown — tracks most urgent active patient)
+  const hrsEl = document.getElementById('search-hours-left');
+  const boxEl = document.getElementById('search-timer-box');
+  hrsEl.textContent = formatClockHHMM(state.missionState.minutesRemaining);
+  const isCritical = state.missionState.minutesRemaining <= 240 || state.missionState.minutesRemaining / Math.max(1, state.missionState.maxMinutes) <= 0.25;
+  hrsEl.className = `text-sm font-mono-tac font-extrabold leading-tight ${isCritical ? 'text-rose-400 timer-critical' : 'text-amber-400'}`;
+  boxEl.className = `bg-[#0f141a] rounded-lg px-2 py-1 text-center min-w-[74px] border ${isCritical ? 'border-rose-500/70' : 'border-amber-500/50'}`;
+
+  // Grid rendering
+  const gridEl = document.getElementById('search-grid');
+  gridEl.style.gridTemplateColumns = `repeat(${state.missionState.gridSize}, minmax(0, 1fr))`;
+  gridEl.style.gridTemplateRows = `repeat(${state.missionState.gridSize}, minmax(0, 1fr))`;
+  gridEl.innerHTML = '';
+
+  state.missionState.tiles.forEach((tile) => {
+    const assignedVol = state.commanderState.roster.find((v) => v.assignedTileId === tile.id);
+    const readyVol = state.commanderState.roster.find((v) => v.status === 'ready' && v.location === tile.id);
+    const isPreviewTarget = state.pendingAssignment && state.pendingAssignment.tileId === tile.id;
+    const isPreviewPath = state.pendingAssignment && state.pendingAssignment.waypoints.includes(tile.id) && !isPreviewTarget;
+
+    const div = document.createElement('div');
+    let cls = 'quad-tile';
+    if (tile.found) cls += ' tile-found';
+    else if (tile.cleared) cls += ' tile-cleared';
+    else if (isPreviewTarget) cls += ' tile-preview-target';
+    else if (assignedVol) cls += ' tile-assigned';
+    else if (isPreviewPath) cls += ' tile-path-preview';
+    div.className = cls;
+
+    const riskColor = tile.risk >= 4 ? 'text-rose-400' : tile.risk === 3 ? 'text-amber-300' : 'text-emerald-400';
+
+    // Searcher tag colors: yellow = en route, orange = arrived & searching, green = ready for dispatch
+    const assignedTagClass = assignedVol && assignedVol.transitRemaining > 0
+      ? 'bg-yellow-400 text-slate-950'
+      : 'bg-orange-500 text-white';
+
+    // Compact layout for 4x4 vs 5x5 vs 6x6 with high-contrast pill backdrops over 16-bit map
+    const isSix = state.missionState.gridSize >= 6;
+    const isFive = state.missionState.gridSize >= 5;
+    const labelSize = isSix ? 'text-[7px]' : isFive ? 'text-[8px]' : 'text-[9px]';
+    const tagSlice = isSix ? 3 : 4;
+    if (isSix) div.style.padding = '2px';
+
+    div.innerHTML = `
+      <div class="flex items-center justify-between w-full gap-0.5">
+        <span class="${labelSize} font-mono-tac font-bold text-slate-100 bg-slate-950/75 px-0.5 rounded leading-tight">${tile.id}</span>
+        ${tile.found
+          ? `<span class="${labelSize} font-bold text-emerald-300 bg-slate-950/85 px-0.5 rounded">${isSix ? 'SAVED' : 'FOUND'}</span>`
+          : tile.cleared
+            ? (readyVol
+                ? `<span class="${labelSize} font-mono-tac font-bold bg-emerald-500 text-slate-950 px-0.5 rounded leading-tight">${readyVol.name.split(' ')[0].slice(0, tagSlice)}</span>`
+                : '<span class="text-[9px] text-emerald-400 font-bold bg-slate-950/75 px-0.5 rounded leading-tight">&#10003;</span>')
+            : assignedVol
+              ? `<span class="${labelSize} font-mono-tac font-bold ${assignedTagClass} px-0.5 rounded leading-tight">${assignedVol.name.split(' ')[0].slice(0, tagSlice)}</span>`
+              : readyVol
+                ? `<span class="${labelSize} font-mono-tac font-bold bg-emerald-500 text-slate-950 px-0.5 rounded leading-tight">${readyVol.name.split(' ')[0].slice(0, tagSlice)}</span>`
+                : ''
+        }
+      </div>
+
+      ${!tile.cleared
+        ? `<div class="flex items-center justify-between w-full ${labelSize} font-mono-tac mt-auto">
+             <span class="text-slate-100 bg-slate-950/75 px-0.5 rounded leading-tight">D:${tile.difficulty}</span>
+             <span class="${riskColor} font-bold bg-slate-950/75 px-0.5 rounded leading-tight">R:${tile.risk}</span>
+           </div>`
+        : `<div class="${labelSize} font-mono-tac text-slate-300 bg-slate-950/70 px-0.5 rounded text-center mx-auto my-auto">${isSix ? 'OK' : 'CLEAR'}</div>`
+      }
+
+      ${tile.progress > 0 && !tile.cleared
+        ? `<div class="w-full h-1 bg-slate-950/80 rounded-full overflow-hidden mt-0.5">
+             <div class="h-full bg-amber-400" style="width:${Math.min(100, Math.round(tile.progress))}%"></div>
+           </div>`
+        : ''
+      }
+    `;
+
+    div.dataset.tileId = tile.id;
+    gridEl.appendChild(div);
+  });
+
+  // Field Radio Log
+  document.getElementById('search-turn-counter').textContent = `ELAPSED ${formatDuration(state.missionState.minutesElapsed)}`;
+  const logEl = document.getElementById('radio-log-lines');
+  logEl.innerHTML = state.missionState.radioLog.map((line) => `<div class="truncate">${line}</div>`).join('');
+
+  // Assignment Preview Panel
+  const previewEl = document.getElementById('assignment-preview');
+  if (previewEl) {
+    if (state.pendingAssignment) {
+      previewEl.classList.remove('hidden');
+      document.getElementById('preview-title').textContent = `${state.pendingAssignment.volunteerName} → ${state.pendingAssignment.tileId}`;
+      document.getElementById('preview-route').textContent = state.pendingAssignment.waypoints.join(' → ');
+      const tStr = formatDuration(state.pendingAssignment.travelMinutes);
+      const sStr = formatDuration(state.pendingAssignment.searchMinutes);
+      document.getElementById('preview-metrics').innerHTML = `
+        <span>Travel: <strong class="text-sky-300">${tStr}</strong></span>
+        <span class="text-slate-500">&bull;</span>
+        <span>Search: <strong class="text-amber-300">${sStr}</strong></span>
+        <span class="text-slate-500">&bull;</span>
+        <span>Risk: <strong class="${state.pendingAssignment.riskColor}">${state.pendingAssignment.riskLabel}</strong></span>
+      `;
+
+      const bonusEl = document.getElementById('preview-bonuses');
+      if (bonusEl) {
+        const bonuses = state.pendingAssignment.activeBonuses || [];
+        if (bonuses.length > 0) {
+          bonusEl.classList.remove('hidden');
+          bonusEl.innerHTML = bonuses
+            .map((b) => `<span class="text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-700/60">${b}</span>`)
+            .join('');
+        } else {
+          bonusEl.classList.add('hidden');
+          bonusEl.innerHTML = '';
+        }
+      }
+    } else {
+      previewEl.classList.add('hidden');
+    }
+  }
+
+  // Volunteer Bar
+  const volBar = document.getElementById('search-volunteer-bar');
+  volBar.innerHTML = '';
+
+  state.commanderState.roster.forEach((vol) => {
+    const isSelected = vol.id === state.selectedVolunteerId && vol.status === 'ready';
+    const statusStyles = {
+      ready: 'text-emerald-400',
+      assigned: 'text-amber-400',
+      injured: 'text-rose-400'
+    };
+    const locLabel = vol.location || 'HQ';
+    const assignedTile = vol.assignedTileId && vol.assignedTileId !== 'TH'
+      ? state.missionState.tiles.find((t) => t.id === vol.assignedTileId)
+      : null;
+    const statusLabel =
+      vol.status === 'ready' ? `Ready @ ${locLabel}`
+      : vol.status === 'assigned'
+        ? (vol.assignedTileId === 'TH'
+            ? `HQ → TH (${formatDuration(vol.transitRemaining)})`
+            : vol.transitRemaining > 0
+              ? `Transit → ${vol.assignedTileId} (${formatDuration(vol.transitRemaining)})`
+              : `Searching ${vol.assignedTileId} (${assignedTile ? Math.round(assignedTile.progress) : 0}%)`)
+      : 'Injured';
+
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = `text-left p-2.5 rounded-xl border transition active:scale-[0.98] ${
+      isSelected
+        ? 'bg-emerald-950/50 border-emerald-500/80'
+        : vol.status === 'injured'
+          ? 'bg-rose-950/20 border-rose-900/50 opacity-70'
+          : 'bg-[#11161c] border-slate-700/80'
+    }`;
+    card.innerHTML = `
+      <div class="flex items-center justify-between gap-1">
+        <span class="text-xs font-bold text-white truncate">${vol.name}</span>
+        <div class="flex items-center gap-1 shrink-0">
+          ${vol.type === 'employee' ? '<span class="text-[8px] font-mono-tac font-bold uppercase px-1 rounded bg-sky-950/90 text-sky-300 border border-sky-700/70">PRO</span>' : ''}
+          ${isSelected ? '<span class="w-2 h-2 rounded-full bg-emerald-400"></span>' : ''}
+        </div>
+      </div>
+      <div class="text-[10px] font-mono-tac mt-0.5 ${statusStyles[vol.status]} font-semibold truncate">
+        ${statusLabel}
+      </div>
+      <div class="flex items-center gap-1.5 mt-1 pt-1 border-t border-slate-800/80 text-[9px] font-mono-tac text-slate-400">
+        <span title="Travel Speed (1-5): Reduces transit time">TRV:<strong class="text-slate-200">${vol.stats?.travelSpeed ?? 1}</strong></span>
+        <span title="Search Speed (1-5): Reduces time to clear a quadrant">SRC:<strong class="text-slate-200">${vol.stats?.searchSpeed ?? 1}</strong></span>
+        <span title="Capability (1-5): Reduces injury chance in high-risk terrain">CAP:<strong class="text-slate-200">${vol.stats?.capability ?? 1}</strong></span>
+      </div>
+    `;
+    card.addEventListener('click', () => {
+      if (state.executionTimer !== null) return;
+      if (vol.status === 'ready') {
+        state.selectedVolunteerId = vol.id;
+        if (state.pendingAssignment) {
+          state.pendingAssignment = buildAssignmentPreview(vol, state.pendingAssignment.tileId);
+        }
+        renderSearchScreen();
+      } else if (vol.status === 'assigned') {
+        if (vol.assignedTileId === 'TH') {
+          showToast('Searchers must arrive at Trailhead first.');
+          return;
+        }
+        // Tapping an assigned volunteer unassigns them
+        vol.status = 'ready';
+        vol.assignedTileId = null;
+        vol.transitRemaining = 0;
+        vol.transitTotal = 0;
+        vol.routeWaypoints = [];
+        state.selectedVolunteerId = vol.id;
+        state.pendingAssignment = null;
+        renderSearchScreen();
+      }
+    });
+    volBar.appendChild(card);
+  });
+
+  // Single Execute Button state
+  const btnExec = document.getElementById('btn-execute-turn');
+  if (btnExec) {
+    const isRunning = state.executionTimer !== null;
+    const anyAssigned = state.commanderState.roster.some((v) => v.status === 'assigned' && v.assignedTileId);
+    btnExec.disabled = !isRunning && !anyAssigned;
+    btnExec.className = `${isRunning ? 'btn-secondary' : 'btn-primary'} w-full py-3 rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-1.5`;
+    btnExec.innerHTML = isRunning
+      ? '<span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span><span>Running... (Tap to Pause)</span>'
+      : '<span>Execute</span>';
+  }
+}
+
+/**
+ * Populates the Field Radio & Intel Modal with current Intel, Assumed Quadrant,
+ * Current/Forecasted Weather, and the full mission Radio Transcript.
+ */
+export function renderRadioModal() {
+  if (!state.missionState) return;
+
+  const intel = Math.max(0, Math.min(10, Number(state.missionState.intel) || 0));
+  document.getElementById('radio-modal-intel-val').textContent = `${intel} / 10`;
+  const barEl = document.getElementById('radio-modal-intel-bar');
+  barEl.style.width = `${intel * 10}%`;
+  barEl.className = `h-full rounded-full transition-all ${
+    intel >= 8 ? 'bg-emerald-400' : intel >= 4 ? 'bg-amber-400' : 'bg-slate-500'
+  }`;
+
+  let intelDesc = 'No confirmed location leads yet.';
+  if (intel >= 10) intelDesc = 'Exact patient quadrant confirmed.';
+  else if (intel >= 8) intelDesc = 'High accuracy: within 1 quadrant of subject.';
+  else if (intel >= 6) intelDesc = 'Good lead: within 2 quadrants of subject.';
+  else if (intel >= 4) intelDesc = 'Moderate lead: within 3 quadrants of subject.';
+  else if (intel >= 1) intelDesc = 'Rough lead: general search area only.';
+  document.getElementById('radio-modal-intel-desc').textContent = intelDesc;
+
+  const assumedEl = document.getElementById('radio-modal-assumed-quad');
+  assumedEl.textContent = intel > 0 && state.missionState.assumedTileId ? state.missionState.assumedTileId : '?';
+
+  const curWx = state.missionState.currentWeather || WEATHER_TYPES[0];
+  const fcWx = state.missionState.forecastWeather || WEATHER_TYPES[0];
+  document.getElementById('radio-modal-wx-current-name').textContent = `${curWx.icon} ${curWx.name}`;
+  document.getElementById('radio-modal-wx-current-fx').textContent = curWx.effectText;
+  document.getElementById('radio-modal-wx-forecast-name').textContent = `${fcWx.icon} ${fcWx.name}`;
+  document.getElementById('radio-modal-wx-forecast-fx').textContent = fcWx.effectText;
+
+  const etaEl = document.getElementById('radio-modal-wx-eta');
+  if (state.missionState.weatherShifted) {
+    etaEl.textContent = 'Active Now';
+    etaEl.className = 'text-[9px] font-mono-tac text-emerald-400 font-bold';
+  } else {
+    const minsUntil = Math.max(1, (state.missionState.weatherShiftMinute || 180) - (state.missionState.minutesElapsed || 0));
+    etaEl.textContent = `In ${formatDuration(minsUntil)}`;
+    etaEl.className = 'text-[9px] font-mono-tac text-slate-400';
+  }
+
+  const logs = Array.isArray(state.missionState.fullRadioLog) && state.missionState.fullRadioLog.length > 0
+    ? state.missionState.fullRadioLog
+    : (state.missionState.radioLog || []);
+  document.getElementById('radio-modal-log-count').textContent = `${logs.length} ${logs.length === 1 ? 'entry' : 'entries'}`;
+
+  const transcriptEl = document.getElementById('radio-modal-transcript');
+  transcriptEl.innerHTML = logs
+    .map((line, i) => `<div class="pb-1.5 ${i < logs.length - 1 ? 'border-b border-slate-800/70' : ''}">${line}</div>`)
+    .join('');
+  transcriptEl.scrollTop = transcriptEl.scrollHeight;
+}
+
+/**
+ * Renders the After-Action Debrief screen (supports Full, Partial, and Failed outcomes).
+ */
+export function renderDebriefScreen(outcome, reason, pay, inf) {
+  const banner = document.getElementById('debrief-banner');
+  const badge = document.getElementById('debrief-badge');
+  const title = document.getElementById('debrief-title');
+  const narrative = document.getElementById('debrief-narrative');
+  const rep = state.missionState.report;
+  const patients = state.missionState.patients || [];
+  const totalPatients = Math.max(1, patients.length);
+  const rescued = patients.filter((p) => p.status === 'rescued');
+  const elapsedStr = formatDuration(state.missionState.minutesElapsed);
+  const windowStr = formatReportHours(rep.maxMinutes);
+
+  if (outcome === 'full') {
+    banner.className = 'rounded-2xl p-5 text-center border bg-emerald-950/40 border-emerald-600/60';
+    badge.className = 'inline-block text-[11px] font-mono-tac uppercase tracking-widest px-3 py-1 rounded-full mb-2 font-bold bg-emerald-500/20 text-emerald-300';
+    badge.textContent = rep.isRegional ? 'REGIONAL SUCCESS' : 'MISSION SUCCESS';
+    title.textContent = totalPatients > 1
+      ? `All ${totalPatients} Patients Rescued!`
+      : `${rep.victimName} Rescued!`;
+    narrative.textContent = totalPatients > 1
+      ? `Your crews extracted all ${totalPatients} casualties at ${rep.location} in ${elapsedStr}, earning the full Regional Director payout and Influence bonus.`
+      : `Your crew located the subject at ${rep.location} in ${elapsedStr} and brought them out safely.`;
+  } else if (outcome === 'partial') {
+    banner.className = 'rounded-2xl p-5 text-center border bg-amber-950/40 border-amber-500/60';
+    badge.className = 'inline-block text-[11px] font-mono-tac uppercase tracking-widest px-3 py-1 rounded-full mb-2 font-bold bg-amber-500/20 text-amber-300';
+    badge.textContent = 'PARTIAL SUCCESS';
+    title.textContent = `${rescued.length} of ${totalPatients} Patients Rescued`;
+    const savedNames = rescued.map((p) => p.name).join(', ');
+    narrative.textContent = reason === 'injured_partial'
+      ? `Your crew rescued ${savedNames} before injuries forced a field withdrawal. Proportional salary and Influence awarded.`
+      : reason === 'aborted_partial'
+        ? `Operation aborted after extracting ${savedNames}. Proportional salary and Influence awarded.`
+        : `Your crew saved ${savedNames} at ${rep.location}, though remaining survival windows closed. Proportional salary and Influence awarded.`;
+  } else {
+    banner.className = 'rounded-2xl p-5 text-center border bg-rose-950/40 border-rose-700/60';
+    badge.className = 'inline-block text-[11px] font-mono-tac uppercase tracking-widest px-3 py-1 rounded-full mb-2 font-bold bg-rose-500/20 text-rose-300';
+    badge.textContent = 'MISSION FAILED';
+    title.textContent = reason === 'injured'
+      ? 'Team Sidelined by Injuries'
+      : reason === 'aborted'
+        ? 'Operation Aborted'
+        : 'Search Window Closed';
+    narrative.textContent = reason === 'injured'
+      ? `All crew members were injured during the ${rep.type} search and had to be pulled from the field.`
+      : reason === 'aborted'
+        ? `You called off the search at ${rep.location} before locating any patients.`
+        : `The ${windowStr} survival window at ${rep.location} expired before anyone could be rescued.`;
+  }
+
+  document.getElementById('debrief-pay').textContent = `+$${pay}`;
+  document.getElementById('debrief-inf').textContent = `+${inf}`;
+  document.getElementById('debrief-hours').textContent = elapsedStr;
+  document.getElementById('debrief-cleared').textContent = `${state.missionState.clearedCount} / ${state.missionState.tiles.length}`;
+}
+
+/**
+ * Updates the queued transmission badge on the active radio alert modal.
+ */
+export function updateRadioAlertQueuePill() {
+  const pill = document.getElementById('radio-alert-queue-pill');
+  if (!pill) return;
+  if (state.radioAlertQueue.length > 0) {
+    pill.textContent = `+${state.radioAlertQueue.length} QUEUED`;
+    pill.classList.remove('hidden');
+  } else {
+    pill.classList.add('hidden');
+  }
+}
+
+
+/**
+ * Hides the incoming VHF / NOAA radio alert modal.
+ */
+export function hideRadioAlertModal() {
+  const modal = document.getElementById('modal-radio-alert');
+  if (modal) modal.classList.add('hidden');
+}
+
+/**
+ * Renders the given radio alert payload inside #modal-radio-alert and displays it.
+ */
+export function renderActiveRadioAlert(alert) {
+  const modal = document.getElementById('modal-radio-alert');
+  if (!modal || !alert) return;
+
+  const toneStyles = {
+    rose: {
+      led: 'w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse shrink-0 shadow-[0_0_8px_rgba(244,63,94,0.85)]',
+      headerText: 'text-[10px] font-mono-tac font-bold uppercase tracking-wider text-slate-200 truncate',
+      badge: 'text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-rose-950/70 border-rose-500/50 text-rose-300',
+      meta: 'text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-slate-900 border border-rose-900/70 text-rose-300',
+      wxBanner: 'text-[11px] font-mono-tac font-bold px-2.5 py-1.5 rounded-lg border bg-rose-950/55 border-rose-500/40 text-rose-200 leading-snug'
+    },
+    amber: {
+      led: 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0 shadow-[0_0_8px_rgba(251,191,36,0.85)]',
+      headerText: 'text-[10px] font-mono-tac font-bold uppercase tracking-wider text-amber-200 truncate',
+      badge: 'text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-amber-950/70 border-amber-500/50 text-amber-300',
+      meta: 'text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-slate-900 border border-amber-900/70 text-amber-300',
+      wxBanner: 'text-[11px] font-mono-tac font-bold px-2.5 py-1.5 rounded-lg border bg-amber-950/55 border-amber-500/45 text-amber-200 leading-snug'
+    },
+    emerald: {
+      led: 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0 shadow-[0_0_8px_rgba(52,211,153,0.85)]',
+      headerText: 'text-[10px] font-mono-tac font-bold uppercase tracking-wider text-slate-200 truncate',
+      badge: 'text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-emerald-950/70 border-emerald-500/50 text-emerald-300',
+      meta: 'text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-slate-900 border border-emerald-900/70 text-emerald-300',
+      wxBanner: 'text-[11px] font-mono-tac font-bold px-2.5 py-1.5 rounded-lg border bg-emerald-950/55 border-emerald-500/40 text-emerald-200 leading-snug'
+    },
+    sky: {
+      led: 'w-2.5 h-2.5 rounded-full bg-sky-400 animate-pulse shrink-0 shadow-[0_0_8px_rgba(56,189,248,0.85)]',
+      headerText: 'text-[10px] font-mono-tac font-bold uppercase tracking-wider text-sky-300 truncate',
+      badge: 'text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-sky-950/75 border-sky-500/50 text-sky-300',
+      meta: 'text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-slate-900 border border-sky-900/70 text-sky-300',
+      wxBanner: 'text-[11px] font-mono-tac font-bold px-2.5 py-1.5 rounded-lg border bg-sky-950/60 border-sky-500/45 text-sky-200 leading-snug'
+    }
+  };
+  const style = toneStyles[alert.statusTone] || toneStyles.amber;
+
+  document.getElementById('radio-alert-led').className = style.led;
+
+  const headerTextEl = document.getElementById('radio-alert-header-text');
+  headerTextEl.className = alert.headerText
+    ? style.headerText
+    : 'text-[10px] font-mono-tac font-bold uppercase tracking-wider text-slate-200 truncate';
+  headerTextEl.textContent = alert.headerText || 'VHF CH 16 // INCOMING TRANSMISSION';
+
+  document.getElementById('radio-alert-caller-label').textContent = alert.callerLabel || 'Unit Callsign';
+  document.getElementById('radio-alert-caller').textContent = alert.callerDisplay
+    ? alert.callerDisplay
+    : `${alert.callerName} — ${alert.quadrant}`;
+
+  const statusBadgeEl = document.getElementById('radio-alert-status-badge');
+  statusBadgeEl.className = style.badge;
+  statusBadgeEl.textContent = alert.statusLabel;
+
+  const metaBadgeEl = document.getElementById('radio-alert-meta-badge');
+  if (alert.metaLabel) {
+    metaBadgeEl.className = style.meta;
+    metaBadgeEl.textContent = alert.metaLabel;
+  } else {
+    metaBadgeEl.className = 'hidden';
+  }
+
+  const wxBannerEl = document.getElementById('radio-alert-wx-banner');
+  if (alert.weatherBanner) {
+    wxBannerEl.className = style.wxBanner;
+    wxBannerEl.textContent = alert.weatherBanner;
+  } else {
+    wxBannerEl.className = 'hidden';
+  }
+
+  document.getElementById('radio-alert-body').textContent = alert.rawBody
+    ? alert.message
+    : `"${alert.message}"`;
+  updateRadioAlertQueuePill();
+
+  const actionsEl = document.getElementById('radio-alert-actions');
+  const choices = Array.isArray(alert.choices) && alert.choices.length > 0
+    ? alert.choices
+    : [
+        { id: 'copy', label: 'Copy', style: 'secondary' },
+        { id: 'understood', label: 'Understood', style: 'secondary' },
+        { id: 'roger_rtb', label: 'Roger, RTB', style: 'primary' }
+      ];
+  actionsEl.className = `grid gap-2 pt-0.5 ${choices.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`;
+  actionsEl.innerHTML = '';
+
+  choices.forEach((choice) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.radioChoice = choice.id;
+    btn.textContent = choice.label;
+    btn.className = choice.style === 'primary'
+      ? 'btn-primary py-2.5 px-2 rounded-xl text-[11px] font-mono-tac uppercase tracking-wide truncate'
+      : 'btn-secondary py-2.5 px-2 rounded-xl text-[11px] font-mono-tac uppercase tracking-wide truncate';
+    actionsEl.appendChild(btn);
+  });
+
+  modal.classList.remove('hidden');
+}

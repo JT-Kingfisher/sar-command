@@ -1,0 +1,901 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SAR Command — Backcountry Incident Operations</title>
+  <!-- Tailwind CSS for responsive mobile-first layout -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Inter & JetBrains Mono for crisp tactical readability -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <!-- Main Mobile Portrait Shell -->
+  <div id="app-shell">
+
+    <!-- =========================================================
+         SCREEN 1: START / LOADING SCREEN
+         ========================================================= -->
+    <section id="screen-start" class="flex-1 flex flex-col justify-between p-6 bg-gradient-to-b from-[#13221d] via-[#11161c] to-[#0d1117]">
+      <!-- Top Tactical Tag -->
+      <div class="flex items-center justify-between text-[11px] font-mono-tac text-emerald-400/80 tracking-wider uppercase">
+        <span>VHF CH 16 // SAR NET</span>
+        <span id="boot-status-tag">INITIALIZING...</span>
+      </div>
+
+      <!-- Center Emblem & Title -->
+      <div class="my-auto text-center space-y-4">
+        <div class="mx-auto w-20 h-20 rounded-2xl bg-emerald-950/80 border-2 border-amber-500/70 flex items-center justify-center shadow-lg shadow-amber-500/10">
+          <!-- Inline SVG Mountain + Compass Crosshair -->
+          <svg class="w-11 h-11 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 19l6-11 4 7 3-4 5 8H3z"/>
+            <circle cx="12" cy="5" r="1.5" fill="currentColor"/>
+          </svg>
+        </div>
+
+        <div>
+          <h1 class="text-3xl font-extrabold tracking-tight text-white">SAR COMMAND</h1>
+          <p class="text-xs font-mono-tac uppercase tracking-[0.2em] text-amber-400/90 mt-1">Backcountry Incident Operations</p>
+        </div>
+
+        <!-- Fast Boot Progress Bar -->
+        <div id="boot-bar-container" class="max-w-[220px] mx-auto pt-2">
+          <div class="h-1.5 w-full bg-slate-800 rounded-full overflow-hidden">
+            <div class="h-full bg-amber-400 boot-bar-fill rounded-full"></div>
+          </div>
+          <p class="text-[11px] text-slate-400 font-mono-tac mt-1.5" id="boot-subtext">Syncing dispatch frequencies...</p>
+        </div>
+      </div>
+
+      <!-- Primary Menu Actions -->
+      <div id="start-actions" class="space-y-3 opacity-0 transition-opacity duration-300">
+        <button id="btn-new-game" class="btn-primary w-full py-3.5 rounded-xl text-base tracking-wide uppercase">
+          New Game
+        </button>
+
+        <button id="btn-load-game" class="btn-secondary w-full py-3 rounded-xl text-sm flex flex-col items-center justify-center">
+          <span id="load-btn-title" class="font-bold">Load Game</span>
+          <span id="load-btn-sub" class="text-[11px] text-slate-400 font-mono-tac mt-0.5">No Save Found</span>
+        </button>
+
+        <button id="btn-how-to-play" class="w-full py-2.5 rounded-xl text-sm font-semibold text-slate-300 hover:text-white border border-slate-700/80 bg-slate-900/50 active:scale-[0.98] transition">
+          How to Play &amp; Components
+        </button>
+
+        <p class="text-center text-[10px] font-mono-tac text-slate-500 pt-1">PASS 5 // REGIONAL SAR OPERATIONS</p>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         SCREEN 2: NEW GAME INTRO SCREEN
+         ========================================================= -->
+    <section id="screen-intro" class="hidden flex-1 flex flex-col p-5 scroll-area">
+      <div class="flex items-center justify-between mb-4">
+        <button id="btn-intro-back" class="text-xs font-semibold text-slate-400 hover:text-white px-2.5 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700">
+          &larr; Back
+        </button>
+        <span class="text-[11px] font-mono-tac text-amber-400 uppercase tracking-wider">New Assignment</span>
+      </div>
+
+      <!-- Town Generator Card -->
+      <div class="bg-[#19212a] border border-slate-700/80 rounded-2xl p-4 mb-4">
+        <div class="flex items-center justify-between mb-1">
+          <span class="text-[11px] font-mono-tac uppercase text-slate-400">Assigned Jurisdiction</span>
+          <button id="btn-reroll-town" class="flex items-center gap-1 text-xs font-semibold text-amber-400 hover:text-amber-300 bg-amber-500/10 border border-amber-500/30 px-2.5 py-1 rounded-lg active:scale-95 transition">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+              <path d="M21 3v6h-6"/>
+            </svg>
+            Reroll
+          </button>
+        </div>
+        <h2 id="intro-town-name" class="text-2xl font-extrabold text-white tracking-tight">Alder Pass</h2>
+        <p class="text-xs text-emerald-400/90 font-mono-tac mt-0.5">Base: Small Operations Shack (Lvl 1)</p>
+      </div>
+
+      <!-- Backstory Narrative -->
+      <div class="bg-[#141b22] border border-slate-800 rounded-2xl p-4 mb-4 space-y-2.5 text-sm leading-relaxed text-slate-300">
+        <p>
+          After the county slashed its backcountry budget, the previous Incident Commander packed up and left <span id="story-town-name" class="text-white font-semibold">Alder Pass</span> without a replacement. With hunting season and summer trail traffic colliding, the town council handed you the keys to the pitiful, leaky <span class="text-amber-300 font-medium">Small Operations Shack</span> behind the volunteer fire hall.
+        </p>
+        <p>
+          You are starting from rock bottom: <span class="font-mono-tac text-emerald-400 font-bold">$0</span> in the operating fund, <span class="font-mono-tac text-amber-400 font-bold">0 Influence</span> with county agencies, and just <span class="text-white font-semibold">2 local volunteers</span> willing to answer the radio. Prove you can bring people home alive, and the town will back you.
+        </p>
+      </div>
+
+      <!-- Commander Name Input -->
+      <div class="mb-5">
+        <label for="input-commander-name" class="block text-xs font-mono-tac uppercase text-slate-400 mb-1.5">
+          Incident Commander Name
+        </label>
+        <input
+          id="input-commander-name"
+          type="text"
+          maxlength="24"
+          placeholder="e.g. Morgan Vance"
+          class="w-full px-4 py-3 rounded-xl bg-[#0d1117] border border-slate-700 text-white placeholder-slate-500 text-base font-medium focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
+        />
+        <p id="intro-name-error" class="hidden text-xs text-rose-400 mt-1.5 font-medium">
+          Please enter your Commander name to sign the roster.
+        </p>
+      </div>
+
+      <div class="mt-auto pt-2">
+        <button id="btn-take-command" class="btn-primary w-full py-3.5 rounded-xl text-base uppercase tracking-wide">
+          Take Command
+        </button>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         SCREEN 2B: OPERATIONS HQ HUB (16-BIT SHACK INTERIOR)
+         ========================================================= -->
+    <section id="screen-hq" class="hidden flex-1 flex flex-col overflow-hidden">
+      <!-- Sticky Top Bar -->
+      <header class="bg-[#161e27] border-b border-slate-800 px-4 py-3 shrink-0">
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <h2 id="hq-town-name" class="text-base font-extrabold text-white truncate">Alder Pass</h2>
+            <div class="flex items-center gap-1.5 mt-0.5 min-w-0">
+              <span id="hq-rank-badge" class="text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 shrink-0">Volunteer Lead</span>
+              <p id="hq-station-name" class="text-[10px] font-mono-tac text-slate-400 truncate">Small Operations Shack</p>
+            </div>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <div class="bg-[#0f141a] border border-slate-700/80 rounded-lg px-2.5 py-1 text-right">
+              <div class="text-[9px] font-mono-tac uppercase text-slate-400 leading-none">Funds</div>
+              <div id="hq-money" class="text-xs font-mono-tac font-bold text-emerald-400 mt-0.5">$0</div>
+            </div>
+            <div class="bg-[#0f141a] border border-slate-700/80 rounded-lg px-2.5 py-1 text-right">
+              <div class="text-[9px] font-mono-tac uppercase text-slate-400 leading-none">Influence</div>
+              <div id="hq-influence" class="text-xs font-mono-tac font-bold text-amber-400 mt-0.5">0</div>
+            </div>
+            <button id="btn-hq-menu" class="p-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 active:scale-95" aria-label="Menu">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                <line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <!-- HQ Header Strip -->
+      <div class="px-4 py-2 flex items-center justify-between bg-[#11161c] border-b border-slate-800/80 shrink-0">
+        <span class="text-[11px] font-mono-tac uppercase tracking-wider text-amber-400 font-bold">OPERATIONS HQ // INTERIOR</span>
+        <span class="text-[11px] font-mono-tac text-slate-400">Tap a station to inspect</span>
+      </div>
+
+      <!-- Compact Owned Equipment & Vehicle Loadout Strip -->
+      <div id="hq-loadout-strip" class="px-3.5 py-1.5 bg-[#0d1218] border-b border-slate-800/80 flex items-center gap-1.5 flex-wrap shrink-0">
+        <!-- Populated by renderLoadoutStrip() -->
+      </div>
+
+      <!-- 16-Bit Shack Interior Viewport -->
+      <div class="relative w-full flex-1 bg-[#14110f] overflow-hidden">
+        <canvas id="hq-interior-canvas" width="160" height="192" class="pixel-canvas w-full h-full block"></canvas>
+
+        <!-- 2x2 Interactive Station Hotspot Overlay -->
+        <div class="absolute inset-0 grid grid-cols-2 grid-rows-2 gap-2.5 p-3">
+          <!-- Top-Left: Wall Corkboard / County Phone -->
+          <button id="btn-hq-corkboard" type="button" class="flex flex-col justify-end items-start p-2 rounded-xl border border-transparent hover:border-amber-400/50 active:scale-[0.98] transition text-left focus:outline-none">
+            <div class="w-full bg-slate-950/85 border border-amber-500/60 rounded-xl px-2.5 py-2 shadow-lg backdrop-blur-xs">
+              <div class="text-xs font-extrabold text-white leading-tight">Wall Corkboard / County Phone</div>
+              <div class="text-[10px] font-mono-tac text-amber-300 mt-0.5">County Services</div>
+            </div>
+          </button>
+
+          <!-- Top-Right: Radio Console -->
+          <button id="btn-hq-radio" type="button" class="flex flex-col justify-end items-start p-2 rounded-xl border border-transparent hover:border-amber-400/50 active:scale-[0.98] transition text-left focus:outline-none">
+            <div class="w-full bg-slate-950/85 border border-amber-500/60 rounded-xl px-2.5 py-2 shadow-lg backdrop-blur-xs">
+              <div class="flex items-center justify-between gap-1">
+                <div class="text-xs font-extrabold text-white leading-tight truncate">Radio Console</div>
+                <span id="hq-radio-badge" class="text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded bg-emerald-950/90 text-emerald-300 border border-emerald-600/60 shrink-0 whitespace-nowrap">2/2 Crew</span>
+              </div>
+              <div class="text-[10px] font-mono-tac text-emerald-300 mt-0.5">Crew Roster</div>
+            </div>
+          </button>
+
+          <!-- Bottom-Left: Computer Desk -->
+          <button id="btn-hq-computer" type="button" class="flex flex-col justify-end items-start p-2 rounded-xl border border-transparent hover:border-amber-400/50 active:scale-[0.98] transition text-left focus:outline-none">
+            <div class="w-full bg-slate-950/85 border border-amber-500/60 rounded-xl px-2.5 py-2 shadow-lg backdrop-blur-xs">
+              <div class="flex items-center justify-between gap-1">
+                <div class="text-xs font-extrabold text-white leading-tight truncate">Computer Desk</div>
+                <span class="inline-flex items-center gap-1 text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded bg-amber-950/90 text-amber-300 border border-amber-500/60 shrink-0">
+                  <span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
+                  <span id="hq-computer-badge">3 Reports</span>
+                </span>
+              </div>
+              <div class="text-[10px] font-mono-tac text-sky-300 mt-0.5">Dispatch Board</div>
+            </div>
+          </button>
+
+          <!-- Bottom-Right: Toolbox / Workbench -->
+          <button id="btn-hq-workbench" type="button" class="flex flex-col justify-end items-start p-2 rounded-xl border border-transparent hover:border-amber-400/50 active:scale-[0.98] transition text-left focus:outline-none">
+            <div class="w-full bg-slate-950/85 border border-amber-500/60 rounded-xl px-2.5 py-2 shadow-lg backdrop-blur-xs">
+              <div class="text-xs font-extrabold text-white leading-tight">Toolbox / Workbench</div>
+              <div class="text-[10px] font-mono-tac text-orange-300 mt-0.5">Upgrades &amp; Gear</div>
+            </div>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         SCREEN 2C: CREW ROSTER (RADIO CONSOLE)
+         ========================================================= -->
+    <section id="screen-roster" class="hidden flex-1 flex flex-col overflow-hidden">
+      <!-- Sticky Top Header Bar -->
+      <header class="bg-[#161e27] border-b border-slate-800 px-4 py-3 shrink-0">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <button id="btn-roster-back-hq" type="button" class="text-xs font-semibold text-slate-300 hover:text-white px-2.5 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700 active:scale-95 shrink-0">
+              &larr; Back to HQ
+            </button>
+            <div class="min-w-0">
+              <h2 class="text-base font-extrabold text-white leading-tight truncate">Crew Roster</h2>
+              <p class="text-[10px] font-mono-tac uppercase tracking-wider text-emerald-400 truncate">Radio Console // Personnel</p>
+            </div>
+          </div>
+          <span id="roster-capacity-badge" class="text-[11px] font-mono-tac font-bold px-2.5 py-1 rounded-lg bg-[#0f141a] border border-emerald-700/60 text-emerald-300 shrink-0 whitespace-nowrap">
+            2/2 Crew
+          </span>
+        </div>
+      </header>
+
+      <!-- Scrollable Roster Content -->
+      <div class="flex-1 scroll-area px-4 py-3.5 space-y-5">
+        <!-- Section 1: Active Personnel -->
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-mono-tac uppercase tracking-wider text-slate-300 font-bold">Active Personnel</span>
+            <span class="text-[10px] font-mono-tac text-slate-500">Scale: 1–5</span>
+          </div>
+          <div id="roster-personnel-list" class="space-y-2.5">
+            <!-- Volunteer & employee cards injected by renderCrewRoster() -->
+          </div>
+        </div>
+
+        <!-- Section 2: Recruit Paid Employees -->
+        <div class="bg-[#141b22] border border-slate-800 rounded-2xl p-3.5 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <h3 class="text-xs font-mono-tac uppercase tracking-wider text-slate-200 font-bold">Recruit Paid Employees</h3>
+              <p class="text-[10px] font-mono-tac text-slate-400 mt-0.5">Trained SAR specialists (3–5 stats)</p>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span id="roster-funds-badge" class="text-[11px] font-mono-tac font-bold px-2 py-1 rounded-lg bg-[#0f141a] border border-slate-700 text-emerald-400">
+                $0
+              </span>
+              <button id="btn-refresh-candidates" type="button" class="text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 active:scale-95 transition">
+                Refresh Candidates
+              </button>
+            </div>
+          </div>
+
+          <div id="roster-candidates-list" class="space-y-2.5">
+            <!-- Hireable SAR specialist cards injected by renderCrewRoster() -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         SCREEN 2D: SHACK UPGRADES & EQUIPMENT (TOOLBOX / WORKBENCH)
+         ========================================================= -->
+    <section id="screen-upgrades" class="hidden flex-1 flex flex-col overflow-hidden">
+      <!-- Sticky Top Header Bar -->
+      <header class="bg-[#161e27] border-b border-slate-800 px-4 py-3 shrink-0">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <button id="btn-upgrades-back-hq" type="button" class="text-xs font-semibold text-slate-300 hover:text-white px-2.5 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700 active:scale-95 shrink-0">
+              &larr; Back to HQ
+            </button>
+            <div class="min-w-0">
+              <h2 class="text-sm font-extrabold text-white leading-tight truncate">Shack Upgrades &amp; Equipment</h2>
+              <p class="text-[10px] font-mono-tac uppercase tracking-wider text-orange-400 truncate">Toolbox / Workbench // Facilities</p>
+            </div>
+          </div>
+          <div class="bg-[#0f141a] border border-slate-700/80 rounded-lg px-2.5 py-1 text-right shrink-0">
+            <div class="text-[9px] font-mono-tac uppercase text-slate-400 leading-none">Funds</div>
+            <div id="upgrades-money" class="text-xs font-mono-tac font-bold text-emerald-400 mt-0.5">$0</div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Scrollable Upgrades & Equipment Content -->
+      <div class="flex-1 scroll-area px-4 py-3.5 space-y-5">
+        <!-- Current HQ Tier Card -->
+        <div class="bg-[#19212a] border border-amber-500/40 rounded-2xl p-4 space-y-3 shadow-md">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <span class="text-[10px] font-mono-tac uppercase tracking-wider text-amber-400 font-bold">Current HQ Tier</span>
+              <h3 id="upgrades-station-name" class="text-lg font-extrabold text-white leading-tight mt-0.5">Small Operations Shack</h3>
+            </div>
+            <span id="upgrades-station-level" class="text-[11px] font-mono-tac font-bold px-2.5 py-1 rounded-lg bg-amber-950/70 text-amber-300 border border-amber-700/60 shrink-0">
+              Level 1
+            </span>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div class="bg-[#11161c] border border-slate-800 rounded-xl p-2.5">
+              <div class="text-[10px] font-mono-tac uppercase text-slate-500">Crew Capacity</div>
+              <div id="upgrades-crew-cap" class="text-xs font-mono-tac font-bold text-emerald-400 mt-0.5">2 Volunteers</div>
+            </div>
+            <div class="bg-[#11161c] border border-slate-800 rounded-xl p-2.5">
+              <div class="text-[10px] font-mono-tac uppercase text-slate-500">Vehicle Bays</div>
+              <div id="upgrades-vehicle-bays" class="text-xs font-mono-tac font-bold text-slate-300 mt-0.5">0 Bays</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Shack Upgrades & HQ Tiers (Sequential Progression Catalog) -->
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-xs font-mono-tac uppercase tracking-wider text-slate-200 font-bold">Shack Upgrades &amp; HQ Tiers</h3>
+            <span class="text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 shrink-0">
+              LVL 1&ndash;4
+            </span>
+          </div>
+
+          <div id="upgrades-hq-tiers-list" class="space-y-2.5">
+            <!-- HQ tier upgrade cards injected by renderUpgradesScreen() -->
+          </div>
+        </div>
+
+        <!-- Equipment & Vehicles Shop Section -->
+        <div class="space-y-2.5 pb-2">
+          <div class="flex items-center justify-between gap-2">
+            <h3 class="text-xs font-mono-tac uppercase tracking-wider text-slate-200 font-bold">Equipment &amp; Vehicles</h3>
+            <span id="upgrades-bays-badge" class="text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-sky-950/70 text-sky-300 border border-sky-700/60 shrink-0">
+              0/0 Bays Used
+            </span>
+          </div>
+
+          <div id="upgrades-equipment-list" class="space-y-2.5">
+            <!-- Field Gear & Vehicle cards injected by renderUpgradesScreen() -->
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         SCREEN 2E: COUNTY SERVICES RELATIONS (WALL CORKBOARD / PHONE)
+         ========================================================= -->
+    <section id="screen-agencies" class="hidden flex-1 flex flex-col overflow-hidden">
+      <!-- Sticky Top Header Bar -->
+      <header class="bg-[#161e27] border-b border-slate-800 px-4 py-3 shrink-0">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <button id="btn-agencies-back" type="button" class="text-xs font-semibold text-slate-300 hover:text-white px-2.5 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700 active:scale-95 shrink-0">
+              &larr; Back to HQ
+            </button>
+            <div class="min-w-0">
+              <h2 class="text-sm font-extrabold text-white leading-tight truncate">County Services</h2>
+              <p class="text-[10px] font-mono-tac uppercase tracking-wider text-amber-400 truncate">Agency Relations &amp; Priority Support</p>
+            </div>
+          </div>
+          <div class="bg-[#0f141a] border border-slate-700/80 rounded-lg px-2.5 py-1 text-right shrink-0">
+            <div class="text-[9px] font-mono-tac uppercase text-slate-400 leading-none">Influence</div>
+            <div id="agencies-influence" class="text-xs font-mono-tac font-bold text-amber-400 mt-0.5">0</div>
+          </div>
+        </div>
+      </header>
+
+      <!-- Scrollable County Services Content -->
+      <div class="flex-1 scroll-area px-4 pb-5 pt-3 space-y-3">
+        <!-- Info Banner -->
+        <div class="bg-[#141b22] border border-slate-800 rounded-2xl p-3.5 text-xs text-slate-300 leading-relaxed">
+          Completing SAR missions earns <span class="text-amber-400 font-mono-tac font-bold">Influence</span>. Reaching an agency's threshold unlocks its tactical support (<span class="text-emerald-300 font-mono-tac font-semibold">once per mission</span>) via the <strong class="text-white">Support</strong> button during active searches.
+        </div>
+
+        <!-- 4 Agency Cards Container -->
+        <div id="agencies-list" class="space-y-3">
+          <!-- Agency cards injected by renderAgenciesScreen() -->
+        </div>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         SCREEN 3: DISPATCH BOARD
+         ========================================================= -->
+    <section id="screen-dispatch" class="hidden flex-1 flex flex-col overflow-hidden">
+      <!-- Sticky Top Bar -->
+      <header class="bg-[#161e27] border-b border-slate-800 px-4 py-3 shrink-0">
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <h2 id="disp-town-name" class="text-base font-extrabold text-white truncate">Alder Pass</h2>
+            <p id="disp-station-name" class="text-[11px] font-mono-tac text-slate-400 truncate">Small Operations Shack</p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <div class="bg-[#0f141a] border border-slate-700/80 rounded-lg px-2.5 py-1 text-right">
+              <div class="text-[9px] font-mono-tac uppercase text-slate-400 leading-none">Funds</div>
+              <div id="disp-money" class="text-xs font-mono-tac font-bold text-emerald-400 mt-0.5">$0</div>
+            </div>
+            <div class="bg-[#0f141a] border border-slate-700/80 rounded-lg px-2.5 py-1 text-right">
+              <div class="text-[9px] font-mono-tac uppercase text-slate-400 leading-none">Influence</div>
+              <div id="disp-influence" class="text-xs font-mono-tac font-bold text-amber-400 mt-0.5">0</div>
+            </div>
+            <button id="btn-disp-menu" class="p-2 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 active:scale-95" aria-label="Menu">
+              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                <line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/>
+              </svg>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <!-- Dispatch Section Header -->
+      <div class="px-4 pt-3 pb-2 flex items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-2 min-w-0">
+          <button id="btn-dispatch-back-hq" type="button" class="text-xs font-semibold text-slate-300 hover:text-white px-2.5 py-1.5 rounded-lg bg-slate-800/80 border border-slate-700 active:scale-95 shrink-0">
+            &larr; Back to HQ
+          </button>
+          <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0"></span>
+          <span class="text-xs font-mono-tac uppercase tracking-wider text-slate-300 font-bold truncate">Incoming SAR Reports</span>
+        </div>
+        <span id="disp-roster-count" class="text-[11px] font-mono-tac text-emerald-400 shrink-0">2/2 Volunteers Ready</span>
+      </div>
+
+      <!-- Scrollable Incident Feed -->
+      <div id="dispatch-feed" class="flex-1 scroll-area px-4 pb-5 space-y-3">
+        <!-- Incident cards injected by JS -->
+      </div>
+    </section>
+
+    <!-- =========================================================
+         SCREEN 4: ACTIVE SEARCH SCREEN (1-HOUR TURNS)
+         ========================================================= -->
+    <section id="screen-search" class="hidden flex-1 flex flex-col overflow-hidden">
+      <!-- Sticky Top Bar -->
+      <header class="bg-[#161e27] border-b border-slate-800 px-3.5 py-2.5 shrink-0">
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span id="search-event-title" class="text-sm font-extrabold text-white truncate">Lost Hiker</span>
+            </div>
+            <p id="search-patient-status" class="text-[11px] font-mono-tac text-amber-300 truncate">Status: Dislocated Shoulder</p>
+          </div>
+
+          <div class="flex items-center gap-1.5 shrink-0">
+            <div id="search-timer-box" class="bg-[#0f141a] border border-amber-500/50 rounded-lg px-2 py-1 text-center min-w-[74px]">
+              <div id="search-hours-left" class="text-sm font-mono-tac font-extrabold text-amber-400 leading-tight">18:00</div>
+              <div class="text-[9px] font-mono-tac uppercase text-slate-400 leading-none">Remaining</div>
+            </div>
+            <button id="btn-search-support" type="button" class="px-2 py-2 rounded-lg bg-amber-950/70 border border-amber-500/60 text-[11px] font-bold text-amber-300 active:scale-95">
+              Support
+            </button>
+            <button id="btn-search-abort" class="px-2 py-2 rounded-lg bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-300 active:scale-95">
+              Abort
+            </button>
+          </div>
+        </div>
+        <!-- Multi-Casualty Patient Roster Strip (Shown on Regional Multi-Patient Missions) -->
+        <div id="search-patients-strip" class="hidden mt-1.5 pt-1.5 border-t border-slate-800/80 flex items-center gap-1.5 flex-wrap">
+          <!-- Populated by renderSearchScreen() -->
+        </div>
+        <!-- Compact Active Equipment & Vehicle Strip (shown when upgrades are owned) -->
+        <div id="search-loadout-strip" class="hidden mt-1.5 pt-1.5 border-t border-slate-800/80 flex items-center gap-1 flex-wrap">
+          <!-- Populated by renderLoadoutStrip() -->
+        </div>
+      </header>
+
+      <!-- Middle Viewport: 16-Bit Map + Grid + Staging Area + Field Radio Log -->
+      <div class="flex-1 flex flex-col items-center justify-between px-3 py-2 scroll-area">
+        <!-- Legend Strip -->
+        <div class="w-full max-w-[300px] flex items-center justify-between text-[10px] font-mono-tac text-slate-400 px-0.5 mb-1 shrink-0">
+          <span>D = Search Difficulty (1-5)</span>
+          <span>R = Crew Risk (1-5)</span>
+        </div>
+
+        <!-- 16-Bit Stylized Map + Interactive Quadrant Grid + Attached Bottom-Center Trailhead -->
+        <div class="w-full max-w-[300px] flex flex-col items-center shrink-0">
+          <!-- Square Map Container -->
+          <div id="search-map-wrapper" class="relative w-full aspect-square rounded-xl overflow-hidden border-2 border-slate-700/90 shadow-lg bg-[#1a2e1a]">
+            <!-- 16-Bit Pixel Art Backcountry Map Underlay -->
+            <canvas id="search-map-canvas" width="160" height="160" class="pixel-canvas absolute inset-0 w-full h-full pointer-events-none"></canvas>
+            <!-- Interactive Tactical Grid Overlay -->
+            <div id="search-grid" class="relative z-10 w-full h-full grid">
+              <!-- Tiles injected by JS -->
+            </div>
+          </div>
+
+          <!-- Centered Trailhead / Parking Lot Quadrant (Directly Adjacent Below Main Map) -->
+          <div id="trailhead-quad-wrapper" class="relative -mt-[2px] aspect-square rounded-b-lg overflow-hidden border-2 border-slate-700/90 shadow-md bg-[#47423c] select-none" style="width: 25%;">
+            <canvas id="trailhead-canvas" width="40" height="40" class="pixel-canvas block w-full h-full pointer-events-none"></canvas>
+            <div class="absolute top-0.5 left-0.5 right-0.5 flex items-center justify-between pointer-events-none">
+              <span class="text-[8px] font-mono-tac font-bold bg-emerald-600/95 text-white px-1 rounded leading-tight">TH</span>
+              <span id="trailhead-vol-badge" class="hidden text-[8px] font-mono-tac font-bold bg-sky-500 text-slate-950 px-1 rounded leading-tight"></span>
+            </div>
+            <div class="absolute bottom-0.5 inset-x-0.5 text-center pointer-events-none">
+              <span class="text-[7px] font-mono-tac font-bold uppercase tracking-tight text-amber-200 bg-slate-950/80 px-1 rounded leading-tight">TRAILHEAD</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 16-Bit Operations Headquarters Staging Area (Separated Below Map & Trailhead) -->
+        <div id="staging-area-panel" class="relative w-full max-w-[300px] mt-2.5 rounded-xl overflow-hidden border-2 border-slate-700/90 bg-[#141c24] shadow-md shrink-0">
+          <canvas id="staging-canvas" width="160" height="42" class="pixel-canvas block w-full h-[62px]"></canvas>
+          <div class="absolute top-1 left-1.5 right-1.5 flex items-center justify-between pointer-events-none gap-1">
+            <span id="staging-hq-label" class="text-[9px] font-mono-tac font-bold uppercase tracking-wider text-amber-300 bg-slate-950/80 px-1.5 py-0.5 rounded border border-slate-700/70 truncate">
+              HQ STAGING: Small Operations Shack
+            </span>
+            <span id="staging-vol-count" class="text-[9px] font-mono-tac font-bold text-emerald-300 bg-slate-950/80 px-1.5 py-0.5 rounded border border-slate-700/70 shrink-0">
+              2 AT HQ
+            </span>
+          </div>
+        </div>
+
+        <!-- Compact 2-Line Field Radio Log (Tappable Button -> Opens Intel & Weather Modal) -->
+        <button id="btn-open-radio-modal" type="button" class="w-full mt-2 bg-[#0d1217] hover:bg-[#131b24] border border-slate-700/90 hover:border-emerald-500/60 active:scale-[0.99] transition rounded-xl px-3 py-2 shrink-0 text-left cursor-pointer">
+          <div class="flex items-center justify-between gap-2 mb-0.5">
+            <span class="text-[10px] font-mono-tac uppercase text-emerald-400 font-bold tracking-wider">Field Radio Log</span>
+            <div class="flex items-center gap-2 shrink-0">
+              <span id="search-turn-counter" class="text-[10px] font-mono-tac text-slate-500">ELAPSED 0m</span>
+              <span class="text-[9px] font-mono-tac font-bold uppercase text-amber-300 bg-amber-950/70 border border-amber-600/50 px-1.5 py-0.5 rounded">TAP: INTEL &amp; WX &#9656;</span>
+            </div>
+          </div>
+          <div id="radio-log-lines" class="text-[11px] leading-snug text-slate-300 font-mono-tac space-y-0.5 min-h-[30px]">
+            <div>Tap a quadrant to assign a volunteer, then tap Execute.</div>
+          </div>
+        </button>
+      </div>
+
+      <!-- Bottom Thumb Bar: Volunteers + Execute -->
+      <footer class="bg-[#161e27] border-t border-slate-800 px-3 pt-2.5 pb-3 shrink-0 space-y-2.5">
+        <!-- Assignment Preview Bar (Shown when a target quadrant is tapped) -->
+        <div id="assignment-preview" class="hidden bg-[#0f1620] border border-sky-500/70 rounded-xl p-2.5 space-y-2 shadow-lg">
+          <div class="flex items-center justify-between gap-2">
+            <span id="preview-title" class="text-xs font-bold text-white truncate">Sam Vasquez &rarr; D2</span>
+            <span id="preview-route" class="text-[10px] font-mono-tac text-sky-300 truncate">HQ &rarr; TH &rarr; D2</span>
+          </div>
+          <div id="preview-metrics" class="text-[11px] font-mono-tac text-slate-200 flex items-center flex-wrap gap-x-1.5 gap-y-0.5">
+            <!-- Populated by JS -->
+          </div>
+          <div id="preview-bonuses" class="hidden flex items-center flex-wrap gap-1 pt-0.5">
+            <!-- Active gear/vehicle bonus pills populated by JS -->
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <button id="btn-preview-cancel" type="button" class="btn-secondary py-2 rounded-lg text-xs">Cancel</button>
+            <button id="btn-preview-confirm" type="button" class="btn-primary col-span-2 py-2 rounded-lg text-xs uppercase tracking-wider">Confirm Dispatch</button>
+          </div>
+        </div>
+
+        <!-- Volunteer Cards Row (Scrolls cleanly for 3-10 crew members) -->
+        <div id="search-volunteer-bar" class="grid grid-cols-2 gap-2 max-h-[136px] scroll-area pr-0.5">
+          <!-- Volunteer & employee cards injected by JS -->
+        </div>
+
+        <!-- Primary Action Button: Execute (Smooth Minute-by-Minute Until Next Event) -->
+        <div>
+          <button id="btn-execute-turn" class="btn-primary w-full py-3 rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-1.5">
+            <span>Execute</span>
+          </button>
+        </div>
+      </footer>
+    </section>
+
+    <!-- =========================================================
+         SCREEN 5: AFTER-ACTION DEBRIEF SCREEN
+         ========================================================= -->
+    <section id="screen-debrief" class="hidden flex-1 flex flex-col p-5 scroll-area">
+      <div class="my-auto space-y-4">
+        <!-- Outcome Banner -->
+        <div id="debrief-banner" class="rounded-2xl p-5 text-center border">
+          <div id="debrief-badge" class="inline-block text-[11px] font-mono-tac uppercase tracking-widest px-3 py-1 rounded-full mb-2 font-bold">
+            MISSION COMPLETE
+          </div>
+          <h2 id="debrief-title" class="text-2xl font-extrabold text-white">Subject Rescued</h2>
+          <p id="debrief-narrative" class="text-sm text-slate-300 mt-2 leading-relaxed">
+            Your volunteers located the subject and escorted them safely to the trailhead.
+          </p>
+        </div>
+
+        <!-- Stats Grid -->
+        <div class="grid grid-cols-2 gap-2.5">
+          <div class="bg-[#19212a] border border-slate-800 rounded-xl p-3.5">
+            <div class="text-[10px] font-mono-tac uppercase text-slate-400">Salary Earned</div>
+            <div id="debrief-pay" class="text-xl font-mono-tac font-extrabold text-emerald-400 mt-0.5">+$350</div>
+          </div>
+          <div class="bg-[#19212a] border border-slate-800 rounded-xl p-3.5">
+            <div class="text-[10px] font-mono-tac uppercase text-slate-400">Influence</div>
+            <div id="debrief-inf" class="text-xl font-mono-tac font-extrabold text-amber-400 mt-0.5">+2</div>
+          </div>
+          <div class="bg-[#19212a] border border-slate-800 rounded-xl p-3.5">
+            <div class="text-[10px] font-mono-tac uppercase text-slate-400">Time Elapsed</div>
+            <div id="debrief-hours" class="text-lg font-mono-tac font-bold text-white mt-0.5">5h 0m</div>
+          </div>
+          <div class="bg-[#19212a] border border-slate-800 rounded-xl p-3.5">
+            <div class="text-[10px] font-mono-tac uppercase text-slate-400">Quadrants Cleared</div>
+            <div id="debrief-cleared" class="text-lg font-mono-tac font-bold text-white mt-0.5">6 / 16</div>
+          </div>
+        </div>
+
+        <p class="text-center text-[11px] font-mono-tac text-slate-400">
+          Volunteers rested &amp; cleared for next dispatch. Progress auto-saved.
+        </p>
+
+        <button id="btn-return-dispatch" class="btn-primary w-full py-3.5 rounded-xl text-base uppercase tracking-wide">
+          Return to Operations HQ
+        </button>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         MODAL: HOW TO PLAY & COMPONENTS
+         ========================================================= -->
+    <div id="modal-help" class="hidden absolute inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+      <div class="bg-[#161e27] border border-slate-700 rounded-2xl w-full max-h-[85dvh] flex flex-col overflow-hidden shadow-2xl">
+        <div class="px-4 py-3.5 border-b border-slate-800 flex items-center justify-between shrink-0">
+          <h3 class="text-base font-extrabold text-white">How to Play &amp; Components</h3>
+          <button id="btn-close-help" class="text-slate-400 hover:text-white p-1 rounded-lg bg-slate-800 text-xs font-bold px-2.5">Close</button>
+        </div>
+        <div class="p-4 scroll-area space-y-4 text-xs leading-relaxed text-slate-300">
+          <div>
+            <h4 class="text-amber-400 font-mono-tac uppercase font-bold mb-1">1. Your Role</h4>
+            <p>You are the Incident Commander of a small mountain town's underfunded SAR Operations Shack. You start with <strong>$0</strong>, <strong>0 Influence</strong>, and <strong>2 local volunteers</strong>.</p>
+          </div>
+          <div>
+            <h4 class="text-amber-400 font-mono-tac uppercase font-bold mb-1">2. Operations HQ Stations</h4>
+            <p>Between missions, manage your command from inside HQ by tapping any of the four stations:</p>
+            <ul class="list-disc pl-4 mt-1.5 space-y-1 text-slate-300">
+              <li><strong>Computer Desk:</strong> Opens the Dispatch Board to review incoming emergency calls (30-minute time intervals, starting Intel ratings, and HQ-to-Trailhead transit times).</li>
+              <li><strong>Radio Console:</strong> Opens the Crew Roster to inspect crew stats (<strong>TRV</strong>, <strong>SRC</strong>, <strong>CAP</strong>), recruit <strong>Paid Employees</strong>, or dismiss crew to free up slots.</li>
+              <li><strong>Toolbox / Workbench:</strong> Upgrade your HQ facility (Levels 1–4) for more crew, <strong>Vehicle Bays</strong>, and starting <strong>Intel</strong> bonuses, and buy <strong>Field Gear &amp; Vehicles</strong>.</li>
+              <li><strong>Wall Corkboard / County Phone:</strong> Tracks your Influence standing and unlocked field support with Police, Fire, EMS, and National Guard.</li>
+            </ul>
+          </div>
+          <div>
+            <h4 class="text-amber-400 font-mono-tac uppercase font-bold mb-1">3. Minute Clock (HH:MM) &amp; Execute</h4>
+            <p>Active missions run on a live <strong>HH:MM</strong> countdown clock so small differences in Travel Speed and Search Speed save real minutes:</p>
+            <ul class="list-disc pl-4 mt-1.5 space-y-1 text-slate-300">
+              <li><strong>Trailhead First:</strong> Crew mobilize from HQ to the Trailhead (<strong>TH</strong>) before entering the grid.</li>
+              <li><strong>Assignment Preview:</strong> Tap any quadrant to preview travel time, search duration, risk level, and active gear/vehicle/agency bonuses before confirming.</li>
+              <li><strong>Single Execute Button:</strong> Tap <strong>Execute</strong> to smoothly advance time minute-by-minute until the next event (arrival, quadrant cleared, subject found, injury, or <strong>00:00</strong>). Tap again anytime to pause.</li>
+              <li><strong>D (Difficulty 1–5) &amp; R (Risk 1–5):</strong> Higher Difficulty takes more minutes to clear; higher Risk increases crew injury chance.</li>
+            </ul>
+          </div>
+          <div>
+            <h4 class="text-amber-400 font-mono-tac uppercase font-bold mb-1">4. Intel (0–10), Field Radio &amp; Weather</h4>
+            <p>Every report starts with an <strong>Intel (0–10)</strong> rating boosted by your HQ tier (<strong>+1</strong> at Lvl 2, <strong>+2</strong> at Lvl 3, <strong>+4</strong> at Lvl 4):</p>
+            <ul class="list-disc pl-4 mt-1.5 space-y-1 text-slate-300">
+              <li><strong>Assumed Quadrant &amp; Clue Stories:</strong> Intel <strong>0</strong> means no lead (<strong>?</strong>); higher Intel narrows the assumed quadrant until <strong>10/10</strong> pinpoints the patient. Clearing an assumed quadrant shifts Intel and logs directional radio clue stories.</li>
+              <li><strong>Clickable Field Radio Log:</strong> Tap the <strong>Field Radio Log</strong> during any mission to inspect Current Intel, the Assumed Quadrant, <strong>Current &amp; Forecasted Weather</strong> modifiers, and the full scrollable Radio Transcript.</li>
+            </ul>
+          </div>
+          <div>
+            <h4 class="text-amber-400 font-mono-tac uppercase font-bold mb-1">5. County Services Assistance</h4>
+            <p>Building <strong>Influence</strong> unlocks tactical support—callable <strong>once per mission</strong> via the <strong>Support</strong> button during active searches:</p>
+            <ul class="list-disc pl-4 mt-1.5 space-y-1 text-slate-300">
+              <li><strong>Police (5 Inf):</strong> +3 Intel (recalculates lead) and halves remaining HQ &rarr; Trailhead transit.</li>
+              <li><strong>Fire (10 Inf):</strong> Reduces crew injury risk by 50% on Fire, Ridge, and Timber quadrants for the rest of the mission.</li>
+              <li><strong>EMS (15 Inf):</strong> Stabilizes all missing patients and extends survival timers by <strong>+3h</strong>.</li>
+              <li><strong>National Guard (22 Inf):</strong> Aerial thermal sweep instantly clears 3–5 empty quadrants and narrows the sector (+2 Intel).</li>
+            </ul>
+          </div>
+          <div>
+            <h4 class="text-amber-400 font-mono-tac uppercase font-bold mb-1">6. HQ Upgrades, Gear &amp; Paid Employees</h4>
+            <p>Spend earned funds at the <strong>Toolbox / Workbench</strong> and <strong>Radio Console</strong> to grow your operation:</p>
+            <ul class="list-disc pl-4 mt-1.5 space-y-1 text-slate-300">
+              <li><strong>HQ Tiers (Lvl 1–4):</strong> Raise crew cap (2 &rarr; 4 &rarr; 6 &rarr; 10), unlock <strong>Vehicle Bays</strong> (0 &rarr; 1 &rarr; 2 &rarr; 4), boost starting Intel, and upgrade HQ visuals.</li>
+              <li><strong>Field Gear &amp; Vehicles:</strong> Buy <em>VHF Radios</em>, <em>Trauma Med Kits</em>, <em>Climbing Rig</em>, <em>4x4 Trail ATV</em>, <em>Thermal Drone</em>, and <em>4WD Command Truck</em> for real minute-by-minute field buffs.</li>
+              <li><strong>Paid Employees:</strong> Hire <em>Trail Trackers</em>, <em>Swiftwater Specialists</em>, and <em>Alpine Medics</em> (3–5 stats) to safely handle high-risk terrain.</li>
+            </ul>
+          </div>
+          <div>
+            <h4 class="text-amber-400 font-mono-tac uppercase font-bold mb-1">7. Regional Director &amp; Multi-Casualty Missions</h4>
+            <p>As your Influence grows, your <strong>Commander Rank</strong> advances from <em>Volunteer Lead</em> &rarr; <em>Operations Chief</em> &rarr; <em>County Coordinator</em> &rarr; <em>Regional Director</em>, unlocking high-paying <strong>Regional Emergencies</strong> (5x5 and 6x6 grids with 2–3 independently timed patients). Saving some patients awards a <strong>Partial Success</strong> payout; saving everyone earns the full Regional reward.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         MODAL: DISPATCH MENU
+         ========================================================= -->
+    <div id="modal-menu" class="hidden absolute inset-0 z-50 bg-black/80 flex items-center justify-center p-5">
+      <div class="bg-[#161e27] border border-slate-700 rounded-2xl w-full max-w-[320px] p-4 space-y-2.5 shadow-2xl">
+        <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+          <span class="text-sm font-extrabold text-white">Operations Menu</span>
+          <button id="btn-close-menu" class="text-xs font-bold text-slate-400 px-2 py-1 rounded bg-slate-800">Close</button>
+        </div>
+        <button id="btn-menu-save" class="btn-secondary w-full py-2.5 rounded-xl text-sm">Save Game</button>
+        <button id="btn-menu-help" class="btn-secondary w-full py-2.5 rounded-xl text-sm">How to Play</button>
+        <button id="btn-menu-title" class="w-full py-2.5 rounded-xl text-sm font-semibold text-rose-400 bg-rose-950/30 border border-rose-900/60 active:scale-95">Return to Title Screen</button>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         MODAL: ABORT MISSION CONFIRMATION (No window.confirm)
+         ========================================================= -->
+    <div id="modal-abort" class="hidden absolute inset-0 z-50 bg-black/80 flex items-center justify-center p-5">
+      <div class="bg-[#161e27] border border-slate-700 rounded-2xl w-full max-w-[320px] p-4 space-y-3 shadow-2xl">
+        <h3 class="text-base font-extrabold text-white">Abort Search Operation?</h3>
+        <p class="text-xs text-slate-300 leading-relaxed">
+          Pulling your team out now will count as a failed mission. You will only receive the failure stipend.
+        </p>
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <button id="btn-abort-cancel" class="btn-secondary py-2.5 rounded-xl text-xs">Cancel</button>
+          <button id="btn-abort-confirm" class="py-2.5 rounded-xl text-xs font-bold bg-rose-600 text-white active:scale-95">Abort Mission</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         MODAL: DISMISS CREW CONFIRMATION (No window.confirm)
+         ========================================================= -->
+    <div id="modal-dismiss" class="hidden absolute inset-0 z-50 bg-black/80 flex items-center justify-center p-5">
+      <div class="bg-[#161e27] border border-slate-700 rounded-2xl w-full max-w-[320px] p-4 space-y-3 shadow-2xl">
+        <h3 class="text-base font-extrabold text-white">Dismiss Crew Member?</h3>
+        <p class="text-xs text-slate-300 leading-relaxed">
+          Remove <strong id="dismiss-member-name" class="text-white">Crew Member</strong> (<span id="dismiss-member-role" class="text-amber-300">Local Volunteer</span>) from your roster to free up a crew slot?
+        </p>
+        <div class="grid grid-cols-2 gap-2 pt-1">
+          <button id="btn-dismiss-cancel" type="button" class="btn-secondary py-2.5 rounded-xl text-xs">Cancel</button>
+          <button id="btn-dismiss-confirm" type="button" class="py-2.5 rounded-xl text-xs font-bold bg-rose-600 text-white active:scale-95">Dismiss</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         MODAL: FIELD RADIO, INTEL & WEATHER
+         ========================================================= -->
+    <div id="modal-radio" class="hidden absolute inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+      <div class="bg-[#161e27] border border-slate-700 rounded-2xl w-full max-h-[85dvh] flex flex-col overflow-hidden shadow-2xl">
+        <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between shrink-0">
+          <div>
+            <h3 class="text-sm font-extrabold text-white leading-tight">Field Radio &amp; Intel</h3>
+            <p class="text-[10px] font-mono-tac uppercase tracking-wider text-emerald-400">VHF CH 16 // Tactical Feed</p>
+          </div>
+          <button id="btn-close-radio-modal" type="button" class="text-slate-300 hover:text-white px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-xs font-bold active:scale-95">
+            Close
+          </button>
+        </div>
+
+        <div class="p-4 scroll-area space-y-3.5">
+          <!-- Intel & Assumed Quadrant Row -->
+          <div class="grid grid-cols-3 gap-2.5">
+            <div class="col-span-2 bg-[#11161c] border border-slate-800 rounded-xl p-3 space-y-1.5">
+              <div class="flex items-center justify-between text-[10px] font-mono-tac">
+                <span class="uppercase text-slate-400 font-bold">Current Intel</span>
+                <span id="radio-modal-intel-val" class="text-amber-300 font-bold">0 / 10</span>
+              </div>
+              <div class="h-2 w-full bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+                <div id="radio-modal-intel-bar" class="h-full bg-amber-400 rounded-full transition-all" style="width: 0%"></div>
+              </div>
+              <p id="radio-modal-intel-desc" class="text-[10px] text-slate-400 leading-snug">
+                No confirmed location leads yet.
+              </p>
+            </div>
+
+            <div class="bg-[#11161c] border border-slate-800 rounded-xl p-3 flex flex-col items-center justify-center text-center">
+              <span class="text-[9px] font-mono-tac uppercase text-slate-400 leading-tight">Assumed<br/>Quadrant</span>
+              <div id="radio-modal-assumed-quad" class="text-2xl font-mono-tac font-extrabold text-amber-300 mt-1">?</div>
+            </div>
+          </div>
+
+          <!-- Current & Forecasted Weather -->
+          <div class="grid grid-cols-2 gap-2.5">
+            <div class="bg-[#11161c] border border-slate-800 rounded-xl p-3 space-y-1">
+              <div class="text-[9px] font-mono-tac uppercase text-sky-400 font-bold">Current Weather</div>
+              <div id="radio-modal-wx-current-name" class="text-xs font-extrabold text-white">☀️ Clear Skies</div>
+              <div id="radio-modal-wx-current-fx" class="text-[10px] font-mono-tac text-slate-400">No modifiers</div>
+            </div>
+            <div class="bg-[#11161c] border border-slate-800 rounded-xl p-3 space-y-1">
+              <div class="flex items-center justify-between gap-1">
+                <span class="text-[9px] font-mono-tac uppercase text-amber-400 font-bold">Forecast</span>
+                <span id="radio-modal-wx-eta" class="text-[9px] font-mono-tac text-slate-400">In 2h</span>
+              </div>
+              <div id="radio-modal-wx-forecast-name" class="text-xs font-extrabold text-white">🌧️ Light Rain</div>
+              <div id="radio-modal-wx-forecast-fx" class="text-[10px] font-mono-tac text-slate-400">+10% Travel Time</div>
+            </div>
+          </div>
+
+          <!-- Full Scrollable Radio Transcript -->
+          <div class="bg-[#0d1217] border border-slate-800 rounded-xl p-3 space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-mono-tac uppercase text-emerald-400 font-bold tracking-wider">Radio Transcript</span>
+              <span id="radio-modal-log-count" class="text-[10px] font-mono-tac text-slate-500">0 entries</span>
+            </div>
+            <div id="radio-modal-transcript" class="max-h-[210px] scroll-area space-y-1.5 text-[11px] font-mono-tac text-slate-300 leading-relaxed pr-1">
+              <!-- Populated by renderRadioModal() -->
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         MODAL: REQUEST COUNTY AGENCY SUPPORT (ACTIVE SEARCH)
+         ========================================================= -->
+    <div id="modal-agency-support" class="hidden absolute inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+      <div class="bg-[#161e27] border border-slate-700 rounded-2xl w-full max-h-[85dvh] flex flex-col overflow-hidden shadow-2xl">
+        <div class="px-4 py-3 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+          <div class="min-w-0">
+            <h3 class="text-sm font-extrabold text-white leading-tight">County Support Dispatch</h3>
+            <p class="text-[10px] font-mono-tac uppercase tracking-wider text-amber-400">Once Per Mission // Standing Based</p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <span id="agency-support-inf" class="text-[11px] font-mono-tac font-bold px-2 py-1 rounded-lg bg-[#0f141a] border border-slate-700 text-amber-300">0 Inf</span>
+            <button id="btn-close-agency-support" type="button" class="text-slate-300 hover:text-white px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-xs font-bold active:scale-95">
+              Close
+            </button>
+          </div>
+        </div>
+        <div id="agency-support-list" class="p-4 scroll-area space-y-2.5">
+          <!-- Populated by renderAgencySupportModal() -->
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         MODAL: INCOMING VHF RADIO TRANSMISSION ALERT
+         ========================================================= -->
+    <div id="modal-radio-alert" class="hidden absolute inset-0 z-[55] bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+      <div class="vhf-radio-bezel border border-slate-700/90 rounded-2xl w-full max-w-[348px] overflow-hidden">
+        <!-- Tactical Handheld Radio Header Strip -->
+        <div class="px-3.5 py-2.5 bg-[#0c1218] border-b border-slate-800 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <span id="radio-alert-led" class="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse shrink-0"></span>
+            <span id="radio-alert-header-text" class="text-[10px] font-mono-tac font-bold uppercase tracking-wider text-slate-200 truncate">
+              VHF CH 16 // INCOMING TRANSMISSION
+            </span>
+          </div>
+          <span id="radio-alert-queue-pill" class="hidden text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-amber-300 shrink-0">
+            +1 QUEUED
+          </span>
+        </div>
+
+        <!-- Radio Screen Body -->
+        <div class="p-3.5 space-y-3">
+          <!-- Caller Line & Badges -->
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              <div id="radio-alert-caller-label" class="text-[9px] font-mono-tac uppercase tracking-widest text-slate-500">Unit Callsign</div>
+              <div id="radio-alert-caller" class="text-sm font-extrabold text-white truncate">
+                Searcher — A1
+              </div>
+            </div>
+            <div class="flex flex-col items-end gap-1 shrink-0">
+              <span id="radio-alert-status-badge" class="text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-rose-950/70 border-rose-500/50 text-rose-300">
+                CREW PULL-OUT
+              </span>
+              <span id="radio-alert-meta-badge" class="hidden text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-amber-300">
+                INTEL 1/10 → A1
+              </span>
+            </div>
+          </div>
+
+          <!-- Optional Weather Effects Banner (NOAA Weather Alerts) -->
+          <div id="radio-alert-wx-banner" class="hidden text-[11px] font-mono-tac font-bold px-2.5 py-1.5 rounded-lg border bg-sky-950/60 border-sky-500/40 text-sky-200 leading-snug">
+            ☀️ Clear Skies • No modifiers
+          </div>
+
+          <!-- First-Person Radio Story / NOAA Bulletin -->
+          <div class="vhf-lcd-screen border border-slate-800 rounded-xl p-3">
+            <p id="radio-alert-body" class="text-xs font-mono-tac text-slate-200 leading-relaxed">
+              &ldquo;Standing by on Channel 16...&rdquo;
+            </p>
+          </div>
+
+          <!-- Tactical Response Buttons -->
+          <div id="radio-alert-actions" class="grid grid-cols-3 gap-2 pt-0.5">
+            <!-- Populated dynamically by showNextRadioAlert() -->
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Notification -->
+    <div id="toast" class="bg-slate-900/95 border border-amber-500/60 text-amber-300 text-xs font-mono-tac px-3.5 py-2 rounded-xl shadow-lg">
+      Saved
+    </div>
+  </div>
+
+  <!-- =========================================================
+       GAME ENGINE & STATE ARCHITECTURE (VANILLA JS)
+       ========================================================= -->
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

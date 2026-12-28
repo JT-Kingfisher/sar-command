@@ -1,0 +1,308 @@
+import { generateTownName } from './config.js';
+import {
+  state,
+  setToastNotifier,
+  createNewCommanderState,
+  generateHireableCandidates,
+  generateIncidentReport,
+  populateDispatchBoard,
+  saveGame,
+  loadSavedGame
+} from './state.js';
+import {
+  showScreen,
+  showToast,
+  refreshStartScreen,
+  renderHqHub,
+  renderCrewRoster,
+  hireCandidate,
+  requestDismissCrew,
+  confirmDismissCrew,
+  renderUpgradesScreen,
+  purchaseEquipment,
+  purchaseHqUpgrade,
+  renderAgenciesScreen,
+  renderAgencySupportModal,
+  renderDispatchBoard,
+  renderSearchScreen,
+  renderRadioModal
+} from './ui.js';
+import {
+  startMission,
+  toggleExecuteMission,
+  confirmPendingAssignment,
+  cancelPendingAssignment,
+  handleTileTap,
+  stopExecutionLoop,
+  clearRadioAlerts,
+  deployAgencySupport,
+  handleRadioAlertChoice,
+  endMission
+} from './engine.js';
+
+/* =======================================================
+   EVENT LISTENERS & MODULE ENTRY POINT
+   ======================================================= */
+function initEventListeners() {
+  // Start Screen
+  document.getElementById('btn-new-game').addEventListener('click', () => {
+    state.pendingTownName = generateTownName();
+    document.getElementById('intro-town-name').textContent = state.pendingTownName;
+    document.getElementById('story-town-name').textContent = state.pendingTownName;
+    document.getElementById('input-commander-name').value = '';
+    document.getElementById('intro-name-error').classList.add('hidden');
+    showScreen('screen-intro');
+  });
+
+  document.getElementById('btn-load-game').addEventListener('click', () => {
+    const saved = loadSavedGame();
+    if (!saved) return;
+    state.commanderState = saved;
+    populateDispatchBoard();
+    renderHqHub();
+    showScreen('screen-hq');
+  });
+
+  document.getElementById('btn-how-to-play').addEventListener('click', () => {
+    document.getElementById('modal-help').classList.remove('hidden');
+  });
+
+  document.getElementById('btn-close-help').addEventListener('click', () => {
+    document.getElementById('modal-help').classList.add('hidden');
+  });
+
+  // Intro Screen
+  document.getElementById('btn-intro-back').addEventListener('click', () => {
+    refreshStartScreen();
+    showScreen('screen-start');
+  });
+
+  document.getElementById('btn-reroll-town').addEventListener('click', () => {
+    state.pendingTownName = generateTownName();
+    document.getElementById('intro-town-name').textContent = state.pendingTownName;
+    document.getElementById('story-town-name').textContent = state.pendingTownName;
+  });
+
+  document.getElementById('btn-take-command').addEventListener('click', () => {
+    const nameInput = document.getElementById('input-commander-name');
+    const nameVal = nameInput.value.trim();
+    const errEl = document.getElementById('intro-name-error');
+
+    if (!nameVal) {
+      errEl.classList.remove('hidden');
+      nameInput.focus();
+      return;
+    }
+    errEl.classList.add('hidden');
+
+    state.commanderState = createNewCommanderState(nameVal, state.pendingTownName);
+    saveGame(false);
+    populateDispatchBoard();
+    renderHqHub();
+    showScreen('screen-hq');
+  });
+
+  // Operations HQ Hub Screen
+  document.getElementById('btn-hq-menu').addEventListener('click', () => {
+    document.getElementById('modal-menu').classList.remove('hidden');
+  });
+  document.getElementById('btn-hq-computer').addEventListener('click', () => {
+    renderDispatchBoard();
+    showScreen('screen-dispatch');
+  });
+  document.getElementById('btn-hq-radio').addEventListener('click', () => {
+    renderCrewRoster();
+    showScreen('screen-roster');
+  });
+  document.getElementById('btn-hq-workbench').addEventListener('click', () => {
+    renderUpgradesScreen();
+    showScreen('screen-upgrades');
+  });
+  document.getElementById('btn-hq-corkboard').addEventListener('click', () => {
+    renderAgenciesScreen();
+    showScreen('screen-agencies');
+  });
+
+  // Crew Roster Screen
+  document.getElementById('btn-roster-back-hq').addEventListener('click', () => {
+    renderHqHub();
+    showScreen('screen-hq');
+  });
+  document.getElementById('btn-refresh-candidates').addEventListener('click', () => {
+    generateHireableCandidates();
+    renderCrewRoster();
+    showToast('New SAR specialist candidates available.');
+  });
+  document.getElementById('roster-candidates-list').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-hire-id]');
+    if (!btn) return;
+    hireCandidate(btn.dataset.hireId);
+  });
+  document.getElementById('roster-personnel-list').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-dismiss-id]');
+    if (!btn) return;
+    requestDismissCrew(btn.dataset.dismissId);
+  });
+  document.getElementById('btn-dismiss-cancel').addEventListener('click', () => {
+    state.pendingDismissId = null;
+    document.getElementById('modal-dismiss').classList.add('hidden');
+  });
+  document.getElementById('btn-dismiss-confirm').addEventListener('click', confirmDismissCrew);
+
+  // Shack Upgrades & Equipment Screen
+  document.getElementById('btn-upgrades-back-hq').addEventListener('click', () => {
+    renderHqHub();
+    showScreen('screen-hq');
+  });
+  document.getElementById('upgrades-hq-tiers-list').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-upgrade-level]');
+    if (!btn) return;
+    const targetLevel = Number(btn.dataset.upgradeLevel);
+    if (targetLevel) purchaseHqUpgrade(targetLevel);
+  });
+  document.getElementById('upgrades-equipment-list').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-buy-equip]');
+    if (!btn) return;
+    purchaseEquipment(btn.dataset.buyEquip);
+  });
+
+  // County Services Screen
+  document.getElementById('btn-agencies-back').addEventListener('click', () => {
+    renderHqHub();
+    showScreen('screen-hq');
+  });
+
+  // Dispatch Screen (Back to HQ + delegated clicks for Accept / Pass)
+  document.getElementById('btn-dispatch-back-hq').addEventListener('click', () => {
+    renderHqHub();
+    showScreen('screen-hq');
+  });
+  document.getElementById('dispatch-feed').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-action]');
+    if (!btn) return;
+    const action = btn.dataset.action;
+    const id = btn.dataset.id;
+    const idx = state.dispatchReports.findIndex((r) => r.id === id);
+    if (idx === -1) return;
+
+    if (action === 'pass') {
+      state.dispatchReports.splice(idx, 1, generateIncidentReport());
+      renderDispatchBoard();
+      showToast('Report passed. New dispatch incoming.');
+    } else if (action === 'accept') {
+      startMission(state.dispatchReports[idx]);
+    }
+  });
+
+  // Dispatch Menu Modal
+  document.getElementById('btn-disp-menu').addEventListener('click', () => {
+    document.getElementById('modal-menu').classList.remove('hidden');
+  });
+  document.getElementById('btn-close-menu').addEventListener('click', () => {
+    document.getElementById('modal-menu').classList.add('hidden');
+  });
+  document.getElementById('btn-menu-save').addEventListener('click', () => {
+    saveGame(true);
+    document.getElementById('modal-menu').classList.add('hidden');
+  });
+  document.getElementById('btn-menu-help').addEventListener('click', () => {
+    document.getElementById('modal-menu').classList.add('hidden');
+    document.getElementById('modal-help').classList.remove('hidden');
+  });
+  document.getElementById('btn-menu-title').addEventListener('click', () => {
+    stopExecutionLoop();
+    clearRadioAlerts();
+    saveGame(false);
+    document.getElementById('modal-menu').classList.add('hidden');
+    refreshStartScreen();
+    showScreen('screen-start');
+  });
+
+  // Active Search Screen
+  document.getElementById('search-grid').addEventListener('click', (e) => {
+    const tileEl = e.target.closest('.quad-tile[data-tile-id]');
+    if (!tileEl) return;
+    handleTileTap(tileEl.dataset.tileId);
+  });
+  document.getElementById('btn-execute-turn').addEventListener('click', toggleExecuteMission);
+  document.getElementById('btn-preview-confirm').addEventListener('click', confirmPendingAssignment);
+  document.getElementById('btn-preview-cancel').addEventListener('click', cancelPendingAssignment);
+
+  document.getElementById('btn-search-support').addEventListener('click', () => {
+    if (!state.missionState) return;
+    stopExecutionLoop();
+    renderSearchScreen();
+    renderAgencySupportModal();
+    document.getElementById('modal-agency-support').classList.remove('hidden');
+  });
+  document.getElementById('btn-close-agency-support').addEventListener('click', () => {
+    document.getElementById('modal-agency-support').classList.add('hidden');
+  });
+  document.getElementById('agency-support-list').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-deploy-agency]');
+    if (!btn) return;
+    deployAgencySupport(btn.dataset.deployAgency);
+  });
+
+  document.getElementById('btn-open-radio-modal').addEventListener('click', () => {
+    if (!state.missionState) return;
+    renderRadioModal();
+    document.getElementById('modal-radio').classList.remove('hidden');
+  });
+  document.getElementById('btn-close-radio-modal').addEventListener('click', () => {
+    document.getElementById('modal-radio').classList.add('hidden');
+  });
+
+  // Incoming VHF Radio Alert Modal (delegated choice handler)
+  document.getElementById('radio-alert-actions').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-radio-choice]');
+    if (!btn) return;
+    handleRadioAlertChoice(btn.dataset.radioChoice);
+  });
+
+  document.getElementById('btn-search-abort').addEventListener('click', () => {
+    stopExecutionLoop();
+    renderSearchScreen();
+    document.getElementById('modal-abort').classList.remove('hidden');
+  });
+  document.getElementById('btn-abort-cancel').addEventListener('click', () => {
+    document.getElementById('modal-abort').classList.add('hidden');
+  });
+  document.getElementById('btn-abort-confirm').addEventListener('click', () => {
+    document.getElementById('modal-abort').classList.add('hidden');
+    const rescuedCount = (state.missionState?.patients || []).filter((p) => p.status === 'rescued').length;
+    if (rescuedCount > 0) {
+      endMission('partial', 'aborted_partial');
+    } else {
+      endMission('fail', 'aborted');
+    }
+  });
+
+  // Debrief Screen
+  document.getElementById('btn-return-dispatch').addEventListener('click', () => {
+    renderHqHub();
+    showScreen('screen-hq');
+  });
+}
+
+/* =======================================================
+   BOOT SEQUENCE
+   ======================================================= */
+function boot() {
+  setToastNotifier(showToast);
+  initEventListeners();
+  refreshStartScreen();
+
+  // Fast ~0.65s tactical boot sequence
+  setTimeout(() => {
+    document.getElementById('boot-status-tag').textContent = 'SYSTEM READY';
+    document.getElementById('boot-subtext').textContent = 'Dispatch network online.';
+    document.getElementById('start-actions').classList.remove('opacity-0');
+  }, 650);
+}
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', boot, { once: true });
+} else {
+  boot();
+}

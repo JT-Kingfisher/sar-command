@@ -1,0 +1,209 @@
+:root {
+  --bg-outer: #090c10;
+  --bg-app: #11161c;
+  --bg-panel: #19212a;
+  --bg-panel-hover: #212c38;
+  --border-subtle: #2a3744;
+  --pine-dark: #163026;
+  --pine-accent: #2d6a4f;
+  --amber-hi: #f59e0b;
+  --orange-hi: #ea580c;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background-color: var(--bg-outer);
+  color: #e2e8f0;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  overflow: hidden;
+}
+
+.font-mono-tac {
+  font-family: 'JetBrains Mono', monospace;
+}
+
+/* Portrait Phone-First Frame */
+#app-shell {
+  width: 100%;
+  max-width: 430px;
+  height: 100dvh;
+  margin: 0 auto;
+  background-color: var(--bg-app);
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+  box-shadow: 0 0 50px rgba(0, 0, 0, 0.85);
+  border-left: 1px solid #1e293b;
+  border-right: 1px solid #1e293b;
+}
+
+@media (max-width: 430px) {
+  #app-shell {
+    border-left: none;
+    border-right: none;
+    box-shadow: none;
+  }
+}
+
+/* Custom subtle scrollbars for mobile feeds */
+.scroll-area {
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: #334155 transparent;
+}
+.scroll-area::-webkit-scrollbar {
+  width: 4px;
+}
+.scroll-area::-webkit-scrollbar-track {
+  background: transparent;
+}
+.scroll-area::-webkit-scrollbar-thumb {
+  background-color: #334155;
+  border-radius: 9999px;
+}
+
+/* Tactical Button Styling */
+.btn-primary {
+  background: linear-gradient(180deg, #f59e0b 0%, #d97706 100%);
+  color: #0f172a;
+  font-weight: 800;
+  box-shadow: 0 4px 14px rgba(245, 158, 11, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  transition: transform 0.1s ease, filter 0.15s ease;
+}
+.btn-primary:active:not(:disabled) {
+  transform: scale(0.97);
+  filter: brightness(0.95);
+}
+.btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.btn-secondary {
+  background: #1e293b;
+  color: #e2e8f0;
+  border: 1px solid #334155;
+  font-weight: 600;
+  transition: transform 0.1s ease, background-color 0.15s ease;
+}
+.btn-secondary:active:not(:disabled) {
+  transform: scale(0.97);
+  background: #273549;
+}
+.btn-secondary:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Crisp 16-bit Pixel Art Canvas */
+.pixel-canvas {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* Quadrant Grid Tile (Translucent Overlay over 16-Bit Map) */
+.quad-tile {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: rgba(15, 23, 42, 0.18);
+  border: 1px solid rgba(15, 23, 42, 0.58);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 3px;
+  user-select: none;
+  cursor: pointer;
+  transition: transform 0.1s ease, border-color 0.15s ease, background-color 0.15s ease;
+  overflow: hidden;
+}
+.quad-tile:active {
+  transform: scale(0.96);
+}
+.quad-tile.tile-assigned {
+  border: 2px solid #f59e0b;
+  background: rgba(245, 158, 11, 0.22);
+  box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.45);
+}
+.quad-tile.tile-cleared {
+  background: rgba(9, 12, 16, 0.58);
+  border-color: rgba(30, 45, 58, 0.65);
+}
+.quad-tile.tile-found {
+  background: rgba(16, 185, 129, 0.32);
+  border: 2px solid #10b981;
+  box-shadow: inset 0 0 12px rgba(16, 185, 129, 0.55);
+}
+.quad-tile.tile-path-preview {
+  border: 1.5px dashed #38bdf8;
+  background: rgba(56, 189, 248, 0.2);
+}
+.quad-tile.tile-preview-target {
+  border: 2px solid #38bdf8;
+  background: rgba(56, 189, 248, 0.3);
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.55);
+}
+
+/* Boot bar animation */
+@keyframes bootFill {
+  0% { width: 0%; }
+  60% { width: 78%; }
+  100% { width: 100%; }
+}
+.boot-bar-fill {
+  animation: bootFill 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Subtle pulse for low timer */
+@keyframes timerPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+.timer-critical {
+  animation: timerPulse 1s infinite;
+}
+
+/* Handheld VHF Radio Alert Modal */
+.vhf-radio-bezel {
+  background: linear-gradient(180deg, #17202a 0%, #0f161d 100%);
+  box-shadow: 0 22px 50px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.vhf-lcd-screen {
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(148, 163, 184, 0.03) 0px,
+      rgba(148, 163, 184, 0.03) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    #091015;
+  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.65);
+}
+
+/* Toast notification */
+#toast {
+  position: absolute;
+  bottom: 76px;
+  left: 50%;
+  transform: translateX(-50%) translateY(16px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  z-index: 60;
+}
+#toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}

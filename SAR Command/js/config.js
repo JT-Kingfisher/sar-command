@@ -1,0 +1,537 @@
+/* =======================================================
+   1. CONFIGURATION & CONSTANTS
+   ======================================================= */
+export const CONFIG = {
+  MINUTES_PER_TICK: 1,
+  TICK_INTERVAL_MS: 24,
+  SAVE_VERSION: 2,
+  STORAGE_KEY: 'sar_command_save_v1',
+  DISPATCH_COUNT: 3
+};
+
+// Commander Rank progression based on Influence
+export const COMMANDER_RANKS = [
+  { minInfluence: 0,  title: 'Volunteer Lead',     badgeClass: 'bg-slate-800 text-slate-300 border-slate-700' },
+  { minInfluence: 5,  title: 'Operations Chief',   badgeClass: 'bg-emerald-950/80 text-emerald-300 border-emerald-700/60' },
+  { minInfluence: 12, title: 'County Coordinator', badgeClass: 'bg-amber-950/80 text-amber-300 border-amber-600/60' },
+  { minInfluence: 22, title: 'Regional Director',  badgeClass: 'bg-purple-950/90 text-purple-300 border-purple-500/70' }
+];
+
+export function getCommanderRank(influence) {
+  const inf = Math.max(0, Number(influence) || 0);
+  let rank = COMMANDER_RANKS[0];
+  for (let i = 0; i < COMMANDER_RANKS.length; i++) {
+    if (inf >= COMMANDER_RANKS[i].minInfluence) {
+      rank = COMMANDER_RANKS[i];
+    }
+  }
+  return rank;
+}
+
+// Sequential HQ Facility Tiers (Level 1 -> Level 4)
+export const HQ_TIERS = [
+  {
+    level: 1,
+    name: 'Small Operations Shack',
+    maxVolunteers: 2,
+    vehicleBays: 0,
+    intelBonus: 0,
+    cost: 0,
+    unlocksText: '2 Crew Cap, 0 Vehicle Bays, Basic Radio Desk.'
+  },
+  {
+    level: 2,
+    name: 'Reinforced Operations Cabin',
+    maxVolunteers: 4,
+    vehicleBays: 1,
+    intelBonus: 1,
+    cost: 650,
+    unlocksText: '4 Crew Cap, 1 Vehicle Bay, +1 Starting Intel, Weatherproof Roof.'
+  },
+  {
+    level: 3,
+    name: 'County SAR Outpost',
+    maxVolunteers: 6,
+    vehicleBays: 2,
+    intelBonus: 2,
+    cost: 1800,
+    unlocksText: '6 Crew Cap, 2 Vehicle Bays, +2 Starting Intel, Dedicated Radio Room.'
+  },
+  {
+    level: 4,
+    name: 'Regional Incident Command Center',
+    maxVolunteers: 10,
+    vehicleBays: 4,
+    intelBonus: 4,
+    cost: 4200,
+    unlocksText: '10 Crew Cap, 4 Vehicle Bays, +4 Starting Intel, Helipad & Regional Ops.'
+  }
+];
+
+// Purchasable Field Gear (no bays) and Vehicles (require HQ Vehicle Bays)
+export const EQUIPMENT_CATALOG = [
+  {
+    id: 'vhf_radios',
+    name: 'Upgraded VHF Radios',
+    category: 'gear',
+    storageKey: 'gear',
+    usesBay: false,
+    cost: 350,
+    effectTag: '+18% Search Speed (All Terrain)',
+    description: 'Improves field coordination to speed up quadrant searches across every terrain type.'
+  },
+  {
+    id: 'trauma_med_kits',
+    name: 'Trauma Med Kits',
+    category: 'gear',
+    storageKey: 'gear',
+    usesBay: false,
+    cost: 450,
+    effectTag: '-25% Injury Risk (All Terrain)',
+    description: 'Field trauma kits and stabilization gear that reduce crew injury risk on all quadrants.'
+  },
+  {
+    id: 'climbing_rig',
+    name: 'Technical Climbing Rig',
+    category: 'gear',
+    storageKey: 'gear',
+    usesBay: false,
+    cost: 600,
+    effectTag: '-30% Risk & -25% Travel (Ridge / Cave)',
+    description: 'Ropes, harnesses, and anchors for safer, faster movement and sweeps on ridges and caves.'
+  },
+  {
+    id: 'trail_atv',
+    name: '4x4 Trail ATV',
+    category: 'vehicle',
+    storageKey: 'atvs',
+    usesBay: true,
+    cost: 950,
+    effectTag: '-35% Travel Time (Trail / Meadow)',
+    description: 'High-clearance backcountry ATV that cuts travel minutes across trails and open meadows.'
+  },
+  {
+    id: 'thermal_drone',
+    name: 'Thermal Recon Drone',
+    category: 'vehicle',
+    storageKey: 'drones',
+    usesBay: true,
+    cost: 1250,
+    effectTag: '+35% Search Speed (Timber / Ridge)',
+    description: 'Aerial thermal scanner that rapidly accelerates searches in dense timber and ridgelines.'
+  },
+  {
+    id: 'command_truck',
+    name: '4WD Command Truck',
+    category: 'vehicle',
+    storageKey: 'trucks',
+    usesBay: true,
+    cost: 1500,
+    effectTag: '-35% HQ → Trailhead Transit',
+    description: 'All-weather SAR transport that cuts mobilization time from HQ to the Trailhead.'
+  }
+];
+
+// Hireable Paid Employee Specialist Templates (3-5 stat range tailored to specialty)
+export const SPECIALIST_TEMPLATES = [
+  {
+    role: 'Trail Tracker',
+    specialty: 'Rapid Reconnaissance',
+    statsRange: { travelSpeed: [4, 5], searchSpeed: [3, 4], capability: [3, 4] },
+    baseCost: 420
+  },
+  {
+    role: 'Swiftwater Specialist',
+    specialty: 'High-Risk Terrain',
+    statsRange: { travelSpeed: [3, 4], searchSpeed: [3, 4], capability: [4, 5] },
+    baseCost: 520
+  },
+  {
+    role: 'Alpine Medic',
+    specialty: 'Technical & Critical Care',
+    statsRange: { travelSpeed: [3, 4], searchSpeed: [4, 5], capability: [4, 5] },
+    baseCost: 640
+  }
+];
+
+// Procedural Weather Catalog with light, readable mission modifiers
+export const WEATHER_TYPES = [
+  {
+    id: 'clear',
+    icon: '☀️',
+    name: 'Clear Skies',
+    travelMult: 1.0,
+    searchMult: 1.0,
+    riskMult: 1.0,
+    effectText: 'No modifiers'
+  },
+  {
+    id: 'rain',
+    icon: '🌧️',
+    name: 'Light Rain',
+    travelMult: 1.10,
+    searchMult: 1.0,
+    riskMult: 1.0,
+    effectText: '+10% Travel Time'
+  },
+  {
+    id: 'fog',
+    icon: '🌫️',
+    name: 'Dense Fog',
+    travelMult: 1.0,
+    searchMult: 0.85,
+    riskMult: 1.0,
+    effectText: '-15% Search Speed'
+  },
+  {
+    id: 'wind',
+    icon: '💨',
+    name: 'High Winds',
+    travelMult: 1.10,
+    searchMult: 1.0,
+    riskMult: 1.10,
+    effectText: '+10% Travel, +10% Risk'
+  },
+  {
+    id: 'storm',
+    icon: '⛈️',
+    name: 'Heavy Storm',
+    travelMult: 1.20,
+    searchMult: 0.85,
+    riskMult: 1.20,
+    effectText: '+20% Travel, -15% Search, +20% Risk'
+  }
+];
+
+// NOAA All Hazards Weather Bulletins keyed by WEATHER_TYPES[].id
+export const NOAA_WEATHER_BULLETINS = {
+  clear: {
+    statusLabel: 'WEATHER UPDATE',
+    statusTone: 'sky',
+    buildBody: (loc) => `Affected Area: ${loc} backcountry corridor. High-pressure ridge building across the sector. Cloud cover breaking with unrestricted visibility, calm winds, and dry trail conditions expected through the operational period.`
+  },
+  rain: {
+    statusLabel: 'WEATHER ADVISORY',
+    statusTone: 'sky',
+    buildBody: (loc) => `Affected Area: ${loc} backcountry corridor. Steady light rainfall moving across local drainages and trail networks. Wet rock, slick roots, and muddy footing will slow crew movement across the search area.`
+  },
+  fog: {
+    statusLabel: 'WEATHER ADVISORY',
+    statusTone: 'sky',
+    buildBody: (loc) => `Affected Area: ${loc} backcountry corridor. Dense Fog Advisory in effect. Visibility dropping rapidly as thick fog settles into the valley and timber stands, restricting visual sweep range for ground teams.`
+  },
+  wind: {
+    statusLabel: 'WEATHER WARNING',
+    statusTone: 'amber',
+    buildBody: (loc) => `Affected Area: ${loc} backcountry corridor. Wind Advisory in effect. Strong ridge gusts and erratic crosswinds developing across exposed terrain. Watch for falling limbs, blowing debris, and elevated footing hazards.`
+  },
+  storm: {
+    statusLabel: 'SEVERE WEATHER',
+    statusTone: 'amber',
+    buildBody: (loc) => `Affected Area: ${loc} backcountry corridor. Severe Thunderstorm Warning in effect. Heavy downpours, gusty outflow winds, and reduced visibility sweeping the backcountry. Expect slowed travel, degraded search coverage, and elevated field risk.`
+  }
+};
+
+// County Services Agencies & Active Field Support Abilities
+export const COUNTY_AGENCIES = [
+  {
+    key: 'police',
+    name: 'Police',
+    threshold: 5,
+    cooldownLabel: 'Once / Mission',
+    role: 'Trailhead & Perimeter Containment',
+    abilityShort: '+3 Intel (recalculates lead) & -50% remaining HQ → TH transit.',
+    assistance: 'Boosts mission Intel (+3 Intel, recalculates assumed quadrant) and cuts remaining HQ-to-Trailhead transit time in half.'
+  },
+  {
+    key: 'fire',
+    name: 'Fire',
+    threshold: 10,
+    cooldownLabel: 'Once / Mission',
+    role: 'Wildfire & Heavy Terrain Support',
+    abilityShort: '-50% crew injury risk on Fire, Ridge & Timber quadrants.',
+    assistance: 'Deploys brush crews and technical rope teams to reduce crew injury risk by 50% on Fire, Ridge, and Timber quadrants for the rest of the mission.'
+  },
+  {
+    key: 'ems',
+    name: 'EMS',
+    threshold: 15,
+    cooldownLabel: 'Once / Mission',
+    role: 'Trauma Stabilization & Medevac',
+    abilityShort: 'Stabilizes missing patients & extends survival timers by +3h.',
+    assistance: 'Stages paramedics to stabilize all missing patients and extend mission survival timers by +3h.'
+  },
+  {
+    key: 'nationalGuard',
+    name: 'National Guard',
+    threshold: 22,
+    cooldownLabel: 'Once / Mission',
+    role: 'Aerial Search & Regional Airlift',
+    abilityShort: 'Thermal heli sweep clears 3–5 empty quads & narrows sector (+2 Intel).',
+    assistance: 'Runs an aerial helicopter thermal sweep that instantly clears 3–5 empty quadrants and narrows down the patient\'s sector (+2 Intel).'
+  }
+];
+
+/* =======================================================
+   2. PROCEDURAL GENERATION DATA POOLS
+   ======================================================= */
+export const TOWN_PREFIXES = [
+  'Alder', 'Coldwater', 'Granite', 'Timberline', 'Pinecrest',
+  'Sawtooth', 'Cedar', 'Ironwood', 'Redstone', 'Silver',
+  'Elkhorn', 'Misty', 'Boulder', 'Copper', 'Hemlock'
+];
+export const TOWN_SUFFIXES = [
+  'Pass', 'Hollow', 'Creek', 'Fork', 'Basin',
+  'Bend', 'Ridge', 'Gulch', 'Crossing', 'Springs',
+  'Falls', 'Valley', 'Gap', 'Landing'
+];
+
+export const FIRST_NAMES = [
+  'Sam', 'Elena', 'Marcus', 'Tessa', 'Owen', 'Nora', 'Caleb', 'Maya',
+  'Devon', 'Hannah', 'Lucas', 'Claire', 'Wyatt', 'Brianna', 'Gavin',
+  'Sienna', 'Trevor', 'Rosa', 'Miles', 'Kendra', 'Isaac', 'Paige'
+];
+export const LAST_NAMES = [
+  'Vasquez', 'Miller', 'Kowalski', 'Chen', 'Brooks', 'Navarro', 'Patel',
+  'Henderson', 'Olsen', 'Reyes', 'Callahan', 'Sato', 'Mercer', 'Diaz',
+  'Whitaker', 'Bauer', 'Gomez', 'Finley', 'Alvarez', 'Prescott'
+];
+
+export const LOCATION_NAMES = [
+  'Eagle Ridge Trail', 'Deadwood Creek', 'North Fork Canyon', 'Blackbear Basin',
+  'Devil\'s Backbone', 'Whispering Pines Loop', 'Lost Lake Overlook', 'Granite Chute',
+  'Splitrock Gorge', 'Old Logging Road 7', 'Highline Meadow', 'Copperhead Rapids'
+];
+
+// Event templates with tied severity, hard timers, grid size, and payouts
+export const EVENT_TEMPLATES = [
+  {
+    type: 'Lost Hiker',
+    severity: 'Uninjured / Lost',
+    urgency: 'low',
+    minHours: 24, maxHours: 34,
+    gridSize: 4,
+    diffRange: [1, 3], riskRange: [1, 2],
+    successPay: [220, 320], failPay: [40, 60], influence: 1
+  },
+  {
+    type: 'Missing Berry Picker',
+    severity: 'Dehydrated / Disoriented',
+    urgency: 'low',
+    minHours: 20, maxHours: 28,
+    gridSize: 4,
+    diffRange: [1, 3], riskRange: [1, 3],
+    successPay: [240, 340], failPay: [40, 70], influence: 1
+  },
+  {
+    type: 'Injured Campers',
+    severity: 'Dislocated Shoulder',
+    urgency: 'medium',
+    minHours: 16, maxHours: 22,
+    gridSize: 4,
+    diffRange: [2, 4], riskRange: [1, 3],
+    successPay: [320, 440], failPay: [60, 90], influence: 2
+  },
+  {
+    type: 'Injured Hunter',
+    severity: 'Broken Leg',
+    urgency: 'medium',
+    minHours: 12, maxHours: 18,
+    gridSize: 4,
+    diffRange: [2, 4], riskRange: [2, 4],
+    successPay: [380, 520], failPay: [75, 110], influence: 2
+  },
+  {
+    type: 'Missing Rafters',
+    severity: 'Mild Hypothermia',
+    urgency: 'medium',
+    minHours: 10, maxHours: 16,
+    gridSize: 5,
+    diffRange: [2, 4], riskRange: [2, 4],
+    successPay: [450, 600], failPay: [90, 120], influence: 3
+  },
+  {
+    type: 'Stranded Climber',
+    severity: 'Internal Bleeding',
+    urgency: 'high',
+    minHours: 6, maxHours: 9,
+    gridSize: 4,
+    diffRange: [3, 5], riskRange: [3, 5],
+    successPay: [600, 780], failPay: [110, 150], influence: 4
+  },
+  {
+    type: 'Avalanche',
+    severity: 'Buried in Debris',
+    urgency: 'high',
+    minHours: 5, maxHours: 8,
+    gridSize: 4,
+    diffRange: [3, 5], riskRange: [3, 5],
+    successPay: [700, 920], failPay: [120, 160], influence: 5
+  },
+  {
+    type: 'Backcountry Fire',
+    severity: 'Smoke Inhalation',
+    urgency: 'high',
+    minHours: 7, maxHours: 11,
+    gridSize: 5,
+    diffRange: [2, 5], riskRange: [3, 5],
+    successPay: [650, 850], failPay: [110, 150], influence: 4
+  },
+  // Regional Director Multi-Casualty Emergencies (Unlocked via Influence)
+  {
+    type: 'Bus Slide-Off',
+    severity: 'Multi-Trauma / Trapped',
+    urgency: 'medium',
+    isRegional: true,
+    minInfluence: 8,
+    patientCount: [2, 3],
+    minHours: 9, maxHours: 15,
+    gridSize: 5,
+    diffRange: [2, 4], riskRange: [2, 4],
+    successPay: [1050, 1380], failPay: [180, 240], influence: 6
+  },
+  {
+    type: 'Lost Scout Troop',
+    severity: 'Exposure / Separated',
+    urgency: 'medium',
+    isRegional: true,
+    minInfluence: 12,
+    patientCount: [2, 3],
+    minHours: 14, maxHours: 22,
+    gridSize: 5,
+    diffRange: [2, 4], riskRange: [2, 4],
+    successPay: [1250, 1620], failPay: [200, 270], influence: 7
+  },
+  {
+    type: 'Major Wildfire Evacuation',
+    severity: 'Smoke Inhalation / Burns',
+    urgency: 'high',
+    isRegional: true,
+    minInfluence: 18,
+    patientCount: [2, 3],
+    minHours: 8, maxHours: 14,
+    gridSize: 6,
+    diffRange: [3, 5], riskRange: [3, 5],
+    successPay: [1650, 2150], failPay: [240, 330], influence: 9
+  },
+  {
+    type: 'Backcountry Plane Crash',
+    severity: 'Critical Wreckage Trauma',
+    urgency: 'high',
+    isRegional: true,
+    minInfluence: 22,
+    patientCount: [2, 3],
+    minHours: 6, maxHours: 12,
+    gridSize: 6,
+    diffRange: [3, 5], riskRange: [3, 5],
+    successPay: [2050, 2650], failPay: [290, 390], influence: 11
+  }
+];
+
+// Individual injury profiles for Multi-Casualty Regional Emergencies
+export const REGIONAL_INJURY_PROFILES = [
+  { severity: 'Internal Bleeding', timerScale: 0.72 },
+  { severity: 'Severe Hypothermia', timerScale: 0.80 },
+  { severity: 'Smoke Inhalation', timerScale: 0.82 },
+  { severity: 'Broken Leg', timerScale: 0.95 },
+  { severity: 'Concussion / Dazed', timerScale: 1.00 },
+  { severity: 'Dislocated Shoulder', timerScale: 1.12 },
+  { severity: 'Dehydrated / Lost', timerScale: 1.22 }
+];
+
+// Incoming VHF Radio Pull-Out Story Pools (Injuries scaled by quadrant Risk 1-5 + Funny Non-Injury Pull-Outs)
+export const PULLOUT_FUNNY_CHANCE_BY_RISK = {
+  1: 0.65,
+  2: 0.50,
+  3: 0.30,
+  4: 0.15,
+  5: 0.05
+};
+
+export const RADIO_PULLOUT_STORIES = {
+  injuries: {
+    low: [
+      (q) => `Tripped over a hidden root in ${q} and cut my arm open pretty good—bleeding too much to keep searching. Leaving the field now.`,
+      (q) => `Stepped right into a yellowjacket nest in ${q} and took a nasty bee sting. Swelling up fast—heading back to base.`,
+      (q) => `Tweaked my knee stepping off a wet log in ${q}. Can't put real weight on it—pulling out for the rest of this mission.`,
+      (q) => `Took a bad cut on my leg from jagged brush in ${q}. Got gauze wrapped around it, but I'm hobbling back out now.`,
+      (q) => `Heat exhaustion is hitting me hard in ${q}—feeling dizzy. Pulling myself from the field before I become a second patient.`
+    ],
+    medium: [
+      (q) => `Slipped on loose scree in ${q} and twisted my ankle pretty bad. I can barely limp—sorry IC, I'm out for this search.`,
+      (q) => `Nasty bee sting reaction out here in ${q}—popped my antihistamine, but medical protocol says I have to pull out right now.`,
+      (q) => `Took a hard spill over wet deadfall in ${q} and wrenched my shoulder. Can't safely keep searching—heading back to base.`,
+      (q) => `Bad cut on my leg from a sharp rock shelf in ${q}. Pressure bandage is holding, but I need stitches—leaving the field now.`,
+      (q) => `Heat exhaustion caught up to me climbing through ${q}. Cramping up bad and lightheaded—RTB to recover.`
+    ],
+    high: [
+      (q) => `Broke my ankle coming down a steep drop in ${q}—sorry IC, I can't continue searching on this mission. Self-evacuating to trailhead.`,
+      (q) => `Lost footing on the slope in ${q} and took a bad tumble—pretty sure I cracked a rib. I'm sidelined, heading out slow.`,
+      (q) => `Slipped on slick rock in ${q} and dislocated my shoulder. Can't scramble safely like this—RTB immediately.`,
+      (q) => `Rockslide clipped my shin in ${q}, pretty sure it's fractured. Sorry IC, I'm out for the rest of the search.`,
+      (q) => `Slammed my head on a low overhang in ${q}—seeing stars, definitely a mild concussion. Pulling out per safety protocol.`
+    ]
+  },
+  funny: [
+    (q) => `Hey IC, my wife just went into labor—I gotta go be a father! Leaving ${q} at a full sprint!`,
+    (q) => `My Wi-Fi just went down and my boyfriend can't reset the router—heading back from ${q}, sorry IC.`,
+    (q) => `Uh, IC? Neighbor just called—my golden retriever figured out how to open the fridge again. Gotta run from ${q}!`,
+    (q) => `Sorry IC, I just realized I left my slow-cooker chili on high with the lid off. Pulling out of ${q} before I start a house fire.`,
+    (q) => `Hey IC, my landlord just texted that the plumber showed up three hours early. I have to bail from ${q}!`,
+    (q) => `Bad news IC—my lucky search boot just split clean in half in ${q}. I'm basically barefoot out here, heading back.`,
+    (q) => `IC, my kid just locked themselves in the bathroom with a permanent marker and the dog. Emergency RTB from ${q}, sorry!`
+  ]
+};
+
+/* =======================================================
+   4. RANDOM / PROCEDURAL HELPERS
+   ======================================================= */
+export const randInt = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min;
+export const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+
+export function generateTownName() {
+  return `${pick(TOWN_PREFIXES)} ${pick(TOWN_SUFFIXES)}`;
+}
+
+export function generatePersonName() {
+  return `${pick(FIRST_NAMES)} ${pick(LAST_NAMES)}`;
+}
+
+/**
+ * Formats total minutes as HH:MM (e.g., 567 -> "09:27").
+ */
+export function formatClockHHMM(totalMinutes) {
+  const mins = Math.max(0, Math.floor(totalMinutes || 0));
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+/**
+ * Formats a duration in minutes cleanly as "Xh Ym", "Xh", or "Xm".
+ */
+export function formatDuration(totalMinutes) {
+  const mins = Math.max(0, Math.round(totalMinutes || 0));
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h > 0 && m > 0) return `${h}h ${m}m`;
+  if (h > 0) return `${h}h`;
+  return `${m}m`;
+}
+
+/**
+ * Formats a 30-minute interval mission limit for Dispatch Board badges (e.g., "12.5 HRS", "7 HRS").
+ */
+export function formatReportHours(totalMinutes) {
+  const hrs = (totalMinutes || 0) / 60;
+  const formatted = Number.isInteger(hrs) ? String(hrs) : hrs.toFixed(1);
+  return `${formatted} HRS`;
+}
+
+export const ROW_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
+
+export const SCREENS = [
+  'screen-start', 'screen-intro', 'screen-hq', 'screen-roster',
+  'screen-upgrades', 'screen-agencies', 'screen-dispatch',
+  'screen-search', 'screen-debrief'
+];
