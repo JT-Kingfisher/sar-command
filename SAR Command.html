@@ -1048,7 +1048,7 @@
         <div class="px-3.5 py-2.5 bg-[#0c1218] border-b border-slate-800 flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0">
             <span id="radio-alert-led" class="w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse shrink-0"></span>
-            <span class="text-[10px] font-mono-tac font-bold uppercase tracking-wider text-slate-200 truncate">
+            <span id="radio-alert-header-text" class="text-[10px] font-mono-tac font-bold uppercase tracking-wider text-slate-200 truncate">
               VHF CH 16 // INCOMING TRANSMISSION
             </span>
           </div>
@@ -1062,7 +1062,7 @@
           <!-- Caller Line & Badges -->
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0">
-              <div class="text-[9px] font-mono-tac uppercase tracking-widest text-slate-500">Unit Callsign</div>
+              <div id="radio-alert-caller-label" class="text-[9px] font-mono-tac uppercase tracking-widest text-slate-500">Unit Callsign</div>
               <div id="radio-alert-caller" class="text-sm font-extrabold text-white truncate">
                 Searcher — A1
               </div>
@@ -1077,7 +1077,12 @@
             </div>
           </div>
 
-          <!-- First-Person Radio Story -->
+          <!-- Optional Weather Effects Banner (NOAA Weather Alerts) -->
+          <div id="radio-alert-wx-banner" class="hidden text-[11px] font-mono-tac font-bold px-2.5 py-1.5 rounded-lg border bg-sky-950/60 border-sky-500/40 text-sky-200 leading-snug">
+            ☀️ Clear Skies • No modifiers
+          </div>
+
+          <!-- First-Person Radio Story / NOAA Bulletin -->
           <div class="vhf-lcd-screen border border-slate-800 rounded-xl p-3">
             <p id="radio-alert-body" class="text-xs font-mono-tac text-slate-200 leading-relaxed">
               &ldquo;Standing by on Channel 16...&rdquo;
@@ -1309,6 +1314,35 @@
           effectText: '+20% Travel, -15% Search, +20% Risk'
         }
       ];
+
+      // NOAA All Hazards Weather Bulletins keyed by WEATHER_TYPES[].id
+      const NOAA_WEATHER_BULLETINS = {
+        clear: {
+          statusLabel: 'WEATHER UPDATE',
+          statusTone: 'sky',
+          buildBody: (loc) => `Affected Area: ${loc} backcountry corridor. High-pressure ridge building across the sector. Cloud cover breaking with unrestricted visibility, calm winds, and dry trail conditions expected through the operational period.`
+        },
+        rain: {
+          statusLabel: 'WEATHER ADVISORY',
+          statusTone: 'sky',
+          buildBody: (loc) => `Affected Area: ${loc} backcountry corridor. Steady light rainfall moving across local drainages and trail networks. Wet rock, slick roots, and muddy footing will slow crew movement across the search area.`
+        },
+        fog: {
+          statusLabel: 'WEATHER ADVISORY',
+          statusTone: 'sky',
+          buildBody: (loc) => `Affected Area: ${loc} backcountry corridor. Dense Fog Advisory in effect. Visibility dropping rapidly as thick fog settles into the valley and timber stands, restricting visual sweep range for ground teams.`
+        },
+        wind: {
+          statusLabel: 'WEATHER WARNING',
+          statusTone: 'amber',
+          buildBody: (loc) => `Affected Area: ${loc} backcountry corridor. Wind Advisory in effect. Strong ridge gusts and erratic crosswinds developing across exposed terrain. Watch for falling limbs, blowing debris, and elevated footing hazards.`
+        },
+        storm: {
+          statusLabel: 'SEVERE WEATHER',
+          statusTone: 'amber',
+          buildBody: (loc) => `Affected Area: ${loc} backcountry corridor. Severe Thunderstorm Warning in effect. Heavy downpours, gusty outflow winds, and reduced visibility sweeping the backcountry. Expect slowed travel, degraded search coverage, and elevated field risk.`
+        }
+      };
 
       // County Services Agencies & Active Field Support Abilities
       const COUNTY_AGENCIES = [
@@ -2650,6 +2684,44 @@
       }
 
       /**
+       * Generates a NOAA Weather Radio Alert payload for #modal-radio-alert when
+       * procedural mission weather shifts.
+       */
+      function generateWeatherAlert(weather, locationName) {
+        const wx = weather || WEATHER_TYPES[0];
+        const loc = locationName || 'local';
+        const bulletin = NOAA_WEATHER_BULLETINS[wx.id] || {
+          statusLabel: 'WEATHER ADVISORY',
+          statusTone: 'sky',
+          buildBody: (area) => `Affected Area: ${area} backcountry corridor. Changing weather conditions reported across the operational sector (${wx.effectText}).`
+        };
+
+        return {
+          id: 'alert-' + Math.random().toString(36).slice(2, 9),
+          kind: 'noaa_weather',
+          headerText: 'NOAA WEATHER RADIO // ALL HAZARDS',
+          callerLabel: 'Broadcast Source',
+          callerDisplay: 'NOAA Weather Alert',
+          statusLabel: bulletin.statusLabel,
+          statusTone: bulletin.statusTone,
+          metaLabel: null,
+          weatherBanner: `${wx.icon} ${wx.name} • ${wx.effectText}`,
+          message: bulletin.buildBody(loc),
+          rawBody: true,
+          choices: [
+            { id: 'copy', label: 'Copy', style: 'secondary' },
+            { id: 'understood', label: 'Understood', style: 'primary' }
+          ],
+          context: {
+            weatherId: wx.id,
+            weatherName: wx.name,
+            effectText: wx.effectText,
+            location: loc
+          }
+        };
+      }
+
+      /**
        * Clears any queued or active incoming radio pop-up alerts and pending mission-end transitions.
        */
       function clearRadioAlerts() {
@@ -2706,24 +2778,47 @@
         const toneStyles = {
           rose: {
             led: 'w-2.5 h-2.5 rounded-full bg-rose-500 animate-pulse shrink-0 shadow-[0_0_8px_rgba(244,63,94,0.85)]',
+            headerText: 'text-[10px] font-mono-tac font-bold uppercase tracking-wider text-slate-200 truncate',
             badge: 'text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-rose-950/70 border-rose-500/50 text-rose-300',
-            meta: 'text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-slate-900 border border-rose-900/70 text-rose-300'
+            meta: 'text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-slate-900 border border-rose-900/70 text-rose-300',
+            wxBanner: 'text-[11px] font-mono-tac font-bold px-2.5 py-1.5 rounded-lg border bg-rose-950/55 border-rose-500/40 text-rose-200 leading-snug'
           },
           amber: {
             led: 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0 shadow-[0_0_8px_rgba(251,191,36,0.85)]',
+            headerText: 'text-[10px] font-mono-tac font-bold uppercase tracking-wider text-amber-200 truncate',
             badge: 'text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-amber-950/70 border-amber-500/50 text-amber-300',
-            meta: 'text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-slate-900 border border-amber-900/70 text-amber-300'
+            meta: 'text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-slate-900 border border-amber-900/70 text-amber-300',
+            wxBanner: 'text-[11px] font-mono-tac font-bold px-2.5 py-1.5 rounded-lg border bg-amber-950/55 border-amber-500/45 text-amber-200 leading-snug'
           },
           emerald: {
             led: 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse shrink-0 shadow-[0_0_8px_rgba(52,211,153,0.85)]',
+            headerText: 'text-[10px] font-mono-tac font-bold uppercase tracking-wider text-slate-200 truncate',
             badge: 'text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-emerald-950/70 border-emerald-500/50 text-emerald-300',
-            meta: 'text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-slate-900 border border-emerald-900/70 text-emerald-300'
+            meta: 'text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-slate-900 border border-emerald-900/70 text-emerald-300',
+            wxBanner: 'text-[11px] font-mono-tac font-bold px-2.5 py-1.5 rounded-lg border bg-emerald-950/55 border-emerald-500/40 text-emerald-200 leading-snug'
+          },
+          sky: {
+            led: 'w-2.5 h-2.5 rounded-full bg-sky-400 animate-pulse shrink-0 shadow-[0_0_8px_rgba(56,189,248,0.85)]',
+            headerText: 'text-[10px] font-mono-tac font-bold uppercase tracking-wider text-sky-300 truncate',
+            badge: 'text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-sky-950/75 border-sky-500/50 text-sky-300',
+            meta: 'text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-slate-900 border border-sky-900/70 text-sky-300',
+            wxBanner: 'text-[11px] font-mono-tac font-bold px-2.5 py-1.5 rounded-lg border bg-sky-950/60 border-sky-500/45 text-sky-200 leading-snug'
           }
         };
         const style = toneStyles[alert.statusTone] || toneStyles.amber;
 
         document.getElementById('radio-alert-led').className = style.led;
-        document.getElementById('radio-alert-caller').textContent = `${alert.callerName} — ${alert.quadrant}`;
+
+        const headerTextEl = document.getElementById('radio-alert-header-text');
+        headerTextEl.className = alert.headerText
+          ? style.headerText
+          : 'text-[10px] font-mono-tac font-bold uppercase tracking-wider text-slate-200 truncate';
+        headerTextEl.textContent = alert.headerText || 'VHF CH 16 // INCOMING TRANSMISSION';
+
+        document.getElementById('radio-alert-caller-label').textContent = alert.callerLabel || 'Unit Callsign';
+        document.getElementById('radio-alert-caller').textContent = alert.callerDisplay
+          ? alert.callerDisplay
+          : `${alert.callerName} — ${alert.quadrant}`;
 
         const statusBadgeEl = document.getElementById('radio-alert-status-badge');
         statusBadgeEl.className = style.badge;
@@ -2737,7 +2832,17 @@
           metaBadgeEl.className = 'hidden';
         }
 
-        document.getElementById('radio-alert-body').textContent = `"${alert.message}"`;
+        const wxBannerEl = document.getElementById('radio-alert-wx-banner');
+        if (alert.weatherBanner) {
+          wxBannerEl.className = style.wxBanner;
+          wxBannerEl.textContent = alert.weatherBanner;
+        } else {
+          wxBannerEl.className = 'hidden';
+        }
+
+        document.getElementById('radio-alert-body').textContent = alert.rawBody
+          ? alert.message
+          : `"${alert.message}"`;
         updateRadioAlertQueuePill();
 
         const actionsEl = document.getElementById('radio-alert-actions');
@@ -3105,8 +3210,12 @@
         if (!missionState.weatherShifted && missionState.minutesElapsed >= missionState.weatherShiftMinute) {
           missionState.currentWeather = missionState.forecastWeather;
           missionState.weatherShifted = true;
+          eventOccurred = true;
           eventLogs.push(
             `Weather shift: ${missionState.currentWeather.icon} ${missionState.currentWeather.name} (${missionState.currentWeather.effectText}).`
+          );
+          radioAlerts.push(
+            generateWeatherAlert(missionState.currentWeather, missionState.report?.location)
           );
         }
 
