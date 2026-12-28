@@ -1,4 +1,5 @@
 import {
+  CONFIG,
   SCREENS,
   HQ_TIERS,
   EQUIPMENT_CATALOG,
@@ -98,6 +99,32 @@ export function renderHqHub() {
   if (compBadge) {
     const count = state.dispatchReports.length;
     compBadge.textContent = `${count} Report${count === 1 ? '' : 's'}`;
+  }
+
+  // Agency Oversight Standing / Strike Warning Pill
+  const strikes = state.commanderState.consecutiveFailures || 0;
+  const maxStrikes = CONFIG.MAX_CONSECUTIVE_FAILURES || 4;
+  const strikePill = document.getElementById('hq-strike-pill');
+  const strikeDot = document.getElementById('hq-strike-dot');
+  const strikeText = document.getElementById('hq-strike-text');
+  const inspectHint = document.getElementById('hq-inspect-hint');
+  if (strikePill && strikeDot && strikeText) {
+    if (strikes > 0) {
+      const isCritical = strikes >= 3;
+      strikePill.className = isCritical
+        ? 'inline-flex items-center gap-1.5 text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-rose-950/85 border-rose-500/70 text-rose-200 shrink-0'
+        : 'inline-flex items-center gap-1.5 text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-amber-950/85 border-amber-500/65 text-amber-300 shrink-0';
+      strikeDot.className = isCritical
+        ? 'w-1.5 h-1.5 rounded-full bg-rose-400 animate-pulse'
+        : 'w-1.5 h-1.5 rounded-full bg-amber-400';
+      strikeText.textContent = isCritical
+        ? `FINAL WARNING: ${strikes}/${maxStrikes} STRIKES`
+        : `AGENCY WARNING: ${strikes}/${maxStrikes} STRIKES`;
+      if (inspectHint) inspectHint.classList.add('hidden');
+    } else {
+      strikePill.classList.add('hidden');
+      if (inspectHint) inspectHint.classList.remove('hidden');
+    }
   }
 
   renderLoadoutStrip('hq-loadout-strip', false);
@@ -1117,9 +1144,28 @@ export function renderRadioModal() {
 }
 
 /**
- * Renders the After-Action Debrief screen (supports Full, Partial, and Failed outcomes).
+ * Renders the After-Action Debrief screen including the Cause-Aware Agency Administrator
+ * Review card, escalating failure strike breakdown, and Termination CTA on Strike 4.
  */
-export function renderDebriefScreen(outcome, reason, pay, inf) {
+export function renderDebriefScreen(summary) {
+  const {
+    outcome,
+    reason,
+    pay,
+    fineAmount = 0,
+    netPay = pay,
+    infDelta = 0,
+    strikes = 0,
+    maxStrikes = CONFIG.MAX_CONSECUTIVE_FAILURES || 4,
+    brokeStreak = false,
+    adminBadge = 'COMMENDATION',
+    adminTone = 'emerald',
+    adminQuote = '',
+    penaltyNotes = [],
+    departedCrew = null,
+    terminated = false
+  } = summary;
+
   const banner = document.getElementById('debrief-banner');
   const badge = document.getElementById('debrief-badge');
   const title = document.getElementById('debrief-title');
@@ -1168,10 +1214,133 @@ export function renderDebriefScreen(outcome, reason, pay, inf) {
         : `The ${windowStr} survival window at ${rep.location} expired before anyone could be rescued.`;
   }
 
-  document.getElementById('debrief-pay').textContent = `+$${pay}`;
-  document.getElementById('debrief-inf').textContent = `+${inf}`;
+  // Agency Administrator Review Card
+  const adminToneStyles = {
+    emerald: {
+      card: 'bg-[#131e1b] border border-emerald-700/60 rounded-2xl p-4 space-y-2.5 shadow-lg',
+      badge: 'text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-emerald-950/80 border-emerald-500/50 text-emerald-300',
+      quote: 'text-xs text-slate-200 leading-relaxed italic border-l-2 border-emerald-500/70 pl-3'
+    },
+    amber: {
+      card: 'bg-[#1d1912] border border-amber-600/60 rounded-2xl p-4 space-y-2.5 shadow-lg',
+      badge: 'text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-amber-950/80 border-amber-500/50 text-amber-300',
+      quote: 'text-xs text-slate-200 leading-relaxed italic border-l-2 border-amber-500/70 pl-3'
+    },
+    rose: {
+      card: 'bg-[#1f1317] border border-rose-600/70 rounded-2xl p-4 space-y-2.5 shadow-lg',
+      badge: 'text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-rose-950/85 border-rose-500/60 text-rose-200',
+      quote: 'text-xs text-slate-200 leading-relaxed italic border-l-2 border-rose-500/70 pl-3'
+    }
+  };
+  const tStyle = adminToneStyles[adminTone] || adminToneStyles.amber;
+
+  document.getElementById('debrief-admin-card').className = tStyle.card;
+  document.getElementById('debrief-admin-sub').textContent = `${state.commanderState.townName} SAR Oversight`;
+
+  const adminBadgeEl = document.getElementById('debrief-admin-badge');
+  adminBadgeEl.className = tStyle.badge;
+  adminBadgeEl.textContent = adminBadge;
+
+  const strikePillEl = document.getElementById('debrief-strike-pill');
+  if (brokeStreak) {
+    strikePillEl.className = 'text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-950/80 border border-emerald-600/60 text-emerald-300';
+    strikePillEl.textContent = 'STREAK CLEARED';
+  } else if (strikes > 0) {
+    strikePillEl.className = strikes >= 3
+      ? 'text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-rose-950/80 border border-rose-500/60 text-rose-200'
+      : 'text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-amber-950/80 border border-amber-500/60 text-amber-300';
+    strikePillEl.textContent = `STRIKE ${strikes}/${maxStrikes}`;
+  } else {
+    strikePillEl.className = 'hidden';
+  }
+
+  const quoteEl = document.getElementById('debrief-admin-quote');
+  quoteEl.className = tStyle.quote;
+  quoteEl.textContent = `"${adminQuote}"`;
+
+  const penaltyBoxEl = document.getElementById('debrief-penalty-box');
+  if (Array.isArray(penaltyNotes) && penaltyNotes.length > 0) {
+    penaltyBoxEl.classList.remove('hidden');
+    penaltyBoxEl.innerHTML = penaltyNotes
+      .map((note) => `<div class="flex items-start gap-1.5"><span class="text-rose-400 shrink-0">&bull;</span><span>${note}</span></div>`)
+      .join('');
+  } else {
+    penaltyBoxEl.classList.add('hidden');
+    penaltyBoxEl.innerHTML = '';
+  }
+
+  // Stats Grid (Net Funds with itemized fine if applicable, plus Influence delta)
+  const payEl = document.getElementById('debrief-pay');
+  const paySubEl = document.getElementById('debrief-pay-sub');
+  if (netPay >= 0) {
+    payEl.textContent = `+$${netPay.toLocaleString()}`;
+    payEl.className = 'text-xl font-mono-tac font-extrabold text-emerald-400 mt-0.5';
+  } else {
+    payEl.textContent = `-$${Math.abs(netPay).toLocaleString()}`;
+    payEl.className = 'text-xl font-mono-tac font-extrabold text-rose-400 mt-0.5';
+  }
+  if (fineAmount > 0) {
+    paySubEl.textContent = `Stipend +$${pay.toLocaleString()} • Fine -$${fineAmount.toLocaleString()}`;
+    paySubEl.classList.remove('hidden');
+  } else {
+    paySubEl.textContent = '';
+    paySubEl.classList.add('hidden');
+  }
+
+  const infEl = document.getElementById('debrief-inf');
+  if (infDelta > 0) {
+    infEl.textContent = `+${infDelta}`;
+    infEl.className = 'text-xl font-mono-tac font-extrabold text-amber-400 mt-0.5';
+  } else if (infDelta < 0) {
+    infEl.textContent = `${infDelta}`;
+    infEl.className = 'text-xl font-mono-tac font-extrabold text-rose-400 mt-0.5';
+  } else {
+    infEl.textContent = '0';
+    infEl.className = 'text-xl font-mono-tac font-extrabold text-slate-400 mt-0.5';
+  }
+
   document.getElementById('debrief-hours').textContent = elapsedStr;
   document.getElementById('debrief-cleared').textContent = `${state.missionState.clearedCount} / ${state.missionState.tiles.length}`;
+
+  // Footer Note & Primary CTA Button
+  const footerNoteEl = document.getElementById('debrief-footer-note');
+  const btnReturn = document.getElementById('btn-return-dispatch');
+  if (terminated) {
+    footerNoteEl.textContent = 'Command commission revoked by County SAR Oversight.';
+    footerNoteEl.className = 'text-center text-[11px] font-mono-tac text-rose-300 font-semibold';
+    btnReturn.textContent = 'View Termination Notice';
+    btnReturn.className = 'w-full py-3.5 rounded-xl text-base uppercase tracking-wide font-extrabold bg-rose-600 hover:bg-rose-500 text-white shadow-lg shadow-rose-950/50 active:scale-[0.98] transition';
+  } else {
+    footerNoteEl.textContent = departedCrew
+      ? `${departedCrew.name} left the roster. Remaining crew rested & progress auto-saved.`
+      : 'Volunteers rested & cleared for next dispatch. Progress auto-saved.';
+    footerNoteEl.className = 'text-center text-[11px] font-mono-tac text-slate-400';
+    btnReturn.textContent = 'Return to Operations HQ';
+    btnReturn.className = 'btn-primary w-full py-3.5 rounded-xl text-base uppercase tracking-wide';
+  }
+}
+
+/**
+ * Renders the Game Over — Command Termination Notice screen with career service record.
+ */
+export function renderGameOverScreen() {
+  const cmd = state.commanderState;
+  const debrief = state.lastDebrief;
+  if (!cmd) return;
+
+  const noticeText = debrief?.terminationNotice
+    || `Effective immediately, the County SAR Oversight Board has revoked the commission of Incident Commander ${cmd.commanderName} for ${cmd.townName} following four consecutive failed operations.`;
+
+  document.getElementById('gameover-notice-text').textContent = noticeText;
+  document.getElementById('gameover-signature').textContent = `— Agency Administrator, ${cmd.townName} County SAR Oversight`;
+  document.getElementById('gameover-commander').textContent = cmd.commanderName;
+  document.getElementById('gameover-town').textContent = cmd.townName;
+  document.getElementById('gameover-rank').textContent = cmd.rank || getCommanderRank(cmd.influence).title;
+  document.getElementById('gameover-hq-tier').textContent = `Level ${cmd.station?.level || 1} — ${cmd.station?.name || 'Small Operations Shack'}`;
+  document.getElementById('gameover-missions').textContent = `${cmd.missionsCompleted || 0} Won / ${cmd.missionsFailed || 0} Failed`;
+  document.getElementById('gameover-patients').textContent = String(cmd.patientsRescued || 0);
+  document.getElementById('gameover-money').textContent = `$${(cmd.money || 0).toLocaleString()}`;
+  document.getElementById('gameover-influence').textContent = String(cmd.influence || 0);
 }
 
 /**

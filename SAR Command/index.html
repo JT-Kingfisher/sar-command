@@ -163,9 +163,13 @@
       </header>
 
       <!-- HQ Header Strip -->
-      <div class="px-4 py-2 flex items-center justify-between bg-[#11161c] border-b border-slate-800/80 shrink-0">
-        <span class="text-[11px] font-mono-tac uppercase tracking-wider text-amber-400 font-bold">OPERATIONS HQ // INTERIOR</span>
-        <span class="text-[11px] font-mono-tac text-slate-400">Tap a station to inspect</span>
+      <div class="px-4 py-2 flex items-center justify-between gap-2 bg-[#11161c] border-b border-slate-800/80 shrink-0">
+        <span class="text-[11px] font-mono-tac uppercase tracking-wider text-amber-400 font-bold truncate">OPERATIONS HQ // INTERIOR</span>
+        <span id="hq-strike-pill" class="hidden inline-flex items-center gap-1.5 text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-amber-950/80 border-amber-500/60 text-amber-300 shrink-0">
+          <span id="hq-strike-dot" class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
+          <span id="hq-strike-text">AGENCY WARNING: 1/4 STRIKES</span>
+        </span>
+        <span id="hq-inspect-hint" class="text-[11px] font-mono-tac text-slate-400 shrink-0">Tap a station to inspect</span>
       </div>
 
       <!-- Compact Owned Equipment & Vehicle Loadout Strip -->
@@ -592,11 +596,38 @@
           </p>
         </div>
 
+        <!-- Agency Administrator Review Card -->
+        <div id="debrief-admin-card" class="bg-[#151c24] border border-slate-700 rounded-2xl p-4 space-y-2.5 shadow-lg">
+          <div class="flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-[9px] font-mono-tac uppercase tracking-widest text-slate-400">Agency Administrator Review</div>
+              <div id="debrief-admin-sub" class="text-xs font-extrabold text-white truncate">County SAR Oversight</div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span id="debrief-strike-pill" class="hidden text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-amber-300">
+                STRIKE 1/4
+              </span>
+              <span id="debrief-admin-badge" class="text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-emerald-950/70 border-emerald-500/50 text-emerald-300">
+                COMMENDATION
+              </span>
+            </div>
+          </div>
+
+          <p id="debrief-admin-quote" class="text-xs text-slate-200 leading-relaxed italic border-l-2 border-slate-700 pl-3">
+            &ldquo;Clean extraction and decisive field dispatch.&rdquo;
+          </p>
+
+          <div id="debrief-penalty-box" class="hidden bg-[#0e141a] border border-rose-900/60 rounded-xl p-2.5 space-y-1 text-[11px] font-mono-tac text-rose-200 leading-snug">
+            <!-- Populated dynamically when failure penalties apply -->
+          </div>
+        </div>
+
         <!-- Stats Grid -->
         <div class="grid grid-cols-2 gap-2.5">
           <div class="bg-[#19212a] border border-slate-800 rounded-xl p-3.5">
-            <div class="text-[10px] font-mono-tac uppercase text-slate-400">Salary Earned</div>
+            <div class="text-[10px] font-mono-tac uppercase text-slate-400">Net Funds</div>
             <div id="debrief-pay" class="text-xl font-mono-tac font-extrabold text-emerald-400 mt-0.5">+$350</div>
+            <div id="debrief-pay-sub" class="hidden text-[10px] font-mono-tac text-rose-300 mt-0.5 leading-tight"></div>
           </div>
           <div class="bg-[#19212a] border border-slate-800 rounded-xl p-3.5">
             <div class="text-[10px] font-mono-tac uppercase text-slate-400">Influence</div>
@@ -612,13 +643,99 @@
           </div>
         </div>
 
-        <p class="text-center text-[11px] font-mono-tac text-slate-400">
+        <p id="debrief-footer-note" class="text-center text-[11px] font-mono-tac text-slate-400">
           Volunteers rested &amp; cleared for next dispatch. Progress auto-saved.
         </p>
 
         <button id="btn-return-dispatch" class="btn-primary w-full py-3.5 rounded-xl text-base uppercase tracking-wide">
           Return to Operations HQ
         </button>
+      </div>
+    </section>
+
+    <!-- =========================================================
+         SCREEN 6: GAME OVER — COMMAND TERMINATION NOTICE
+         ========================================================= -->
+    <section id="screen-gameover" class="hidden flex-1 flex flex-col p-5 scroll-area bg-gradient-to-b from-[#1e1014] via-[#11161c] to-[#0b0f14]">
+      <div class="my-auto space-y-4">
+        <!-- Official Termination Notice Banner -->
+        <div class="bg-rose-950/45 border border-rose-600/70 rounded-2xl p-4 space-y-3 shadow-2xl">
+          <div class="flex items-center justify-between gap-2 pb-2 border-b border-rose-800/60">
+            <span class="text-[10px] font-mono-tac font-bold uppercase tracking-widest text-rose-300">
+              COUNTY SAR OVERSIGHT // ORDER OF REMOVAL
+            </span>
+            <span class="text-[9px] font-mono-tac font-bold uppercase px-2 py-0.5 rounded bg-rose-500/20 text-rose-200 border border-rose-500/50 shrink-0">
+              4/4 STRIKES
+            </span>
+          </div>
+
+          <div class="text-center">
+            <h2 class="text-2xl font-extrabold text-white tracking-tight">Command Terminated</h2>
+            <p class="text-[11px] font-mono-tac uppercase tracking-wider text-rose-300/90 mt-0.5">
+              Official Termination Notice
+            </p>
+          </div>
+
+          <div class="bg-[#0d1217]/90 border border-rose-900/60 rounded-xl p-3.5 space-y-2">
+            <p id="gameover-notice-text" class="text-xs text-slate-200 leading-relaxed">
+              Effective immediately, the County SAR Oversight Board has revoked your commission following four consecutive failed operations.
+            </p>
+            <p id="gameover-signature" class="text-[10px] font-mono-tac text-rose-300/90 text-right">
+              &mdash; Agency Administrator, County SAR Oversight
+            </p>
+          </div>
+        </div>
+
+        <!-- Career Service Record -->
+        <div class="bg-[#161e27] border border-slate-800 rounded-2xl p-4 space-y-3">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-mono-tac uppercase tracking-widest text-slate-400 font-bold">Career Service Record</span>
+            <span id="gameover-rank" class="text-[10px] font-mono-tac font-bold uppercase px-2 py-0.5 rounded bg-slate-800 text-slate-200 border border-slate-700">
+              Volunteer Lead
+            </span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2.5 text-xs">
+            <div class="bg-[#0f141a] border border-slate-800/90 rounded-xl p-2.5">
+              <div class="text-[9px] font-mono-tac uppercase text-slate-500">Commander</div>
+              <div id="gameover-commander" class="font-bold text-white truncate mt-0.5">Commander</div>
+            </div>
+            <div class="bg-[#0f141a] border border-slate-800/90 rounded-xl p-2.5">
+              <div class="text-[9px] font-mono-tac uppercase text-slate-500">Town Unit</div>
+              <div id="gameover-town" class="font-bold text-white truncate mt-0.5">Alder Pass</div>
+            </div>
+            <div class="bg-[#0f141a] border border-slate-800/90 rounded-xl p-2.5 col-span-2">
+              <div class="text-[9px] font-mono-tac uppercase text-slate-500">HQ Tier Reached</div>
+              <div id="gameover-hq-tier" class="font-mono-tac font-bold text-amber-300 truncate mt-0.5">Level 1 — Small Operations Shack</div>
+            </div>
+            <div class="bg-[#0f141a] border border-slate-800/90 rounded-xl p-2.5">
+              <div class="text-[9px] font-mono-tac uppercase text-slate-500">Missions (Won / Lost)</div>
+              <div id="gameover-missions" class="font-mono-tac font-bold text-white mt-0.5">0 / 4</div>
+            </div>
+            <div class="bg-[#0f141a] border border-slate-800/90 rounded-xl p-2.5">
+              <div class="text-[9px] font-mono-tac uppercase text-slate-500">Patients Rescued</div>
+              <div id="gameover-patients" class="font-mono-tac font-bold text-emerald-400 mt-0.5">0</div>
+            </div>
+            <div class="bg-[#0f141a] border border-slate-800/90 rounded-xl p-2.5">
+              <div class="text-[9px] font-mono-tac uppercase text-slate-500">Final Funds</div>
+              <div id="gameover-money" class="font-mono-tac font-bold text-emerald-400 mt-0.5">$0</div>
+            </div>
+            <div class="bg-[#0f141a] border border-slate-800/90 rounded-xl p-2.5">
+              <div class="text-[9px] font-mono-tac uppercase text-slate-500">Final Influence</div>
+              <div id="gameover-influence" class="font-mono-tac font-bold text-amber-400 mt-0.5">0</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Game Over Actions -->
+        <div class="space-y-2.5 pt-1">
+          <button id="btn-gameover-new" type="button" class="btn-primary w-full py-3.5 rounded-xl text-base uppercase tracking-wide">
+            Start New Command
+          </button>
+          <button id="btn-gameover-title" type="button" class="btn-secondary w-full py-3 rounded-xl text-sm">
+            Return to Title
+          </button>
+        </div>
       </div>
     </section>
 
@@ -686,6 +803,16 @@
           <div>
             <h4 class="text-amber-400 font-mono-tac uppercase font-bold mb-1">7. Regional Director &amp; Multi-Casualty Missions</h4>
             <p>As your Influence grows, your <strong>Commander Rank</strong> advances from <em>Volunteer Lead</em> &rarr; <em>Operations Chief</em> &rarr; <em>County Coordinator</em> &rarr; <em>Regional Director</em>, unlocking high-paying <strong>Regional Emergencies</strong> (5x5 and 6x6 grids with 2–3 independently timed patients). Saving some patients awards a <strong>Partial Success</strong> payout; saving everyone earns the full Regional reward.</p>
+          </div>
+          <div>
+            <h4 class="text-amber-400 font-mono-tac uppercase font-bold mb-1">8. Agency Oversight &amp; 4-Strike Policy</h4>
+            <p>After every call, your town's <strong>Agency Administrator</strong> reviews your outcome (timely rescues, missed survival windows, or field safety incidents). Full successes reset your strike count to <strong>0</strong>, and partial rescues hold it steady—but consecutive full failures (0 patients saved) escalate across <strong>4 strikes</strong>:</p>
+            <ul class="list-disc pl-4 mt-1.5 space-y-1 text-slate-300">
+              <li><strong>Strike 1:</strong> Formal warning on file and minor Influence dip.</li>
+              <li><strong>Strike 2:</strong> Agency Oversight Fine deducted from unit funds plus sharper Influence loss.</li>
+              <li><strong>Strike 3:</strong> Crew Morale Crisis—one crew member resigns (or a Probation Fine &amp; Final Warning if you only have 1 crew member left).</li>
+              <li><strong>Strike 4:</strong> Your commission is revoked (<strong>Command Terminated / Game Over</strong>).</li>
+            </ul>
           </div>
         </div>
       </div>

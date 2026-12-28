@@ -6,6 +6,7 @@ import {
   COUNTY_AGENCIES,
   PULLOUT_FUNNY_CHANCE_BY_RISK,
   RADIO_PULLOUT_STORIES,
+  AGENCY_ADMIN_REVIEWS,
   getCommanderRank,
   randInt,
   pick,
@@ -14,6 +15,7 @@ import {
 import {
   state,
   saveGame,
+  clearSavedGame,
   hasEquipment,
   generateIncidentReport
 } from './state.js';
@@ -833,7 +835,9 @@ export function toggleExecuteMission() {
 }
 
 /**
- * Finalizes the mission (full, partial, or fail), updates Commander State, auto-saves, and opens Debrief.
+ * Finalizes the mission (full, partial, or fail), tracks outcomeReason and consecutive
+ * failure strikes, applies escalating Agency penalties, saves (or clears on termination),
+ * and opens the After-Action Debrief.
  */
 export function endMission(outcomeOrBool, reason) {
   stopExecutionLoop();
@@ -844,37 +848,42 @@ export function endMission(outcomeOrBool, reason) {
   const totalPatients = Math.max(1, patients.length);
   const rescuedCount = patients.filter((p) => p.status === 'rescued').length;
 
+  const outcomeReason = outcome === 'full'
+    ? 'full_success'
+    : outcome === 'partial'
+      ? 'partial_success'
+      : reason === 'injured'
+        ? 'crew_sidelined'
+        : 'timer_expired';
+
+  const cmd = state.commanderState;
+  const previousStreak = cmd.consecutiveFailures || 0;
+  const maxStrikes = CONFIG.MAX_CONSECUTIVE_FAILURES || 4;
+  const stationLvl = cmd.station?.level || 1;
+
+  cmd.patientsRescued = (cmd.patientsRescued || 0) + rescuedCount;
+
   let pay = rep.failPay;
   let inf = 0;
 
   if (outcome === 'full') {
     pay = rep.successPay;
     inf = rep.influenceReward;
+    cmd.missionsCompleted = (cmd.missionsCompleted || 0) + 1;
+    cmd.consecutiveFailures = 0;
   } else if (outcome === 'partial' && rescuedCount > 0) {
     const ratio = rescuedCount / totalPatients;
     pay = Math.round((rep.failPay + (rep.successPay - rep.failPay) * ratio) / 10) * 10;
     inf = Math.max(1, Math.round(rep.influenceReward * ratio));
+    cmd.missionsCompleted = (cmd.missionsCompleted || 0) + 1;
+    // Partial success holds consecutiveFailures steady (no increment, no reset)
+  } else {
+    cmd.missionsFailed = (cmd.missionsFailed || 0) + 1;
+    cmd.consecutiveFailures = Math.min(maxStrikes, previousStreak + 1);
   }
 
-  state.commanderState.money += pay;
-  state.commanderState.influence += inf;
-  state.commanderState.rank = getCommanderRank(state.commanderState.influence).title;
-  if (state.commanderState.agencies && typeof state.commanderState.agencies === 'object') {
-    COUNTY_AGENCIES.forEach((def) => {
-      if (!state.commanderState.agencies[def.key]) {
-        state.commanderState.agencies[def.key] = { influence: 0, priority: false };
-      }
-      state.commanderState.agencies[def.key].influence = Math.max(
-        state.commanderState.agencies[def.key].influence || 0,
-        state.commanderState.influence
-      );
-      if (state.commanderState.influence >= def.threshold) {
-        state.commanderState.agencies[def.key].priority = true;
-      }
-    });
-  }
-
-  state.commanderState.roster.forEach((v) => {
+  // Reset field crew statuses before evaluating Strike 3 departures
+  cmd.roster.forEach((v) => {
     v.status = 'ready';
     v.assignedTileId = null;
     v.location = 'HQ';
@@ -885,12 +894,159 @@ export function endMission(outcomeOrBool, reason) {
   });
   state.pendingAssignment = null;
 
+  cmd.money = Math.max(0, (cmd.money || 0) + pay);
+
+  const strikes = cmd.consecutiveFailures || 0;
+  let fineAmount = 0;
+  let infDelta = inf;
+  let departedCrew = null;
+  let nearWalkoutCrew = null;
+  let terminated = false;
+  const penaltyNotes = [];
+
+  if (outcome === 'full' || (outcome === 'partial' && rescuedCount > 0)) {
+    cmd.influence = Math.max(0, (cmd.influence || 0) + inf);
+  } else {
+    // Escalating 4-strike consecutive failure consequences
+    if (strikes === 1) {
+      const infLoss = Math.min(cmd.influence || 0, 1);
+      cmd.influence = Math.max(0, (cmd.influence || 0) - infLoss);
+      infDelta = -infLoss;
+      penaltyNotes.push('Strike 1 of 4: Formal Agency warning placed on your command file.');
+      if (infLoss > 0) penaltyNotes.push(`-${infLoss} Influence (Agency confidence dip).`);
+    } else if (strikes === 2) {
+      const rawFine = 150 + (stationLvl - 1) * 100;
+      fineAmount = Math.min(cmd.money, rawFine);
+      cmd.money = Math.max(0, cmd.money - fineAmount);
+      const infLoss = Math.min(cmd.influence || 0, 2);
+      cmd.influence = Math.max(0, (cmd.influence || 0) - infLoss);
+      infDelta = -infLoss;
+      penaltyNotes.push(
+        fineAmount > 0
+          ? `Strike 2 of 4: Agency Oversight Fine (-$${fineAmount.toLocaleString()}) deducted from unit funds.`
+          : 'Strike 2 of 4: Agency Oversight Fine levied (unit funds already depleted at $0).'
+      );
+      if (infLoss > 0) penaltyNotes.push(`-${infLoss} Influence (oversight penalty).`);
+    } else if (strikes === 3) {
+      if (cmd.roster.length > 1) {
+        const volPool = cmd.roster.filter((m) => m.type !== 'employee');
+        const quitter = volPool.length > 0 ? pick(volPool) : pick(cmd.roster);
+        cmd.roster = cmd.roster.filter((m) => m.id !== quitter.id);
+        departedCrew = {
+          name: quitter.name,
+          role: quitter.type === 'employee' ? (quitter.role || 'SAR Specialist') : 'Local Volunteer'
+        };
+        const infLoss = Math.min(cmd.influence || 0, 2);
+        cmd.influence = Math.max(0, (cmd.influence || 0) - infLoss);
+        infDelta = -infLoss;
+        penaltyNotes.push(`Strike 3 of 4 (Morale Crisis): ${departedCrew.name} (${departedCrew.role}) resigned and walked off the roster.`);
+        if (infLoss > 0) penaltyNotes.push(`-${infLoss} Influence (roster morale breakdown).`);
+      } else {
+        // Soft-lock safeguard: never drop roster to 0
+        nearWalkoutCrew = cmd.roster[0]?.name || 'Your last volunteer';
+        const rawFine = 200 + (stationLvl - 1) * 100;
+        fineAmount = Math.min(cmd.money, rawFine);
+        cmd.money = Math.max(0, cmd.money - fineAmount);
+        const infLoss = Math.min(cmd.influence || 0, 3);
+        cmd.influence = Math.max(0, (cmd.influence || 0) - infLoss);
+        infDelta = -infLoss;
+        penaltyNotes.push(
+          `Strike 3 of 4 (Final Warning): ${nearWalkoutCrew} nearly walked out over safety concerns. Agency Probation Fine (-$${fineAmount.toLocaleString()}) deducted.`
+        );
+        if (infLoss > 0) penaltyNotes.push(`-${infLoss} Influence (probation penalty).`);
+      }
+    } else if (strikes >= maxStrikes) {
+      terminated = true;
+      const infLoss = Math.min(cmd.influence || 0, 4);
+      cmd.influence = Math.max(0, (cmd.influence || 0) - infLoss);
+      infDelta = -infLoss;
+      penaltyNotes.push(`Strike ${maxStrikes} of ${maxStrikes}: County SAR Oversight Board has permanently revoked your command.`);
+    }
+  }
+
+  cmd.rank = getCommanderRank(cmd.influence).title;
+  if (cmd.agencies && typeof cmd.agencies === 'object') {
+    COUNTY_AGENCIES.forEach((def) => {
+      if (!cmd.agencies[def.key]) {
+        cmd.agencies[def.key] = { influence: 0, priority: false };
+      }
+      cmd.agencies[def.key].influence = Math.max(
+        cmd.agencies[def.key].influence || 0,
+        cmd.influence
+      );
+      if (cmd.influence >= def.threshold) {
+        cmd.agencies[def.key].priority = true;
+      }
+    });
+  }
+
   state.dispatchReports = state.dispatchReports.filter((r) => r.id !== rep.id);
   while (state.dispatchReports.length < CONFIG.DISPATCH_COUNT) {
     state.dispatchReports.push(generateIncidentReport());
   }
 
-  saveGame(false);
-  renderDebriefScreen(outcome, reason, pay, inf);
+  const brokeStreak = outcomeReason === 'full_success' && previousStreak > 0;
+  const reviewContext = {
+    townName: cmd.townName,
+    commanderName: cmd.commanderName,
+    rescuedCount,
+    totalPatients,
+    repType: rep.type,
+    location: rep.location,
+    previousStreak,
+    outcomeReason
+  };
+
+  const reviewPool = brokeStreak
+    ? AGENCY_ADMIN_REVIEWS.streak_broken
+    : (AGENCY_ADMIN_REVIEWS[outcomeReason] || AGENCY_ADMIN_REVIEWS.timer_expired);
+  const adminQuote = pick(reviewPool)(reviewContext);
+  const terminationNotice = terminated
+    ? pick(AGENCY_ADMIN_REVIEWS.termination)(reviewContext)
+    : null;
+
+  let adminBadge = 'COMMENDATION';
+  let adminTone = 'emerald';
+  if (outcomeReason === 'partial_success') {
+    adminBadge = 'OPERATIONAL CAUTION';
+    adminTone = 'amber';
+  } else if (terminated) {
+    adminBadge = 'TERMINATION NOTICE';
+    adminTone = 'rose';
+  } else if (outcome === 'fail') {
+    adminBadge = strikes >= 3 ? 'FINAL WARNING' : 'FORMAL REPRIMAND';
+    adminTone = strikes >= 3 ? 'rose' : 'amber';
+  }
+
+  const debriefSummary = {
+    outcome,
+    reason,
+    outcomeReason,
+    pay,
+    fineAmount,
+    netPay: pay - fineAmount,
+    infDelta,
+    previousStreak,
+    strikes,
+    maxStrikes,
+    brokeStreak,
+    adminBadge,
+    adminTone,
+    adminQuote,
+    penaltyNotes,
+    departedCrew,
+    nearWalkoutCrew,
+    terminated,
+    terminationNotice
+  };
+  state.lastDebrief = debriefSummary;
+
+  if (terminated) {
+    clearSavedGame();
+  } else {
+    saveGame(false);
+  }
+
+  renderDebriefScreen(debriefSummary);
   showScreen('screen-debrief');
 }

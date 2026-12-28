@@ -4,9 +4,10 @@
 export const CONFIG = {
   MINUTES_PER_TICK: 1,
   TICK_INTERVAL_MS: 24,
-  SAVE_VERSION: 2,
+  SAVE_VERSION: 3,
   STORAGE_KEY: 'sar_command_save_v1',
-  DISPATCH_COUNT: 3
+  DISPATCH_COUNT: 3,
+  MAX_CONSECUTIVE_FAILURES: 4
 };
 
 // Commander Rank progression based on Influence
@@ -533,5 +534,50 @@ export const ROW_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 export const SCREENS = [
   'screen-start', 'screen-intro', 'screen-hq', 'screen-roster',
   'screen-upgrades', 'screen-agencies', 'screen-dispatch',
-  'screen-search', 'screen-debrief'
+  'screen-search', 'screen-debrief', 'screen-gameover'
 ];
+
+// Cause-Aware Agency Administrator Review Message Pools (Phase 1)
+export const AGENCY_ADMIN_REVIEWS = {
+  full_success: [
+    ({ townName, totalPatients, repType }) => totalPatients > 1
+      ? `Outstanding multi-casualty coordination out there. Getting all ${totalPatients} subjects out alive on a ${repType} call reflects well on the entire ${townName} unit.`
+      : `Clean extraction and decisive field dispatch. The county board is taking notice of how reliably ${townName} SAR closes out calls.`,
+    ({ townName, location }) => `Well executed at ${location}. Fast mobilization, disciplined grid coverage, and everyone came home upright—that is the standard we expect in ${townName}.`,
+    ({ townName, totalPatients }) => totalPatients > 1
+      ? `Pulling ${totalPatients} patients off that ridge before their survival windows closed took real command judgment. Keep setting the pace for ${townName}.`
+      : `Solid work from start to finish. Your crew stayed ahead of the clock and delivered a textbook rescue for ${townName}.`,
+    ({ townName, repType }) => `Strong response on that ${repType} incident. Results like this make it much easier to defend ${townName} SAR's funding at county meetings.`
+  ],
+  streak_broken: [
+    ({ townName, previousStreak }) => `That is the turnaround ${townName} needed. Breaking a ${previousStreak}-mission losing streak with a clean rescue restores real confidence in your command.`,
+    ({ townName }) => `Relief across the county office today. You stopped the slide, steadied the roster, and reminded ${townName} what this unit is capable of.`,
+    ({ townName, location }) => `About time we had good news out of ${location}. That rescue clears your standing with the Agency—do not let ${townName} slip back into old habits.`
+  ],
+  partial_success: [
+    ({ townName, rescuedCount, totalPatients }) => `You brought ${rescuedCount} of ${totalPatients} home, and those families owe your crew everything. Still, losing anyone in ${townName}'s sector means we need tighter dispatch discipline—no strike added, consider this an operational caution.`,
+    ({ townName, location }) => `Saving lives at ${location} kept this from becoming a formal failure, but a partial extraction is never the goal. Tighten your routing and intel work before the next multi-casualty call in ${townName}.`,
+    ({ townName, rescuedCount, totalPatients }) => `Mixed marks on this file: ${rescuedCount} saved out of ${totalPatients}. I am holding your strike count steady out of respect for the lives recovered, but ${townName} expects tighter execution next time.`
+  ],
+  timer_expired: [
+    ({ townName, location }) => `We ran out of clock at ${location}, and a family in ${townName} paid the price. The Agency expects faster mobilization, sharper intel use, and less wasted transit time.`,
+    ({ townName, repType }) => `Too slow on a time-critical ${repType} call. Hesitation and inefficient quadrant coverage cost us the survival window—${townName} needs a commander who stays ahead of the timer.`,
+    ({ townName, location }) => `Unacceptable turnaround at ${location}. The survival clock does not wait for guesswork; tighten your search grid priorities immediately or oversight will step in.`,
+    ({ townName }) => `Another missed survival window puts serious pressure on my desk. County leadership funds ${townName} SAR for rapid results, not late arrivals.`
+  ],
+  crew_sidelined: [
+    ({ townName, location }) => `Sending every responder at ${location} into hazards until the whole roster is sidelined is a command failure. Audit your crew capability ratings and risk exposure before deploying ${townName} personnel again.`,
+    ({ townName, repType }) => `I am looking at an empty field line and a full injury report from that ${repType} call. High-risk terrain demands proper gear, Fire support, or seasoned specialists—not reckless assignments.`,
+    ({ townName }) => `Your volunteers trust you to bring them back in one piece. Burning through the entire ${townName} crew in hazardous quadrants raises serious questions about field safety and readiness.`,
+    ({ townName, location }) => `Zero patients recovered and every searcher pulled out of ${location}. The Agency cannot tolerate avoidable crew casualties—get your safety protocol under control.`
+  ],
+  termination: [
+    ({ commanderName, townName, outcomeReason }) => outcomeReason === 'crew_sidelined'
+      ? `Effective immediately, the County SAR Oversight Board has revoked the commission of Incident Commander ${commanderName} for ${townName}. Four consecutive failed operations—culminating in a complete field safety breakdown—leave this office no choice but to relieve you of command.`
+      : `Effective immediately, the County SAR Oversight Board has revoked the commission of Incident Commander ${commanderName} for ${townName}. Four consecutive failed operations—ending in another missed survival window—demonstrate an inability to meet minimum operational standards.`,
+    ({ commanderName, townName }) => `Order of Removal — ${townName} SAR Unit: After four consecutive mission failures despite formal warnings, financial oversight penalties, and crew morale breakdowns, Incident Commander ${commanderName} is hereby relieved of duty effective immediately.`,
+    ({ commanderName, townName, outcomeReason }) => outcomeReason === 'crew_sidelined'
+      ? `This office can no longer put ${townName} volunteers at risk under your leadership. Following a fourth consecutive failure marked by total crew incapacitation, Commander ${commanderName}'s authority over ${townName} SAR is permanently terminated.`
+      : `Public trust in ${townName} Search & Rescue has reached a breaking point. Four straight failed calls have forced the Agency Administrator to terminate Commander ${commanderName}'s appointment effective immediately.`
+  ]
+};

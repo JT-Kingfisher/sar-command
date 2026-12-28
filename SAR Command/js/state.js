@@ -2,7 +2,6 @@ import {
   CONFIG,
   COMMANDER_RANKS,
   HQ_TIERS,
-  EQUIPMENT_CATALOG,
   SPECIALIST_TEMPLATES,
   COUNTY_AGENCIES,
   LOCATION_NAMES,
@@ -29,7 +28,8 @@ export const state = {
   pendingDismissId: null,
   radioAlertQueue: [],
   activeRadioAlert: null,
-  pendingMissionEnd: null
+  pendingMissionEnd: null,
+  lastDebrief: null
 };
 
 let toastNotifier = null;
@@ -66,6 +66,10 @@ export function createNewCommanderState(commanderName, townName) {
     rank: COMMANDER_RANKS[0].title,
     money: 0,
     influence: 0,
+    consecutiveFailures: 0,
+    missionsCompleted: 0,
+    missionsFailed: 0,
+    patientsRescued: 0,
     station: {
       name: 'Small Operations Shack',
       level: 1,
@@ -269,109 +273,54 @@ export function saveGame(showFeedback = false) {
   }
 }
 
+export function clearSavedGame() {
+  try {
+    localStorage.removeItem(CONFIG.STORAGE_KEY);
+  } catch (err) {
+    console.error('Clear save failed:', err);
+  }
+}
+
 export function loadSavedGame() {
   try {
     const raw = localStorage.getItem(CONFIG.STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    if (!parsed || !parsed.commanderName || !parsed.townName) return null;
 
-    parsed.saveVersion = CONFIG.SAVE_VERSION;
+    // Clean save versioning: reject and purge outdated or malformed saves
+    if (
+      !parsed ||
+      parsed.saveVersion !== CONFIG.SAVE_VERSION ||
+      !parsed.commanderName ||
+      !parsed.townName ||
+      !parsed.station ||
+      typeof parsed.station !== 'object' ||
+      !Array.isArray(parsed.roster) ||
+      parsed.roster.length === 0
+    ) {
+      clearSavedGame();
+      return null;
+    }
+
     parsed.money = Number.isFinite(Number(parsed.money)) ? Math.max(0, Math.round(Number(parsed.money))) : 0;
     parsed.influence = Number.isFinite(Number(parsed.influence)) ? Math.max(0, Math.round(Number(parsed.influence))) : 0;
+    parsed.consecutiveFailures = Number.isFinite(Number(parsed.consecutiveFailures))
+      ? Math.max(0, Math.min(CONFIG.MAX_CONSECUTIVE_FAILURES, Math.floor(Number(parsed.consecutiveFailures))))
+      : 0;
+    parsed.missionsCompleted = Number.isFinite(Number(parsed.missionsCompleted))
+      ? Math.max(0, Math.floor(Number(parsed.missionsCompleted)))
+      : 0;
+    parsed.missionsFailed = Number.isFinite(Number(parsed.missionsFailed))
+      ? Math.max(0, Math.floor(Number(parsed.missionsFailed)))
+      : 0;
+    parsed.patientsRescued = Number.isFinite(Number(parsed.patientsRescued))
+      ? Math.max(0, Math.floor(Number(parsed.patientsRescued)))
+      : 0;
     parsed.rank = getCommanderRank(parsed.influence).title;
 
-    // Migrate station data so level, vehicleBays, maxVolunteers, intelBonus, and name persist cleanly
-    if (!parsed.station || typeof parsed.station !== 'object') {
-      parsed.station = {
-        name: HQ_TIERS[0].name,
-        level: 1,
-        maxVolunteers: HQ_TIERS[0].maxVolunteers,
-        vehicleBays: HQ_TIERS[0].vehicleBays,
-        intelBonus: HQ_TIERS[0].intelBonus,
-        upgrades: []
-      };
-    } else {
-      const lvl = Math.max(1, Math.min(HQ_TIERS.length, Number(parsed.station.level) || 1));
-      const tier = HQ_TIERS.find((t) => t.level === lvl) || HQ_TIERS[0];
-      parsed.station.level = tier.level;
-      if (!parsed.station.name) parsed.station.name = tier.name;
-      if (typeof parsed.station.maxVolunteers !== 'number' || parsed.station.maxVolunteers < tier.maxVolunteers) {
-        parsed.station.maxVolunteers = tier.maxVolunteers;
-      }
-      if (typeof parsed.station.vehicleBays !== 'number' || parsed.station.vehicleBays < tier.vehicleBays) {
-        parsed.station.vehicleBays = tier.vehicleBays;
-      }
-      parsed.station.intelBonus = tier.intelBonus;
-      if (!Array.isArray(parsed.station.upgrades)) {
-        parsed.station.upgrades = [];
-      }
-    }
-
-    // Migrate roster & any legacy employee records cleanly
-    if (!Array.isArray(parsed.roster)) {
-      parsed.roster = [createVolunteer('vol-1'), createVolunteer('vol-2')];
-    }
-    if (!Array.isArray(parsed.employees)) {
-      parsed.employees = [];
-    } else if (parsed.employees.length > 0) {
-      const existingIds = new Set(parsed.roster.map((m) => m && m.id));
-      parsed.employees.forEach((emp) => {
-        if (!emp || typeof emp !== 'object') return;
-        const empId = emp.id || ('emp-' + Math.random().toString(36).slice(2, 9));
-        if (!existingIds.has(empId)) {
-          parsed.roster.push({ ...emp, id: empId, type: 'employee' });
-          existingIds.add(empId);
-        }
-      });
-      parsed.employees = [];
-    }
-
-    parsed.roster = parsed.roster
-      .filter((v) => v && typeof v === 'object')
-      .map((v, idx) => {
-        const isEmp = v.type === 'employee';
-        const stats = v.stats && typeof v.stats === 'object' ? v.stats : {};
-        const defaultStat = () => (isEmp ? 3 : randInt(1, 3));
-        return {
-          ...v,
-          id: v.id || `${isEmp ? 'emp' : 'vol'}-${idx + 1}`,
-          name: v.name || generatePersonName(),
-          type: isEmp ? 'employee' : 'volunteer',
-          role: isEmp ? (v.role || 'SAR Specialist') : v.role,
-          specialty: isEmp ? (v.specialty || 'Field Operations') : v.specialty,
-          status: v.status || 'ready',
-          assignedTileId: v.assignedTileId ?? null,
-          location: v.location || 'HQ',
-          transitRemaining: typeof v.transitRemaining === 'number' ? v.transitRemaining : 0,
-          transitTotal: typeof v.transitTotal === 'number' ? v.transitTotal : 0,
-          hqLegHours: typeof v.hqLegHours === 'number' ? v.hqLegHours : 0,
-          routeWaypoints: Array.isArray(v.routeWaypoints) ? v.routeWaypoints : [],
-          stats: {
-            travelSpeed: typeof stats.travelSpeed === 'number' ? stats.travelSpeed : defaultStat(),
-            searchSpeed: typeof stats.searchSpeed === 'number' ? stats.searchSpeed : defaultStat(),
-            capability: typeof stats.capability === 'number' ? stats.capability : defaultStat()
-          }
-        };
-      });
-
-    // Migrate equipment containers so purchased gear and vehicles persist cleanly
-    const validIdsByKey = {
-      atvs: new Set(EQUIPMENT_CATALOG.filter((e) => e.storageKey === 'atvs').map((e) => e.id)),
-      drones: new Set(EQUIPMENT_CATALOG.filter((e) => e.storageKey === 'drones').map((e) => e.id)),
-      trucks: new Set(EQUIPMENT_CATALOG.filter((e) => e.storageKey === 'trucks').map((e) => e.id)),
-      gear: new Set(EQUIPMENT_CATALOG.filter((e) => e.storageKey === 'gear').map((e) => e.id))
-    };
     if (!parsed.equipment || typeof parsed.equipment !== 'object') {
       parsed.equipment = { atvs: [], drones: [], trucks: [], gear: [] };
-    } else {
-      ['atvs', 'drones', 'trucks', 'gear'].forEach((k) => {
-        const arr = Array.isArray(parsed.equipment[k]) ? parsed.equipment[k] : [];
-        parsed.equipment[k] = Array.from(new Set(arr.filter((id) => validIdsByKey[k].has(id))));
-      });
     }
-
-    // Migrate supplies & agencies (sync agency priority unlocks with current Influence)
     if (!parsed.supplies || typeof parsed.supplies !== 'object') {
       parsed.supplies = { food: 0, water: 0, medical: 0 };
     }
@@ -395,6 +344,7 @@ export function loadSavedGame() {
     return parsed;
   } catch (err) {
     console.error('Load failed:', err);
+    clearSavedGame();
     return null;
   }
 }

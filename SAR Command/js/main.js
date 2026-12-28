@@ -7,7 +7,8 @@ import {
   generateIncidentReport,
   populateDispatchBoard,
   saveGame,
-  loadSavedGame
+  loadSavedGame,
+  clearSavedGame
 } from './state.js';
 import {
   showScreen,
@@ -25,7 +26,8 @@ import {
   renderAgencySupportModal,
   renderDispatchBoard,
   renderSearchScreen,
-  renderRadioModal
+  renderRadioModal,
+  renderGameOverScreen
 } from './ui.js';
 import {
   startMission,
@@ -280,8 +282,36 @@ function initEventListeners() {
 
   // Debrief Screen
   document.getElementById('btn-return-dispatch').addEventListener('click', () => {
+    if (state.lastDebrief?.terminated) {
+      renderGameOverScreen();
+      showScreen('screen-gameover');
+      return;
+    }
     renderHqHub();
     showScreen('screen-hq');
+  });
+
+  // Game Over Screen (Command Termination Notice)
+  document.getElementById('btn-gameover-new').addEventListener('click', () => {
+    clearSavedGame();
+    state.commanderState = null;
+    state.missionState = null;
+    state.lastDebrief = null;
+    state.pendingTownName = generateTownName();
+    document.getElementById('intro-town-name').textContent = state.pendingTownName;
+    document.getElementById('story-town-name').textContent = state.pendingTownName;
+    document.getElementById('input-commander-name').value = '';
+    document.getElementById('intro-name-error').classList.add('hidden');
+    showScreen('screen-intro');
+  });
+
+  document.getElementById('btn-gameover-title').addEventListener('click', () => {
+    clearSavedGame();
+    state.commanderState = null;
+    state.missionState = null;
+    state.lastDebrief = null;
+    refreshStartScreen();
+    showScreen('screen-start');
   });
 }
 
