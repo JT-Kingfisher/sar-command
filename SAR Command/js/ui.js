@@ -33,6 +33,8 @@ import {
   saveGame,
   loadSavedGame,
   hasEquipment,
+  createDefaultSettings,
+  getMissionPace,
   getUsedVehicleBays
 } from './state.js';
 import {
@@ -3169,4 +3171,45 @@ export function renderActiveRadioAlert(alert) {
   }
 
   modal.classList.remove('hidden');
+}
+
+/**
+ * Renders the Game Settings modal controls from commanderState.settings.
+ */
+export function renderGameSettingsModal() {
+  const pace = getMissionPace();
+  const badgeEl = document.getElementById('setting-pace-badge');
+  const btn1x = document.getElementById('btn-setting-pace-1x');
+  const btn2x = document.getElementById('btn-setting-pace-2x');
+  const descEl = document.getElementById('setting-pace-desc');
+
+  if (badgeEl) {
+    badgeEl.textContent = pace === 2 ? '2x' : '1x';
+  }
+  if (btn1x && btn2x) {
+    btn1x.className = pace === 1
+      ? 'py-2 px-2 rounded-lg text-[11px] font-mono-tac font-extrabold uppercase tracking-wide bg-amber-400 text-slate-950 transition'
+      : 'py-2 px-2 rounded-lg text-[11px] font-mono-tac font-extrabold uppercase tracking-wide text-slate-400 hover:text-slate-200 transition';
+    btn2x.className = pace === 2
+      ? 'py-2 px-2 rounded-lg text-[11px] font-mono-tac font-extrabold uppercase tracking-wide bg-amber-400 text-slate-950 transition'
+      : 'py-2 px-2 rounded-lg text-[11px] font-mono-tac font-extrabold uppercase tracking-wide text-slate-400 hover:text-slate-200 transition';
+  }
+  if (descEl) {
+    descEl.textContent = pace === 2
+      ? '2x: Original faster mission clock pace.'
+      : '1x: Slower tactical pace for situational awareness.';
+  }
+}
+
+/**
+ * Updates commanderState.settings.missionPace (1 or 2), refreshes the modal UI, and auto-saves.
+ */
+export function setMissionPaceSetting(pace) {
+  if (!state.commanderState) return;
+  if (!state.commanderState.settings || typeof state.commanderState.settings !== 'object') {
+    state.commanderState.settings = createDefaultSettings();
+  }
+  state.commanderState.settings.missionPace = pace === 2 ? 2 : 1;
+  saveGame(false);
+  renderGameSettingsModal();
 }

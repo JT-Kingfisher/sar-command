@@ -33,12 +33,15 @@ import {
   renderRadioModal,
   renderGameOverScreen,
   renderVictoryScreen,
+  renderGameSettingsModal,
+  setMissionPaceSetting,
   handleCopyPlaytestReport,
   handleDownloadPlaytestReport
 } from './ui.js';
 import {
   startMission,
   toggleExecuteMission,
+  refreshExecutionPace,
   confirmPendingAssignment,
   cancelPendingAssignment,
   closeSectorInspector,
@@ -252,6 +255,27 @@ function initEventListeners() {
   document.getElementById('btn-menu-save').addEventListener('click', () => {
     saveGame(true);
     document.getElementById('modal-menu').classList.add('hidden');
+  });
+  document.getElementById('btn-menu-settings').addEventListener('click', () => {
+    document.getElementById('modal-menu').classList.add('hidden');
+    renderGameSettingsModal();
+    document.getElementById('modal-game-settings').classList.remove('hidden');
+  });
+  document.getElementById('btn-close-game-settings').addEventListener('click', () => {
+    document.getElementById('modal-game-settings').classList.add('hidden');
+  });
+  document.getElementById('btn-save-game-settings').addEventListener('click', () => {
+    saveGame(false);
+    document.getElementById('modal-game-settings').classList.add('hidden');
+    showToast(`Settings saved (Mission Pace: ${state.commanderState?.settings?.missionPace === 2 ? '2x' : '1x'}).`, 'emerald');
+  });
+  document.getElementById('btn-setting-pace-1x').addEventListener('click', () => {
+    setMissionPaceSetting(1);
+    refreshExecutionPace();
+  });
+  document.getElementById('btn-setting-pace-2x').addEventListener('click', () => {
+    setMissionPaceSetting(2);
+    refreshExecutionPace();
   });
   document.getElementById('btn-menu-help').addEventListener('click', () => {
     document.getElementById('modal-menu').classList.add('hidden');

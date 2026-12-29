@@ -55,6 +55,22 @@ export function setToastNotifier(fn) {
 }
 
 /**
+ * Returns default persistent Game Settings (backwards-compatible with v6 saves).
+ */
+export function createDefaultSettings() {
+  return {
+    missionPace: 1
+  };
+}
+
+/**
+ * Returns the active Mission Pace multiplier (1 = default half-speed tactical pace, 2 = original speed).
+ */
+export function getMissionPace() {
+  return state.commanderState?.settings?.missionPace === 2 ? 2 : 1;
+}
+
+/**
  * Creates a fresh Commander State with all roadmap placeholders.
  */
 export function createNewCommanderState(commanderName, townName, difficulty = 'easy') {
@@ -92,6 +108,7 @@ export function createNewCommanderState(commanderName, townName, difficulty = 'e
     firstMissionDone: isHard,
     dispatchRefreshedThisCycle: false,
     standingOrders: 'checkin',
+    settings: createDefaultSettings(),
     station: {
       name: 'Small Operations Shack',
       level: 1,
@@ -622,6 +639,12 @@ export function loadSavedGame() {
     parsed.firstMissionDone = Boolean(parsed.firstMissionDone);
     parsed.dispatchRefreshedThisCycle = Boolean(parsed.dispatchRefreshedThisCycle);
     parsed.standingOrders = parsed.standingOrders === 'autosearch' ? 'autosearch' : 'checkin';
+    const rawSettings = parsed.settings && typeof parsed.settings === 'object' ? parsed.settings : {};
+    parsed.settings = {
+      ...createDefaultSettings(),
+      ...rawSettings,
+      missionPace: rawSettings.missionPace === 2 ? 2 : 1
+    };
     parsed.rank = getCommanderRank(parsed.influence).title;
 
     // Ensure clean stamina baseline and no temporary mission-only overrides leak across loads

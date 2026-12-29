@@ -29,6 +29,7 @@ import {
   saveGame,
   clearSavedGame,
   hasEquipment,
+  getMissionPace,
   getMaxDispatchMissions,
   generateIncidentReport,
   populateDispatchBoard
@@ -2914,6 +2915,92 @@ export function resolveOneMinute() {
 }
 
 /**
+ * Returns the real-time interval (ms) per simulated mission minute based on Mission Pace:
+ * - 1x (Default): double the pre-update ms delay (half speed for tactical control)
+ * - 2x: exact original v0.5.1 tick speed (CONFIG.TICK_INTERVAL_MS)
+ */
+function getMissionTickIntervalMs() {
+  return getMissionPace() === 2 ? CONFIG.TICK_INTERVAL_MS : CONFIG.TICK_INTERVAL_MS * 2;
+}
+
+function runExecutionTick() {
+  if (!state.missionState) {
+    stopExecutionLoop();
+    return;
+  }
+
+  const res = resolveOneMinute();
+
+  if (res.eventLogs.length > 0) {
+    if (!Array.isArray(state.missionState.fullRadioLog)) {
+      state.missionState.fullRadioLog = [];
+    }
+    const tickElapsed = state.missionState.minutesElapsed || 0;
+    state.missionState.fullRadioLog.push(
+      ...res.eventLogs.map((line) => stampRadioLogLine(line, tickElapsed))
+    );
+    state.missionState.radioLog = [...state.missionState.radioLog, ...res.eventLogs].slice(-2);
+  }
+
+  const hasRadioAlerts = Array.isArray(res.radioAlerts) && res.radioAlerts.length > 0;
+  const shouldPause =
+    res.allResolved ||
+    !res.anyHealthy ||
+    res.eventOccurred ||
+    res.injuryOccurred ||
+    hasRadioAlerts;
+
+  if (shouldPause) {
+    stopExecutionLoop();
+    const firstReady = state.commanderState.roster.find((v) => v.status === 'ready');
+    state.selectedVolunteerId = firstReady ? firstReady.id : null;
+  }
+
+  renderSearchScreen();
+
+  let endConfig = null;
+  if (res.allResolved) {
+    if (res.rescuedCount === res.totalPatients) {
+      endConfig = { outcome: 'full', reason: 'rescued', delayMs: 450 };
+    } else if (res.rescuedCount > 0) {
+      endConfig = { outcome: 'partial', reason: 'partial', delayMs: 450 };
+    } else {
+      endConfig = { outcome: 'fail', reason: 'timeout', delayMs: 0 };
+    }
+  } else if (!res.anyHealthy) {
+    if (res.rescuedCount > 0) {
+      endConfig = { outcome: 'partial', reason: 'injured_partial', delayMs: 0 };
+    } else {
+      endConfig = { outcome: 'fail', reason: 'injured', delayMs: 0 };
+    }
+  }
+
+  if (hasRadioAlerts) {
+    state.holdRequestedInBatch = false;
+    // Only defer allResolved mission end; !anyHealthy is re-evaluated after Influence override choices
+    if (res.allResolved && endConfig) {
+      state.pendingMissionEnd = endConfig;
+    }
+    enqueueRadioAlerts(res.radioAlerts);
+  } else if (endConfig) {
+    if (endConfig.delayMs > 0) {
+      setTimeout(() => endMission(endConfig.outcome, endConfig.reason), endConfig.delayMs);
+    } else {
+      endMission(endConfig.outcome, endConfig.reason);
+    }
+  }
+}
+
+/**
+ * Updates the active mission clock interval immediately if Mission Pace is changed mid-run.
+ */
+export function refreshExecutionPace() {
+  if (state.executionTimer === null || !state.missionState) return;
+  clearInterval(state.executionTimer);
+  state.executionTimer = setInterval(runExecutionTick, getMissionTickIntervalMs());
+}
+
+/**
  * Starts or pauses the smooth minute-by-minute Execute loop until an event occurs.
  */
 export function toggleExecuteMission(options = {}) {
@@ -2972,73 +3059,7 @@ export function toggleExecuteMission(options = {}) {
   state.holdRequestedInBatch = false;
   state.pendingAssignment = null;
 
-  state.executionTimer = setInterval(() => {
-    if (!state.missionState) {
-      stopExecutionLoop();
-      return;
-    }
-
-    const res = resolveOneMinute();
-
-    if (res.eventLogs.length > 0) {
-      if (!Array.isArray(state.missionState.fullRadioLog)) {
-        state.missionState.fullRadioLog = [];
-      }
-      const tickElapsed = state.missionState.minutesElapsed || 0;
-      state.missionState.fullRadioLog.push(
-        ...res.eventLogs.map((line) => stampRadioLogLine(line, tickElapsed))
-      );
-      state.missionState.radioLog = [...state.missionState.radioLog, ...res.eventLogs].slice(-2);
-    }
-
-    const hasRadioAlerts = Array.isArray(res.radioAlerts) && res.radioAlerts.length > 0;
-    const shouldPause =
-      res.allResolved ||
-      !res.anyHealthy ||
-      res.eventOccurred ||
-      res.injuryOccurred ||
-      hasRadioAlerts;
-
-    if (shouldPause) {
-      stopExecutionLoop();
-      const firstReady = state.commanderState.roster.find((v) => v.status === 'ready');
-      state.selectedVolunteerId = firstReady ? firstReady.id : null;
-    }
-
-    renderSearchScreen();
-
-    let endConfig = null;
-    if (res.allResolved) {
-      if (res.rescuedCount === res.totalPatients) {
-        endConfig = { outcome: 'full', reason: 'rescued', delayMs: 450 };
-      } else if (res.rescuedCount > 0) {
-        endConfig = { outcome: 'partial', reason: 'partial', delayMs: 450 };
-      } else {
-        endConfig = { outcome: 'fail', reason: 'timeout', delayMs: 0 };
-      }
-    } else if (!res.anyHealthy) {
-      if (res.rescuedCount > 0) {
-        endConfig = { outcome: 'partial', reason: 'injured_partial', delayMs: 0 };
-      } else {
-        endConfig = { outcome: 'fail', reason: 'injured', delayMs: 0 };
-      }
-    }
-
-    if (hasRadioAlerts) {
-      state.holdRequestedInBatch = false;
-      // Only defer allResolved mission end; !anyHealthy is re-evaluated after Influence override choices
-      if (res.allResolved && endConfig) {
-        state.pendingMissionEnd = endConfig;
-      }
-      enqueueRadioAlerts(res.radioAlerts);
-    } else if (endConfig) {
-      if (endConfig.delayMs > 0) {
-        setTimeout(() => endMission(endConfig.outcome, endConfig.reason), endConfig.delayMs);
-      } else {
-        endMission(endConfig.outcome, endConfig.reason);
-      }
-    }
-  }, CONFIG.TICK_INTERVAL_MS);
+  state.executionTimer = setInterval(runExecutionTick, getMissionTickIntervalMs());
 
   // Immediately render "Running... (Tap to Pause)" on frame 0 now that executionTimer is active
   renderSearchScreen();

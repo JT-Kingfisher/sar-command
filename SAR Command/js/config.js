@@ -6,7 +6,7 @@ export const PLAYTEST_VERSION = 'v0.5.1';
 
 export const CONFIG = {
   MINUTES_PER_TICK: 1,
-  TICK_INTERVAL_MS: 48,
+  TICK_INTERVAL_MS: 44,
   SAVE_VERSION: 6,
   STORAGE_KEY: 'sar_command_save_v1',
   DISPATCH_COUNT: 3,
