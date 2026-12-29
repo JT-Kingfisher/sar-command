@@ -172,6 +172,21 @@ html, body {
   filter: drop-shadow(0 0 2.5px rgba(2, 6, 23, 0.95)) drop-shadow(0 0 5px rgba(56, 189, 248, 0.65));
 }
 
+/* Night Operations Only: High-Contrast Yellow Travel Pathing & Destination Highlight */
+#search-grid.grid-night-ops .tile-path-x svg {
+  color: #facc15;
+  filter: drop-shadow(0 0 2.5px rgba(2, 6, 23, 0.98)) drop-shadow(0 0 5px rgba(250, 204, 21, 0.75));
+}
+#search-grid.grid-night-ops .quad-tile.tile-preview-target,
+#search-grid.grid-night-ops .quad-tile.tile-travel-dest {
+  border: 2px solid #fde047;
+  background: rgba(250, 204, 21, 0.30);
+  box-shadow: inset 0 0 0 1px rgba(254, 240, 138, 0.65), 0 0 8px rgba(250, 204, 21, 0.32);
+}
+#search-grid.grid-night-ops .quad-tile.tile-inspected {
+  box-shadow: inset 0 0 0 2px rgba(248, 250, 252, 0.92), 0 0 0 1px rgba(148, 163, 184, 0.5);
+}
+
 /* Assumed Patient Quadrant Highlight & Pulsing Coordinate Badge */
 @keyframes assumedGlow {
   0%, 100% {

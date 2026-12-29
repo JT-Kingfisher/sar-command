@@ -1454,6 +1454,7 @@ export function renderSearchScreen() {
 
   // Grid rendering
   const gridEl = document.getElementById('search-grid');
+  gridEl.classList.toggle('grid-night-ops', Boolean(state.missionState.isNight));
   gridEl.style.gridTemplateColumns = `repeat(${state.missionState.gridSize}, minmax(0, 1fr))`;
   gridEl.style.gridTemplateRows = `repeat(${state.missionState.gridSize}, minmax(0, 1fr))`;
   gridEl.innerHTML = '';
@@ -1462,6 +1463,7 @@ export function renderSearchScreen() {
     const assignedVol = state.commanderState.roster.find((v) => v.assignedTileId === tile.id);
     const readyVol = state.commanderState.roster.find((v) => v.status === 'ready' && v.location === tile.id);
     const isPreviewTarget = state.pendingAssignment && state.pendingAssignment.tileId === tile.id;
+    const isTravelingDest = Boolean(assignedVol && assignedVol.transitRemaining > 0);
     const isInspectedTile = state.inspectedTileId === tile.id;
     const tilePathPoints = !isPreviewTarget ? pathPointsByTile.get(tile.id) : null;
     const isAssumedQuad = Boolean(activeAssumedId && activeAssumedId === tile.id && !tile.cleared && !tile.found);
@@ -1471,6 +1473,7 @@ export function renderSearchScreen() {
     if (tile.found) cls += ' tile-found';
     else if (tile.cleared) cls += ' tile-cleared';
     else if (isPreviewTarget) cls += ' tile-preview-target';
+    else if (isTravelingDest) cls += ' tile-assigned tile-travel-dest';
     else if (assignedVol) cls += ' tile-assigned';
     if (isAssumedQuad && !isPreviewTarget && !assignedVol) cls += ' tile-assumed';
     if (isInspectedTile && !isPreviewTarget) cls += ' tile-inspected';
