@@ -568,8 +568,8 @@
             <button id="btn-search-support" type="button" class="px-2 py-2 rounded-lg bg-amber-950/70 border border-amber-500/60 text-[11px] font-bold text-amber-300 active:scale-95">
               Support
             </button>
-            <button id="btn-search-abort" class="px-2 py-2 rounded-lg bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-300 active:scale-95">
-              Abort
+            <button id="btn-search-menu" type="button" class="px-2 py-2 rounded-lg bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-300 active:scale-95">
+              Menu
             </button>
           </div>
         </div>
@@ -1188,6 +1188,26 @@
         <button id="btn-menu-help" class="btn-secondary w-full py-2.5 rounded-xl text-sm">How to Play</button>
         <button id="btn-menu-dev" type="button" class="hidden w-full py-2.5 rounded-xl text-xs font-mono-tac font-bold uppercase tracking-wider text-fuchsia-200 bg-fuchsia-950/60 border border-fuchsia-500/60 active:scale-95">Dev Playtest Menu (Shift+D)</button>
         <button id="btn-menu-title" class="w-full py-2.5 rounded-xl text-sm font-semibold text-rose-400 bg-rose-950/30 border border-rose-900/60 active:scale-95">Return to Title Screen</button>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         MODAL: ACTIVE MISSION MENU (Mid-Mission Settings + Abort)
+         ========================================================= -->
+    <div id="modal-mission-menu" class="hidden absolute inset-0 z-50 bg-black/80 flex items-center justify-center p-5">
+      <div class="bg-[#161e27] border border-slate-700 rounded-2xl w-full max-w-[320px] p-4 space-y-2.5 shadow-2xl">
+        <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+          <span class="text-sm font-extrabold text-white">Mission Menu</span>
+          <button id="btn-close-mission-menu" type="button" class="text-xs font-bold text-slate-400 px-2 py-1 rounded bg-slate-800">Close</button>
+        </div>
+        <button id="btn-mission-menu-settings" type="button" class="btn-secondary w-full py-2.5 rounded-xl text-sm">Game Settings</button>
+        <button id="btn-mission-menu-help" type="button" class="btn-secondary w-full py-2.5 rounded-xl text-sm">How to Play</button>
+        <button id="btn-mission-menu-resume" type="button" class="btn-secondary w-full py-2.5 rounded-xl text-sm">Back to Mission</button>
+        <div class="pt-3 mt-1 border-t border-slate-800">
+          <button id="btn-mission-menu-abort" type="button" class="w-full py-2.5 px-4 rounded-full bg-rose-600/90 hover:bg-rose-500 border border-rose-400/50 text-white text-xs font-extrabold uppercase tracking-wider shadow-lg active:scale-95 transition">
+            Abort Mission
+          </button>
+        </div>
       </div>
     </div>
 

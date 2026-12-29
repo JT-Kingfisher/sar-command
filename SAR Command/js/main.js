@@ -452,9 +452,28 @@ function initEventListeners() {
     handleRadioAlertChoice(btn.dataset.radioChoice);
   });
 
-  document.getElementById('btn-search-abort').addEventListener('click', () => {
+  document.getElementById('btn-search-menu').addEventListener('click', () => {
     stopExecutionLoop();
     renderSearchScreen();
+    document.getElementById('modal-mission-menu').classList.remove('hidden');
+  });
+  document.getElementById('btn-close-mission-menu').addEventListener('click', () => {
+    document.getElementById('modal-mission-menu').classList.add('hidden');
+  });
+  document.getElementById('btn-mission-menu-resume').addEventListener('click', () => {
+    document.getElementById('modal-mission-menu').classList.add('hidden');
+  });
+  document.getElementById('btn-mission-menu-settings').addEventListener('click', () => {
+    document.getElementById('modal-mission-menu').classList.add('hidden');
+    renderGameSettingsModal();
+    document.getElementById('modal-game-settings').classList.remove('hidden');
+  });
+  document.getElementById('btn-mission-menu-help').addEventListener('click', () => {
+    document.getElementById('modal-mission-menu').classList.add('hidden');
+    document.getElementById('modal-help').classList.remove('hidden');
+  });
+  document.getElementById('btn-mission-menu-abort').addEventListener('click', () => {
+    document.getElementById('modal-mission-menu').classList.add('hidden');
     document.getElementById('modal-abort').classList.remove('hidden');
   });
   document.getElementById('btn-abort-cancel').addEventListener('click', () => {

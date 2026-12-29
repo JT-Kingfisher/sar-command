@@ -1,5 +1,6 @@
 import {
   CONFIG,
+  MATURE_CONTENT_CHANCE,
   HQ_TIERS,
   EQUIPMENT_CATALOG,
   WEATHER_TYPES,
@@ -920,11 +921,11 @@ function pickNoRepeat(pool, poolKey) {
 }
 
 /**
- * Returns true on a ~42% random chance ONLY when Mature Content is enabled in Game Settings.
+ * Returns true on a centralized ~1 in 6 random chance ONLY when Mature Content is enabled in Game Settings.
  */
 function shouldUseMatureVariant() {
   if (!getMatureContentEnabled()) return false;
-  return Math.random() < (CONFIG.MATURE_VARIANT_CHANCE ?? 0.42);
+  return Math.random() < MATURE_CONTENT_CHANCE;
 }
 
 /**

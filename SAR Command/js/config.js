@@ -2,7 +2,8 @@
    1. CONFIGURATION & CONSTANTS
    ======================================================= */
 export const DEV_MODE = false;
-export const PLAYTEST_VERSION = 'v0.5.1';
+export const PLAYTEST_VERSION = 'v0.5.2';
+export const MATURE_CONTENT_CHANCE = 0.17; // ~1 in 6 eligible events
 
 export const CONFIG = {
   MINUTES_PER_TICK: 1,
@@ -29,8 +30,7 @@ export const CONFIG = {
   STAMINA_LOW_THRESHOLD: 1.5,
   STAMINA_FATIGUED_THRESHOLD: 1.0,
   MED_KIT_EXTRACTION_BONUS_MINUTES: 35,
-  MAX_LITTER_TEAM_SIZE: 3,
-  MATURE_VARIANT_CHANCE: 0.42
+  MAX_LITTER_TEAM_SIZE: 3
 };
 
 // Phase 4.7: Condition-to-Carry Tier extraction modifiers & timer cushions
