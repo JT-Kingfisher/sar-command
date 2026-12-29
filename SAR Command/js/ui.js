@@ -60,6 +60,10 @@ import {
   startWorldMapAnimation,
   stopWorldMapAnimation
 } from './renderers/worldMapCanvas.js';
+import {
+  copyPlaytestReport,
+  downloadPlaytestReport
+} from './playtestReport.js';
 
 /* =======================================================
    UI RENDERING FUNCTIONS
@@ -2469,9 +2473,64 @@ export function renderRadioModal() {
 
   const transcriptEl = document.getElementById('radio-modal-transcript');
   transcriptEl.innerHTML = logs
-    .map((line, i) => `<div class="pb-1.5 ${i < logs.length - 1 ? 'border-b border-slate-800/70' : ''}">${line}</div>`)
+    .map((line, i) => {
+      const raw = String(line ?? '');
+      const m = raw.match(/^(\[\d{2,}:\d{2}\])\s+(.*)$/);
+      const formatted = m
+        ? `<span class="text-emerald-400/90 font-bold mr-1">${m[1]}</span><span>${m[2]}</span>`
+        : raw;
+      return `<div class="pb-1.5 ${i < logs.length - 1 ? 'border-b border-slate-800/70' : ''}">${formatted}</div>`;
+    })
     .join('');
   transcriptEl.scrollTop = transcriptEl.scrollHeight;
+
+  const radioCopyBtn = document.getElementById('btn-radio-copy-report');
+  if (radioCopyBtn) {
+    clearTimeout(radioCopyBtn._copyTimer);
+    radioCopyBtn.textContent = 'Copy Playtest Log';
+    radioCopyBtn.className = 'btn-secondary w-full py-2 px-3 rounded-xl text-[11px] font-mono-tac font-bold uppercase tracking-wider text-sky-200 border-sky-500/50 hover:bg-slate-800';
+  }
+}
+
+/**
+ * Copies the formatted Playtest Report (Debrief or Mid-Mission Live Snapshot),
+ * briefly flips the tapped button to "Copied ✓" for 2s, and shows an emerald toast.
+ */
+export async function handleCopyPlaytestReport(btnEl, mode = 'auto') {
+  const defaultLabel = mode === 'live' ? 'Copy Playtest Log' : 'Copy Playtest Report';
+  const defaultCls = mode === 'live'
+    ? 'btn-secondary w-full py-2 px-3 rounded-xl text-[11px] font-mono-tac font-bold uppercase tracking-wider text-sky-200 border-sky-500/50 hover:bg-slate-800'
+    : 'btn-secondary col-span-3 py-2 px-2.5 rounded-xl text-[11px] font-mono-tac font-bold uppercase tracking-wide text-sky-200 border-sky-500/50 hover:bg-slate-800';
+
+  const res = await copyPlaytestReport(mode);
+  if (res.ok) {
+    if (btnEl) {
+      clearTimeout(btnEl._copyTimer);
+      btnEl.textContent = 'Copied ✓';
+      btnEl.className = mode === 'live'
+        ? 'w-full py-2 px-3 rounded-xl text-[11px] font-mono-tac font-extrabold uppercase tracking-wider bg-emerald-950/90 border border-emerald-400/80 text-emerald-200 transition'
+        : 'col-span-3 py-2 px-2.5 rounded-xl text-[11px] font-mono-tac font-extrabold uppercase tracking-wide bg-emerald-950/90 border border-emerald-400/80 text-emerald-200 transition';
+      btnEl._copyTimer = setTimeout(() => {
+        btnEl.textContent = defaultLabel;
+        btnEl.className = defaultCls;
+      }, 2000);
+    }
+    showToast('Playtest report copied — paste into text or Discord!', 'emerald');
+  } else {
+    showToast('Could not copy automatically — try Download .txt instead.', 'amber');
+  }
+}
+
+/**
+ * Triggers a clean .txt download of the formatted Playtest Report and shows a toast.
+ */
+export function handleDownloadPlaytestReport(mode = 'auto') {
+  const res = downloadPlaytestReport(mode);
+  if (res.ok) {
+    showToast(`Downloaded ${res.filename}`, 'emerald');
+  } else {
+    showToast('Could not download .txt report.', 'rose');
+  }
 }
 
 /**
@@ -2808,6 +2867,14 @@ export function renderDebriefScreen(summary) {
 
   document.getElementById('debrief-hours').textContent = elapsedStr;
   document.getElementById('debrief-cleared').textContent = `${state.missionState.clearedCount} / ${state.missionState.tiles.length}`;
+
+  // Reset Debrief Playtest Copy button state cleanly on each debrief render
+  const debriefCopyBtn = document.getElementById('btn-debrief-copy-report');
+  if (debriefCopyBtn) {
+    clearTimeout(debriefCopyBtn._copyTimer);
+    debriefCopyBtn.textContent = 'Copy Playtest Report';
+    debriefCopyBtn.className = 'btn-secondary col-span-3 py-2 px-2.5 rounded-xl text-[11px] font-mono-tac font-bold uppercase tracking-wide text-sky-200 border-sky-500/50 hover:bg-slate-800';
+  }
 
   // Footer Note & Primary CTA Button
   const footerNoteEl = document.getElementById('debrief-footer-note');

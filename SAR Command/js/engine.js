@@ -1,6 +1,7 @@
 import {
   CONFIG,
   HQ_TIERS,
+  EQUIPMENT_CATALOG,
   WEATHER_TYPES,
   NOAA_WEATHER_BULLETINS,
   COUNTY_AGENCIES,
@@ -20,6 +21,7 @@ import {
   inferGenderFromName,
   randInt,
   pick,
+  formatClockHHMM,
   formatDuration
 } from './config.js';
 import {
@@ -507,6 +509,9 @@ export function orderAssistExtraction(volId, patientId) {
   vol.returningForThDuty = false;
 
   const targetTileId = patient.currentTileId || patient.tileId;
+  if (state.missionState.telemetry) {
+    state.missionState.telemetry.litterAssists = (state.missionState.telemetry.litterAssists || 0) + 1;
+  }
   if ((vol.location || 'TH') === targetTileId) {
     if (patient.status === 'located') {
       return beginPatientExtraction(patient.id, vol.id, true);
@@ -799,14 +804,29 @@ export function generateClueStory(volName, tile, targetTile, newIntel, newAssume
 }
 
 /**
- * Appends a single entry to both the full mission transcript and compact 2-line Field Radio Log.
+ * Formats an elapsed minute count as zero-padded [HH:MM] and prepends it to a
+ * radio transcript line without ever double-prefixing.
+ */
+function stampRadioLogLine(msg, elapsedMinutes = 0) {
+  const text = String(msg ?? '').trim();
+  if (!text) return '';
+  if (/^\[\d{2,}:\d{2}\]\s/.test(text)) return text;
+  return `[${formatClockHHMM(elapsedMinutes || 0)}] ${text}`;
+}
+
+/**
+ * Appends a single entry to both the timestamped full mission transcript and the
+ * uncluttered compact 2-line Field Radio Log preview.
  */
 function appendMissionRadioLog(msg) {
   if (!state.missionState || !msg) return;
   if (!Array.isArray(state.missionState.fullRadioLog)) {
     state.missionState.fullRadioLog = [];
   }
-  state.missionState.fullRadioLog.push(msg);
+  const stamped = stampRadioLogLine(msg, state.missionState.minutesElapsed || 0);
+  if (stamped) {
+    state.missionState.fullRadioLog.push(stamped);
+  }
   state.missionState.radioLog = [...(state.missionState.radioLog || []), msg].slice(-2);
 }
 
@@ -866,6 +886,11 @@ export function generatePullOutTransmission(vol, tile, wasTileCleared = false, f
   }
 
   const tag = isFunny ? 'Pulled Out - RTB' : `Injured - RTB (R:${risk})`;
+  if (state.missionState?.telemetry) {
+    if (isFunny) state.missionState.telemetry.pullOutsFunny = (state.missionState.telemetry.pullOutsFunny || 0) + 1;
+    else state.missionState.telemetry.injuries = (state.missionState.telemetry.injuries || 0) + 1;
+    if (transitResume) state.missionState.telemetry.transitSetbacks = (state.missionState.telemetry.transitSetbacks || 0) + 1;
+  }
   const logLine = `${volName} (${tile.id}, ${tag}): "${story}"`;
   const alert = {
     id: 'alert-' + Math.random().toString(36).slice(2, 9),
@@ -911,6 +936,9 @@ export function generatePullOutTransmission(vol, tile, wasTileCleared = false, f
 
         state.commanderState.influence = Math.max(0, curInf - overrideCost);
         state.commanderState.rank = getCommanderRank(state.commanderState.influence).title;
+        if (state.missionState?.telemetry) {
+          state.missionState.telemetry.influenceOverrides = (state.missionState.telemetry.influenceOverrides || 0) + 1;
+        }
 
         const targetTile = state.missionState.tiles.find((t) => t.id === tile.id);
         const isCleared = Boolean(wasTileCleared || targetTile?.cleared);
@@ -1122,6 +1150,11 @@ function generateTrailheadPullOutTransmission(vol, resumeAsThDuty = false) {
   }
 
   const tag = isFunny ? 'Pulled Out - RTB' : 'Injured - RTB (TH)';
+  if (state.missionState?.telemetry) {
+    if (isFunny) state.missionState.telemetry.pullOutsFunny = (state.missionState.telemetry.pullOutsFunny || 0) + 1;
+    else state.missionState.telemetry.injuries = (state.missionState.telemetry.injuries || 0) + 1;
+    state.missionState.telemetry.transitSetbacks = (state.missionState.telemetry.transitSetbacks || 0) + 1;
+  }
   const logLine = `${volName} (Trailhead, ${tag}): "${story}"`;
   const alert = {
     id: 'alert-' + Math.random().toString(36).slice(2, 9),
@@ -1163,6 +1196,9 @@ function generateTrailheadPullOutTransmission(vol, resumeAsThDuty = false) {
 
         state.commanderState.influence = Math.max(0, curInf - overrideCost);
         state.commanderState.rank = getCommanderRank(state.commanderState.influence).title;
+        if (state.missionState?.telemetry) {
+          state.missionState.telemetry.influenceOverrides = (state.missionState.telemetry.influenceOverrides || 0) + 1;
+        }
 
         targetVol.location = 'TH';
         targetVol.assignedTileId = null;
@@ -1310,6 +1346,9 @@ export function orderCrewRest(volId, restType, resumeTileId = null) {
   vol.restResumeTileId = resumeTileId || null;
   vol.restStaminaTarget = targetStm;
   vol.restGainPerMin = (targetStm - curStm) / Math.max(1, restMins);
+  if (state.missionState?.telemetry) {
+    state.missionState.telemetry.restsTaken = (state.missionState.telemetry.restsTaken || 0) + 1;
+  }
 
   if (!resumeTileId) {
     state.pendingAssignment = null;
@@ -1742,7 +1781,21 @@ export function startMission(report) {
       ems: false,
       nationalGuard: false
     },
-    fullRadioLog: openingLogs.slice(),
+    telemetry: {
+      intelStart: initialIntel,
+      weatherStart: currentWeather.name,
+      weatherEnd: currentWeather.name,
+      restsTaken: 0,
+      pullOutsFunny: 0,
+      injuries: 0,
+      transitSetbacks: 0,
+      influenceOverrides: 0,
+      thDutyRolls: [],
+      litterAssists: 0,
+      agenciesCalled: [],
+      idleOverridesUsed: 0
+    },
+    fullRadioLog: openingLogs.map((line) => stampRadioLogLine(line, 0)),
     radioLog: openingLogs.slice(-2)
   };
 
@@ -1775,6 +1828,12 @@ export function deployAgencySupport(agencyKey) {
   }
 
   state.missionState.agencySupport[agencyKey] = true;
+  if (state.missionState.telemetry) {
+    if (!Array.isArray(state.missionState.telemetry.agenciesCalled)) {
+      state.missionState.telemetry.agenciesCalled = [];
+    }
+    state.missionState.telemetry.agenciesCalled.push(def.name);
+  }
   let logMsg = '';
   const urgentPat = getMostUrgentMissingPatient(state.missionState.patients);
   const urgentTile = urgentPat ? state.missionState.tiles.find((t) => t.id === urgentPat.tileId) : null;
@@ -1856,11 +1915,7 @@ export function deployAgencySupport(agencyKey) {
   }
 
   if (logMsg) {
-    if (!Array.isArray(state.missionState.fullRadioLog)) {
-      state.missionState.fullRadioLog = [];
-    }
-    state.missionState.fullRadioLog.push(logMsg);
-    state.missionState.radioLog = [...state.missionState.radioLog, logMsg].slice(-2);
+    appendMissionRadioLog(logMsg);
   }
 
   if (state.pendingAssignment) {
@@ -2052,6 +2107,9 @@ export function resolveOneMinute() {
   if (!state.missionState.weatherShifted && state.missionState.minutesElapsed >= state.missionState.weatherShiftMinute) {
     state.missionState.currentWeather = state.missionState.forecastWeather;
     state.missionState.weatherShifted = true;
+    if (state.missionState.telemetry) {
+      state.missionState.telemetry.weatherEnd = state.missionState.currentWeather.name;
+    }
     eventOccurred = true;
     eventLogs.push(
       `Weather shift: ${state.missionState.currentWeather.icon} ${state.missionState.currentWeather.name} (${state.missionState.currentWeather.effectText}).`
@@ -2226,6 +2284,14 @@ export function resolveOneMinute() {
         outcomeKind = outcomeDelta === -1 ? 'floored_zero' : 'zero';
         const quad = state.missionState.assumedTileId || '?';
         story = pick(TH_INTEL_STORIES.zero)({ name: vol.name, quad });
+      }
+
+      if (state.missionState.telemetry) {
+        if (!Array.isArray(state.missionState.telemetry.thDutyRolls)) {
+          state.missionState.telemetry.thDutyRolls = [];
+        }
+        const rollTag = outcomeKind === 'plus' ? '+1' : outcomeKind === 'minus' ? '-1' : '0';
+        state.missionState.telemetry.thDutyRolls.push(rollTag);
       }
 
       const reportRes = generateTrailheadReportAlert(
@@ -2698,28 +2764,27 @@ export function toggleExecuteMission(options = {}) {
 
   if (state.executionTimer !== null) {
     stopExecutionLoop();
-    const pauseMsg = 'Clock paused by Incident Commander.';
-    if (Array.isArray(state.missionState.fullRadioLog)) {
-      state.missionState.fullRadioLog.push(pauseMsg);
-    }
-    state.missionState.radioLog = [...state.missionState.radioLog, pauseMsg].slice(-2);
+    appendMissionRadioLog('Clock paused by Incident Commander.');
     renderSearchScreen();
     return;
   }
 
   const forceRun = Boolean(options && options.forceRun);
+  const blockingIdleNow = getBlockingIdleSearchers();
+  if (forceRun && blockingIdleNow.length > 0 && state.missionState?.telemetry) {
+    state.missionState.telemetry.idleOverridesUsed = (state.missionState.telemetry.idleOverridesUsed || 0) + 1;
+  }
   if (!forceRun) {
-    const blockingIdle = getBlockingIdleSearchers();
-    if (blockingIdle.length > 0) {
-      const targetIdle = blockingIdle[0];
+    if (blockingIdleNow.length > 0) {
+      const targetIdle = blockingIdleNow[0];
       state.selectedVolunteerId = targetIdle.id;
       state.pendingAssignment = null;
       renderSearchScreen();
       pulseIdleCrewCard(targetIdle.id);
       showToast(
-        blockingIdle.length === 1
+        blockingIdleNow.length === 1
           ? `Assign or rest ${targetIdle.name} before starting time.`
-          : `Assign or rest ${targetIdle.name} (+${blockingIdle.length - 1} more) before starting time.`
+          : `Assign or rest ${targetIdle.name} (+${blockingIdleNow.length - 1} more) before starting time.`
       );
       return;
     }
@@ -2761,7 +2826,10 @@ export function toggleExecuteMission(options = {}) {
       if (!Array.isArray(state.missionState.fullRadioLog)) {
         state.missionState.fullRadioLog = [];
       }
-      state.missionState.fullRadioLog.push(...res.eventLogs);
+      const tickElapsed = state.missionState.minutesElapsed || 0;
+      state.missionState.fullRadioLog.push(
+        ...res.eventLogs.map((line) => stampRadioLogLine(line, tickElapsed))
+      );
       state.missionState.radioLog = [...state.missionState.radioLog, ...res.eventLogs].slice(-2);
     }
 
@@ -2902,6 +2970,13 @@ export function endMission(outcomeOrBool, reason) {
       cmd.consecutiveFailures = Math.min(maxStrikes, previousStreak + 1);
     }
   }
+
+  // Capture pre-walkout crew composition for immutable Playtest Report snapshot
+  const crewCountsSnapshot = {
+    total: cmd.roster.length,
+    paid: cmd.roster.filter((v) => v.type === 'employee').length,
+    vol: cmd.roster.filter((v) => v.type !== 'employee').length
+  };
 
   // Snapshot mission crew statuses before resetting roster for After-Action Debrief
   const crewSummary = cmd.roster.map((v) => {
@@ -3156,6 +3231,66 @@ export function endMission(outcomeOrBool, reason) {
     adminTone = strikes >= 3 ? 'rose' : 'amber';
   }
 
+  const tel = state.missionState.telemetry || {};
+  const outcomeLabel = outcome === 'full'
+    ? 'Full Success'
+    : outcome === 'partial'
+      ? 'Partial Success'
+      : 'Failure';
+  const missionSnapshot = {
+    commander: {
+      commanderName: cmd.commanderName || 'Commander',
+      townName: cmd.townName || 'Unknown',
+      difficulty: cmd.difficulty === 'hard' ? 'Hard' : 'Easy',
+      hqLevel: cmd.station?.level || 1,
+      agencyStanding: cmd.agencyStanding ?? (CONFIG.AGENCY_STANDING_START ?? 3),
+      standingMax: CONFIG.AGENCY_STANDING_MAX ?? 15,
+      standingDelta,
+      strikes,
+      maxStrikes,
+      money: cmd.money || 0,
+      influence: cmd.influence || 0,
+      ownedEquipmentNames: EQUIPMENT_CATALOG.filter((item) => hasEquipment(item.id)).map((item) => item.name)
+    },
+    report: {
+      type: rep.type || 'Unknown Incident',
+      gridSize: state.missionState.gridSize || rep.gridSize || 4,
+      isNight,
+      location: rep.location || 'Backcountry',
+      maxMinutes: rep.maxMinutes ?? Math.round((rep.maxHours ?? 12) * 60)
+    },
+    telemetry: {
+      intelStart: tel.intelStart ?? (rep.intel || 0),
+      weatherStart: tel.weatherStart || state.missionState.currentWeather?.name || 'Clear Skies',
+      weatherEnd: tel.weatherEnd || state.missionState.currentWeather?.name || 'Clear Skies',
+      restsTaken: tel.restsTaken || 0,
+      pullOutsFunny: tel.pullOutsFunny || 0,
+      injuries: tel.injuries || 0,
+      transitSetbacks: tel.transitSetbacks || 0,
+      influenceOverrides: tel.influenceOverrides || 0,
+      thDutyRolls: Array.isArray(tel.thDutyRolls) ? [...tel.thDutyRolls] : [],
+      litterAssists: tel.litterAssists || 0,
+      agenciesCalled: Array.isArray(tel.agenciesCalled) ? [...tel.agenciesCalled] : [],
+      idleOverridesUsed: tel.idleOverridesUsed || 0
+    },
+    intelEnd: state.missionState.intel || 0,
+    minutesElapsed: state.missionState.minutesElapsed || 0,
+    outcomeLabel,
+    patients: patients.map((p) => ({
+      name: p.name,
+      severity: p.severity,
+      carryTier: p.carryTier || 'assisted',
+      status: p.status,
+      lossStage: p.lossStage || null,
+      tileId: p.tileId,
+      currentTileId: p.currentTileId || p.tileId,
+      minutesRemaining: p.minutesRemaining ?? 0,
+      extractionMinutesRemaining: p.extractionMinutesRemaining ?? null
+    })),
+    crewCounts: crewCountsSnapshot,
+    fullRadioLog: Array.isArray(state.missionState.fullRadioLog) ? [...state.missionState.fullRadioLog] : []
+  };
+
   const debriefSummary = {
     outcome,
     reason,
@@ -3190,7 +3325,8 @@ export function endMission(outcomeOrBool, reason) {
     injuredRtbCount,
     pulledOutRtbCount,
     extractionLosses,
-    searchLosses
+    searchLosses,
+    missionSnapshot
   };
   state.lastDebrief = debriefSummary;
 

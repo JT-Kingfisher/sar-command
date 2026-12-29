@@ -32,7 +32,9 @@ import {
   renderSearchScreen,
   renderRadioModal,
   renderGameOverScreen,
-  renderVictoryScreen
+  renderVictoryScreen,
+  handleCopyPlaytestReport,
+  handleDownloadPlaytestReport
 } from './ui.js';
 import {
   startMission,
@@ -362,6 +364,9 @@ function initEventListeners() {
   document.getElementById('btn-close-radio-modal').addEventListener('click', () => {
     document.getElementById('modal-radio').classList.add('hidden');
   });
+  document.getElementById('btn-radio-copy-report').addEventListener('click', (e) => {
+    handleCopyPlaytestReport(e.currentTarget, 'live');
+  });
 
   // Incoming VHF Radio Alert Modal (delegated choice handler)
   document.getElementById('radio-alert-actions').addEventListener('click', (e) => {
@@ -389,6 +394,12 @@ function initEventListeners() {
   });
 
   // Debrief Screen
+  document.getElementById('btn-debrief-copy-report').addEventListener('click', (e) => {
+    handleCopyPlaytestReport(e.currentTarget, 'auto');
+  });
+  document.getElementById('btn-debrief-download-report').addEventListener('click', () => {
+    handleDownloadPlaytestReport('auto');
+  });
   document.getElementById('btn-return-dispatch').addEventListener('click', () => {
     if (state.lastDebrief?.terminated) {
       renderGameOverScreen();

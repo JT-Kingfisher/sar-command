@@ -857,6 +857,22 @@
           Volunteers rested &amp; cleared for next dispatch. Progress auto-saved.
         </p>
 
+        <!-- Playtest Feedback Report Controls (Always Active) -->
+        <div class="bg-[#141b22] border border-slate-800 rounded-xl p-2.5 space-y-1.5">
+          <div class="flex items-center justify-between text-[9px] font-mono-tac uppercase tracking-wider text-slate-400 font-bold">
+            <span>Playtest Feedback</span>
+            <span class="text-sky-400/90">Share Metrics &amp; Radio Log</span>
+          </div>
+          <div class="grid grid-cols-5 gap-2">
+            <button id="btn-debrief-copy-report" type="button" class="btn-secondary col-span-3 py-2 px-2.5 rounded-xl text-[11px] font-mono-tac font-bold uppercase tracking-wide text-sky-200 border-sky-500/50 hover:bg-slate-800">
+              Copy Playtest Report
+            </button>
+            <button id="btn-debrief-download-report" type="button" class="btn-secondary col-span-2 py-2 px-2 rounded-xl text-[11px] font-mono-tac font-bold uppercase tracking-wide text-emerald-200 border-emerald-600/50 hover:bg-slate-800">
+              Download .txt
+            </button>
+          </div>
+        </div>
+
         <button id="btn-return-dispatch" class="btn-primary w-full py-3.5 rounded-xl text-base uppercase tracking-wide">
           Return to Operations HQ
         </button>
@@ -1285,6 +1301,13 @@
               <!-- Populated by renderRadioModal() -->
             </div>
           </div>
+        </div>
+
+        <!-- Compact Mid-Mission Playtest Snapshot Export Footer -->
+        <div class="px-4 py-2.5 border-t border-slate-800 bg-[#121820] shrink-0">
+          <button id="btn-radio-copy-report" type="button" class="btn-secondary w-full py-2 px-3 rounded-xl text-[11px] font-mono-tac font-bold uppercase tracking-wider text-sky-200 border-sky-500/50 hover:bg-slate-800">
+            Copy Playtest Log
+          </button>
         </div>
       </div>
     </div>
