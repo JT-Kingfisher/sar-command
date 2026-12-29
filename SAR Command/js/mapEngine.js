@@ -1,4 +1,4 @@
-import { CONFIG, ROW_LETTERS, randInt, pick } from './config.js';
+import { CONFIG, CARRY_TIERS, LITTER_TEAM_BONUSES, ROW_LETTERS, randInt, pick } from './config.js';
 import { state, hasEquipment } from './state.js';
 
 /* =======================================================
@@ -333,24 +333,55 @@ export function getEffectiveTransitMinutes(volunteer, baseMinutes) {
 }
 
 /**
+ * Raw base terrain movement step cost (minutes) before gear, carry, weather, or night modifiers.
+ */
+export function getBaseTerrainStepMinutes(tile) {
+  if (!tile) return 45;
+  switch (tile.terrain) {
+    case 'trail':  return 24;
+    case 'meadow': return 42;
+    case 'timber': return 60;
+    case 'river':  return tile.hasFord ? 36 : 84;
+    case 'ridge':  return 92;
+    case 'cave':   return 100;
+    default:       return 45;
+  }
+}
+
+/**
  * Base movement step cost (minutes) to enter a quadrant, modified by owned gear/vehicles and weather.
  */
 export function getTerrainStepCostMinutes(tile) {
   if (!tile) return 45;
-  let mins = 45;
-  switch (tile.terrain) {
-    case 'trail':  mins = 24; break;
-    case 'meadow': mins = 42; break;
-    case 'timber': mins = 60; break;
-    case 'river':  mins = tile.hasFord ? 36 : 84; break;
-    case 'ridge':  mins = 92; break;
-    case 'cave':   mins = 100; break;
-    default:       mins = 45; break;
-  }
+  let mins = getBaseTerrainStepMinutes(tile);
   if ((tile.terrain === 'trail' || tile.terrain === 'meadow') && hasEquipment('trail_atv')) {
     mins *= 0.65;
   }
   if ((tile.terrain === 'ridge' || tile.terrain === 'cave') && hasEquipment('climbing_rig')) {
+    mins *= 0.75;
+  }
+  const wxTravelMult = state.missionState?.currentWeather?.travelMult ?? 1.0;
+  const nightTravelMult = isNightMission() && !hasEquipment('headlamps') ? 1.15 : 1.0;
+  return mins * wxTravelMult * nightTravelMult;
+}
+
+/**
+ * Step cost (minutes) while carrying/escorting a patient across a quadrant.
+ * Applies Carry Tier slowdown, Climbing Rig negation on Ridge/Cave, ATV -25% on Trail/Meadow,
+ * weather, and Night Ops darkness penalty.
+ */
+export function getExtractionStepCostMinutes(tile, carryTier = 'assisted') {
+  if (!tile) return 55;
+  const tier = CARRY_TIERS[carryTier] || CARRY_TIERS.assisted;
+  let mins = getBaseTerrainStepMinutes(tile);
+  const isRoughClimb = tile.terrain === 'ridge' || tile.terrain === 'cave';
+  if (isRoughClimb && hasEquipment('climbing_rig')) {
+    // Climbing Rig negates carry slowdown and keeps its -25% Ridge/Cave speed benefit
+    mins *= 0.75;
+  } else {
+    mins *= tier.travelMult;
+  }
+  if ((tile.terrain === 'trail' || tile.terrain === 'meadow') && hasEquipment('trail_atv')) {
     mins *= 0.75;
   }
   const wxTravelMult = state.missionState?.currentWeather?.travelMult ?? 1.0;
@@ -637,6 +668,263 @@ export function buildReturnToTrailheadPreview(vol) {
 }
 
 /**
+ * Dijkstra shortest extraction carry path from a quadrant to the Trailhead ('TH'),
+ * weighted by carry-tier step costs and ATV / Climbing Rig extraction synergies.
+ */
+export function findShortestExtractionPath(startTileId, carryTier = 'assisted') {
+  if (!state.missionState || startTileId === 'TH') {
+    return { waypoints: ['TH'], rawMinutes: 0 };
+  }
+
+  const size = state.missionState.gridSize;
+  const tileById = new Map(state.missionState.tiles.map((t) => [t.id, t]));
+  const dist = new Map();
+  const prev = new Map();
+  const unvisited = new Set(['TH', ...state.missionState.tiles.map((t) => t.id)]);
+
+  unvisited.forEach((node) => dist.set(node, Infinity));
+  dist.set(startTileId, 0);
+
+  const thEntryIds = size % 2 === 0
+    ? [`${ROW_LETTERS[size - 1]}${size / 2}`, `${ROW_LETTERS[size - 1]}${size / 2 + 1}`]
+    : [`${ROW_LETTERS[size - 1]}${Math.ceil(size / 2)}`];
+
+  const getNeighbors = (nodeId) => {
+    if (nodeId === 'TH') return [];
+    const t = tileById.get(nodeId);
+    if (!t) return [];
+    const out = [];
+    const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    dirs.forEach(([dr, dc]) => {
+      const nr = t.row + dr;
+      const nc = t.col + dc;
+      if (nr >= 0 && nr < size && nc >= 0 && nc < size) {
+        const nid = `${ROW_LETTERS[nr]}${nc + 1}`;
+        out.push({ id: nid, cost: getExtractionStepCostMinutes(tileById.get(nid), carryTier) });
+      }
+    });
+    if (thEntryIds.includes(nodeId)) {
+      out.push({ id: 'TH', cost: getExtractionStepCostMinutes(t, carryTier) * 0.65 });
+    }
+    return out;
+  };
+
+  while (unvisited.size > 0) {
+    let curr = null;
+    let best = Infinity;
+    unvisited.forEach((n) => {
+      const d = dist.get(n);
+      if (d < best) {
+        best = d;
+        curr = n;
+      }
+    });
+    if (curr === null || best === Infinity) break;
+    unvisited.delete(curr);
+    if (curr === 'TH') break;
+
+    getNeighbors(curr).forEach(({ id, cost }) => {
+      if (!unvisited.has(id)) return;
+      const alt = best + cost;
+      if (alt < dist.get(id)) {
+        dist.set(id, alt);
+        prev.set(id, curr);
+      }
+    });
+  }
+
+  const waypoints = [];
+  let step = 'TH';
+  while (step) {
+    waypoints.unshift(step);
+    step = prev.get(step);
+  }
+  return {
+    waypoints: waypoints.length > 0 ? waypoints : [startTileId, 'TH'],
+    rawMinutes: dist.get('TH') ?? 45
+  };
+}
+
+/**
+ * Duration (minutes) for a 1-3 person team to carry a patient one step from fromId to toId.
+ */
+export function getTeamExtractionStepMinutes(carriers, fromId, toId, carryTier = 'assisted') {
+  const tileById = new Map((state.missionState?.tiles || []).map((t) => [t.id, t]));
+  const rawStep = toId === 'TH'
+    ? getExtractionStepCostMinutes(tileById.get(fromId), carryTier) * 0.65
+    : getExtractionStepCostMinutes(tileById.get(toId), carryTier);
+
+  const list = Array.isArray(carriers) && carriers.length > 0 ? carriers : [];
+  let avgCarrierMult = 1.0;
+  if (list.length > 0) {
+    const sumMult = list.reduce((acc, vol) => {
+      const trv = getEffectiveVolunteerStats(vol).travelSpeed;
+      const speedMult = Math.max(0.55, 1 - (trv - 2) * 0.14);
+      const stmMult = getStaminaModifiers(vol).travelMult;
+      return acc + speedMult * stmMult;
+    }, 0);
+    avgCarrierMult = sumMult / list.length;
+  }
+  const standingMult = hasHighStandingBonus() ? 0.90 : 1.0;
+  const teamSize = Math.max(1, Math.min(3, list.length || 1));
+  const teamMult = (LITTER_TEAM_BONUSES[teamSize] || LITTER_TEAM_BONUSES[1]).travelMult;
+  return Math.max(3, rawStep * avgCarrierMult * standingMult * teamMult);
+}
+
+/**
+ * Estimates total remaining carry minutes from a team's live step progress all the way to 'TH'.
+ */
+export function estimateExtractionRemainingMinutes(carriers, route, stepIndex = 0, stepProgress = 0, carryTier = 'assisted') {
+  if (!Array.isArray(route) || route.length < 2) return 0;
+  let total = 0;
+  const start = Math.max(0, Math.min(route.length - 2, stepIndex || 0));
+  for (let i = start; i < route.length - 1; i++) {
+    const stepMins = getTeamExtractionStepMinutes(carriers, route[i], route[i + 1], carryTier);
+    total += i === start ? stepMins * Math.max(0, 1 - (stepProgress || 0)) : stepMins;
+  }
+  return Math.max(1, Math.ceil(total));
+}
+
+/**
+ * Computes the mathematically fair Extraction Window when a patient is first located,
+ * based on a baseline solo carry time + Carry Tier cushion + optional Tutorial / Trauma Med Kit bonus.
+ */
+export function computeExtractionWindowMinutes(startTileId, carryTier = 'assisted', isTutorial = false) {
+  const tier = CARRY_TIERS[carryTier] || CARRY_TIERS.assisted;
+  const { rawMinutes } = findShortestExtractionPath(startTileId, carryTier);
+  const soloCarryMinutes = Math.max(10, rawMinutes);
+  const tutorialBuffer = isTutorial ? 45 : 0;
+  const baseWindow = Math.ceil((soloCarryMinutes * tier.cushionMult + tier.flatBuffer + tutorialBuffer) / 5) * 5;
+  const medKitBonus = hasEquipment('trauma_med_kits')
+    ? (CONFIG.MED_KIT_EXTRACTION_BONUS_MINUTES || 35)
+    : 0;
+  const minFloor = isTutorial ? 90 : 45;
+  return {
+    totalMinutes: Math.max(minFloor, baseWindow) + medKitBonus,
+    medKitBonus,
+    soloCarryMinutes: Math.max(5, Math.ceil(soloCarryMinutes))
+  };
+}
+
+/**
+ * Per-searcher stamina cost to step across a quadrant while carrying/escorting a patient.
+ */
+export function getCarryStepStaminaCost(tile, carryTier = 'assisted', teamSize = 1) {
+  const isEasyStep =
+    tile?.terrain === 'trail' ||
+    ((tile?.terrain === 'trail' || tile?.terrain === 'meadow') && hasEquipment('trail_atv'));
+  const baseCost = isEasyStep ? 0.1 : 0.2;
+  const tier = CARRY_TIERS[carryTier] || CARRY_TIERS.assisted;
+  const clampedTeam = Math.max(1, Math.min(3, teamSize || 1));
+  const teamBonus = LITTER_TEAM_BONUSES[clampedTeam] || LITTER_TEAM_BONUSES[1];
+  return baseCost * tier.staminaMult * teamBonus.staminaMult;
+}
+
+/**
+ * Single scaled quadrant-entry risk probability for an extraction team stepping onto enteredTile.
+ */
+export function getExtractionEntryRisk(carriers, enteredTile, carryTier = 'assisted') {
+  if (!enteredTile || !Array.isArray(carriers) || carriers.length === 0) return 0;
+  const avgBase = carriers.reduce((acc, v) => acc + getEffectiveHourlyRisk(v, enteredTile) * 0.30, 0) / carriers.length;
+  const tier = CARRY_TIERS[carryTier] || CARRY_TIERS.assisted;
+  const isRough = enteredTile.terrain === 'ridge' || enteredTile.terrain === 'river' || enteredTile.terrain === 'cave';
+  const climbingNegates = (enteredTile.terrain === 'ridge' || enteredTile.terrain === 'cave') && hasEquipment('climbing_rig');
+  const carryRiskMult = climbingNegates ? 1.0 : tier.riskMult;
+  const roughMult = (isRough && !climbingNegates) ? (tier.roughTerrainRiskMult || 1.0) : 1.0;
+  const clampedTeam = Math.max(1, Math.min(3, carriers.length));
+  const teamRiskMult = (LITTER_TEAM_BONUSES[clampedTeam] || LITTER_TEAM_BONUSES[1]).riskMult;
+  let risk = avgBase * carryRiskMult * roughMult * teamRiskMult;
+  if (state.commanderState?.difficulty !== 'hard' && !state.commanderState?.firstMissionDone) {
+    risk *= 0.50;
+  }
+  return Math.min(0.65, risk);
+}
+
+/**
+ * Builds an Assignment Preview payload for starting or assisting a patient extraction.
+ */
+export function buildExtractionPreview(vol, patient) {
+  if (!vol || !patient || !state.missionState) return null;
+  const tier = CARRY_TIERS[patient.carryTier] || CARRY_TIERS.assisted;
+  const patTileId = patient.currentTileId || patient.tileId;
+  const volLoc = vol.location || 'TH';
+  const onSameTile = volLoc === patTileId;
+  const extractRoute = findShortestExtractionPath(patTileId, patient.carryTier).waypoints;
+  const roster = state.commanderState?.roster || [];
+
+  const existingCarriers = (patient.carrierIds || [])
+    .map((id) => roster.find((v) => v.id === id))
+    .filter(Boolean);
+  const readyOnTile = patient.status === 'located' && onSameTile
+    ? roster.filter((v) => v.id !== vol.id && v.status === 'ready' && v.location === patTileId)
+    : [];
+
+  const isBegin = patient.status === 'located' && onSameTile;
+  const projectedTeam = isBegin
+    ? [vol, ...readyOnTile].slice(0, CONFIG.MAX_LITTER_TEAM_SIZE || 3)
+    : [...existingCarriers, vol].slice(0, CONFIG.MAX_LITTER_TEAM_SIZE || 3);
+
+  const intercept = onSameTile
+    ? { waypoints: [patTileId], rawMinutes: 0 }
+    : findShortestPath(volLoc, patTileId);
+  const travelMinutes = intercept.rawMinutes > 0 ? getEffectiveTransitMinutes(vol, intercept.rawMinutes) : 0;
+  const carryMinutes = estimateExtractionRemainingMinutes(
+    projectedTeam,
+    extractRoute,
+    0,
+    0,
+    patient.carryTier
+  );
+
+  const activeBonuses = [tier.label];
+  if (projectedTeam.length >= 2) {
+    const tb = LITTER_TEAM_BONUSES[projectedTeam.length];
+    activeBonuses.push(`${tb.label} (${projectedTeam.length === 2 ? '-25% Time, -30% Risk' : '-40% Time, -50% Risk'})`);
+  }
+  const routeTiles = extractRoute
+    .map((id) => state.missionState.tiles.find((t) => t.id === id))
+    .filter(Boolean);
+  if (hasEquipment('trail_atv') && routeTiles.some((t) => t.terrain === 'trail' || t.terrain === 'meadow')) {
+    activeBonuses.push('ATV -25% Carry');
+  }
+  if (hasEquipment('climbing_rig') && routeTiles.some((t) => t.terrain === 'ridge' || t.terrain === 'cave')) {
+    activeBonuses.push('Climbing Rig (No Carry Penalty)');
+  }
+  if (hasHighStandingBonus()) {
+    activeBonuses.push('Standing 8+: +10% Stats');
+  }
+
+  return {
+    isExtractionOrder: true,
+    extractAction: isBegin ? 'begin' : 'assist',
+    patientId: patient.id,
+    patientName: patient.name,
+    carryTier: patient.carryTier,
+    volunteerId: vol.id,
+    volunteerName: vol.name,
+    tileId: patTileId,
+    waypoints: intercept.waypoints,
+    extractRouteWaypoints: extractRoute,
+    travelMinutes,
+    carryMinutes,
+    searchMinutes: 0,
+    projectedTeamSize: projectedTeam.length,
+    riskLabel: tier.id === 'litter' ? 'High' : tier.id === 'assisted' ? 'Medium' : 'Low',
+    riskColor: tier.id === 'litter' ? 'text-rose-400' : tier.id === 'assisted' ? 'text-amber-300' : 'text-emerald-400',
+    activeBonuses
+  };
+}
+
+/**
+ * Returns true if a patient is still in play (missing, located on map, or actively extracting).
+ */
+export function isPatientActive(pat) {
+  return Boolean(
+    pat && (pat.status === 'missing' || pat.status === 'located' || pat.status === 'extracting')
+  );
+}
+
+/**
  * Returns the most urgent currently missing patient in missionState (or null if none).
  */
 export function getMostUrgentMissingPatient(patients) {
@@ -644,6 +932,68 @@ export function getMostUrgentMissingPatient(patients) {
   const missing = patients.filter((p) => p.status === 'missing');
   if (missing.length === 0) return null;
   return missing.reduce((best, cur) => (cur.minutesRemaining < best.minutesRemaining ? cur : best), missing[0]);
+}
+
+/**
+ * Returns the most urgent active patient across BOTH Search ('missing') and Extraction
+ * ('located' / 'extracting') stages for header countdown display.
+ */
+export function getMostUrgentActivePatient(patients) {
+  if (!Array.isArray(patients)) return null;
+  const active = patients.filter(isPatientActive);
+  if (active.length === 0) return null;
+
+  let best = null;
+  active.forEach((p) => {
+    const mode = p.status === 'missing' ? 'SEARCH' : 'EXTRACT';
+    const remaining = mode === 'SEARCH'
+      ? Math.max(0, Number(p.minutesRemaining) || 0)
+      : Math.max(0, Number(p.extractionMinutesRemaining) || 0);
+    const total = mode === 'SEARCH'
+      ? Math.max(1, Number(p.maxMinutes) || 1)
+      : Math.max(1, Number(p.extractionMinutesTotal) || 1);
+    if (
+      !best ||
+      remaining < best.remaining ||
+      (remaining === best.remaining && mode === 'EXTRACT' && best.mode === 'SEARCH')
+    ) {
+      best = { patient: p, mode, remaining, total };
+    }
+  });
+  return best;
+}
+
+/**
+ * Shared idle-crew soft-lock safeguard used by both engine.js and ui.js:
+ * - While any patient is 'missing': true if any uncleared tile lacks assigned/resting coverage.
+ * - Once zero 'missing' patients remain: true ONLY if a 'located' patient has no helper en route
+ *   (so extra Ready crew never block Execute while extraction/pickup teams are moving).
+ */
+export function hasPendingCrewTasks() {
+  if (!state.missionState || !Array.isArray(state.missionState.tiles)) return false;
+  const roster = state.commanderState?.roster || [];
+  const patients = state.missionState.patients || [];
+  const anyMissing = patients.some((p) => p.status === 'missing');
+
+  if (anyMissing) {
+    return state.missionState.tiles.some((tile) => {
+      if (tile.cleared || tile.found) return false;
+      const isCovered = roster.some(
+        (v) =>
+          (v.status === 'assigned' && v.assignedTileId === tile.id) ||
+          (v.status === 'resting' && v.restResumeTileId === tile.id)
+      );
+      return !isCovered;
+    });
+  }
+
+  return patients.some((p) => {
+    if (p.status !== 'located') return false;
+    const hasHelperEnRoute = roster.some(
+      (v) => v.status === 'assisting_extract' && v.assistingPatientId === p.id
+    );
+    return !hasHelperEnRoute;
+  });
 }
 
 /**

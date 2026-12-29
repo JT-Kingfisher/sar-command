@@ -25,7 +25,104 @@ export const CONFIG = {
   TH_INTEL_DUTY_MINUTES: 30,
   TH_DUTY_MAX_ATTEMPTS: 2,
   STAMINA_LOW_THRESHOLD: 1.5,
-  STAMINA_FATIGUED_THRESHOLD: 1.0
+  STAMINA_FATIGUED_THRESHOLD: 1.0,
+  MED_KIT_EXTRACTION_BONUS_MINUTES: 35,
+  MAX_LITTER_TEAM_SIZE: 3
+};
+
+// Phase 4.7: Condition-to-Carry Tier extraction modifiers & timer cushions
+export const CARRY_TIERS = {
+  walking: {
+    id: 'walking',
+    label: 'Walking Escort',
+    shortLabel: 'Walking',
+    badgeClass: 'bg-emerald-950/85 text-emerald-300 border-emerald-500/60',
+    travelMult: 1.15,
+    staminaMult: 1.15,
+    riskMult: 1.00,
+    roughTerrainRiskMult: 1.00,
+    cushionMult: 1.80,
+    flatBuffer: 45
+  },
+  assisted: {
+    id: 'assisted',
+    label: 'Assisted Walk',
+    shortLabel: 'Assisted',
+    badgeClass: 'bg-amber-950/85 text-amber-300 border-amber-500/60',
+    travelMult: 1.35,
+    staminaMult: 1.45,
+    riskMult: 1.20,
+    roughTerrainRiskMult: 1.10,
+    cushionMult: 1.55,
+    flatBuffer: 35
+  },
+  litter: {
+    id: 'litter',
+    label: 'Full Litter Carry',
+    shortLabel: 'Litter Carry',
+    badgeClass: 'bg-rose-950/85 text-rose-300 border-rose-500/60',
+    travelMult: 1.55,
+    staminaMult: 1.85,
+    riskMult: 1.35,
+    roughTerrainRiskMult: 1.25,
+    cushionMult: 1.35,
+    flatBuffer: 25
+  }
+};
+
+// Phase 4.7: Optional multi-searcher Litter Team Assist bonuses (1-3 crew total)
+export const LITTER_TEAM_BONUSES = {
+  1: { travelMult: 1.00, staminaMult: 1.00, riskMult: 1.00, label: 'Solo Carry' },
+  2: { travelMult: 0.75, staminaMult: 0.65, riskMult: 0.70, label: '2-Person Team' },
+  3: { travelMult: 0.60, staminaMult: 0.45, riskMult: 0.50, label: '3-Person Litter Team' }
+};
+
+export function getCarryTierForCondition(severity) {
+  const s = String(severity || '').toLowerCase();
+  if (
+    s.includes('critical') ||
+    s.includes('internal bleeding') ||
+    s.includes('buried') ||
+    s.includes('avalanche') ||
+    s.includes('severe') ||
+    s.includes('multi-trauma') ||
+    s.includes('smoke inhalation') ||
+    s.includes('burns') ||
+    s.includes('wreckage') ||
+    s.includes('trapped')
+  ) {
+    return 'litter';
+  }
+  if (
+    s.includes('broken') ||
+    s.includes('dislocated') ||
+    s.includes('hypothermia') ||
+    s.includes('dehydrat') ||
+    s.includes('concussion') ||
+    s.includes('exposure')
+  ) {
+    return 'assisted';
+  }
+  return 'walking';
+}
+
+// Phase 4.7: Grounded first-person radio stories when a patient is located in the field
+export const PATIENT_LOCATED_STORIES = {
+  walking: [
+    ({ patient, condition, quad }) => `IC, I have eyes on ${patient} in ${quad}! ${condition} — they're shaken up, but able to walk out with an escort.`,
+    ({ patient, condition, quad }) => `Good news from ${quad} — found ${patient} alive and alert (${condition}). They can hike out slow if I keep pace with them.`,
+    ({ patient, condition, quad }) => `Subject located in ${quad}! ${patient} is presenting with ${condition}. Ready for a walking escort back to the Trailhead.`
+  ],
+  assisted: [
+    ({ patient, condition, quad }) => `IC, I found ${patient} in ${quad} (${condition}). They can't bear full weight alone — need an assisted walk out, or a second set of hands.`,
+    ({ patient, condition, quad }) => `Contact in ${quad}! ${patient} is conscious but hurting bad (${condition}). Moving slow—team assist would really help on the way back.`,
+    ({ patient, condition, quad }) => `Located ${patient} off the line in ${quad}. Dealing with ${condition}, so this will be an assisted carry back to the Trailhead.`
+  ],
+  litter: [
+    ({ patient, condition, quad }) => `IC, urgent find in ${quad}! Located ${patient} — ${condition}. Non-ambulatory, we need a full litter carry back to Trailhead EMS!`,
+    ({ patient, condition, quad }) => `Got ${patient} stabilized in ${quad} (${condition}). They cannot walk at all — recommend extra hands for a litter team ASAP.`,
+    ({ patient, condition, quad }) => `Patient contact in ${quad}! ${patient} is critical with ${condition}. Packaging for a full litter evacuation — every minute counts.`
+  ]
 };
 
 export function getStaminaTier(maxStamina) {
@@ -131,8 +228,8 @@ export const EQUIPMENT_CATALOG = [
     storageKey: 'gear',
     usesBay: false,
     cost: 450,
-    effectTag: '-25% Injury Risk (All Terrain)',
-    description: 'Field trauma kits and stabilization gear that reduce crew injury risk on all quadrants.'
+    effectTag: '-25% Injury Risk & +35m Extraction Timer',
+    description: 'Field trauma kits that reduce crew injury risk on all quadrants and add +35m of stabilization to every patient Extraction Timer.'
   },
   {
     id: 'headlamps',
@@ -151,8 +248,8 @@ export const EQUIPMENT_CATALOG = [
     storageKey: 'gear',
     usesBay: false,
     cost: 600,
-    effectTag: '-30% Risk & -25% Travel (Ridge / Cave)',
-    description: 'Ropes, harnesses, and anchors for safer, faster movement and sweeps on ridges and caves.'
+    effectTag: '-30% Risk & -25% Travel (Ridge/Cave; negates carry penalty)',
+    description: 'Ropes, harnesses, and anchors for safer, faster sweeps and zero patient-carry slowdown or extra risk on ridges and caves.'
   },
   {
     id: 'trail_atv',
@@ -161,8 +258,8 @@ export const EQUIPMENT_CATALOG = [
     storageKey: 'atvs',
     usesBay: true,
     cost: 950,
-    effectTag: '-35% Travel Time (Trail / Meadow)',
-    description: 'High-clearance backcountry ATV that cuts travel minutes across trails and open meadows.'
+    effectTag: '-35% Travel / -25% Carry (Trail/Meadow)',
+    description: 'High-clearance backcountry ATV that cuts travel minutes and trims patient carry step time by 25% across trails and meadows.'
   },
   {
     id: 'thermal_drone',
@@ -315,8 +412,8 @@ export const COUNTY_AGENCIES = [
     threshold: 15,
     cooldownLabel: 'Once / Mission',
     role: 'Trauma Stabilization & Medevac',
-    abilityShort: 'Stabilizes missing patients & extends survival timers by +3h.',
-    assistance: 'Stages paramedics to stabilize all missing patients and extend mission survival timers by +3h.'
+    abilityShort: 'Stabilizes missing & extracting patients (+3h Search & Extraction timers).',
+    assistance: 'Stages paramedics to stabilize all missing and located/extracting patients, extending both Search and Extraction timers by +3h.'
   },
   {
     key: 'nationalGuard',
@@ -826,8 +923,12 @@ export const AGENCY_ADMIN_REVIEWS = {
     ({ townName, location }) => `About time we had good news out of ${location}. That rescue clears your standing with the Agency—do not let ${townName} slip back into old habits.`
   ],
   partial_success: [
-    ({ townName, rescuedCount, totalPatients }) => `You brought ${rescuedCount} of ${totalPatients} home, and those families owe your crew everything. Still, losing anyone in ${townName}'s sector means we need tighter dispatch discipline—no strike added, consider this an operational caution.`,
-    ({ townName, location }) => `Saving lives at ${location} kept this from becoming a formal failure, but a partial extraction is never the goal. Tighten your routing and intel work before the next multi-casualty call in ${townName}.`,
+    ({ townName, rescuedCount, totalPatients, extractionLosses = 0 }) => extractionLosses > 0
+      ? `You brought ${rescuedCount} of ${totalPatients} home, though losing a located patient during extraction hurts. Keep litter teams ready and watch your stamina before the next multi-casualty call in ${townName}—no strike added.`
+      : `You brought ${rescuedCount} of ${totalPatients} home, and those families owe your crew everything. Still, losing anyone in ${townName}'s sector means we need tighter dispatch discipline—no strike added, consider this an operational caution.`,
+    ({ townName, location, extractionLosses = 0 }) => extractionLosses > 0
+      ? `Saving lives at ${location} kept this from becoming a formal failure, but a located subject still expired before reaching Trailhead EMS. Build stronger carry support for ${townName}.`
+      : `Saving lives at ${location} kept this from becoming a formal failure, but a partial extraction is never the goal. Tighten your routing and intel work before the next multi-casualty call in ${townName}.`,
     ({ townName, rescuedCount, totalPatients }) => `Mixed marks on this file: ${rescuedCount} saved out of ${totalPatients}. I am holding your strike count steady out of respect for the lives recovered, but ${townName} expects tighter execution next time.`
   ],
   timer_expired: [
@@ -836,12 +937,20 @@ export const AGENCY_ADMIN_REVIEWS = {
     ({ townName, location }) => `Unacceptable turnaround at ${location}. The survival clock does not wait for guesswork; tighten your search grid priorities immediately or oversight will step in.`,
     ({ townName }) => `Another missed survival window puts serious pressure on my desk. County leadership funds ${townName} SAR for rapid results, not late arrivals.`
   ],
+  extraction_expired: [
+    ({ townName, location }) => `Your crew found the subject at ${location}, which makes losing them on the carry out even harder to swallow. Commit a Litter Team, pack Trauma Med Kits, and manage carrier stamina before tackling the return route in ${townName}.`,
+    ({ townName, repType }) => `Search is only half the mission on a ${repType} call. We located the patient and still lost the Extraction Window—${townName} needs faster evac coordination and better gear support off the mountain.`,
+    ({ townName, location }) => `They had eyes on the patient at ${location}, yet we could not get them to Trailhead EMS in time. Use multi-searcher carry teams and Trail/ATV routes to shave minutes when every second counts in ${townName}.`,
+    ({ townName }) => `Locating a patient without completing the rescue leaves the mission unfinished. County leadership expects ${townName} SAR to plan both the search and the extraction.`
+  ],
   crew_sidelined: [
-    ({ townName, location, injuredRtbCount = 0, pulledOutRtbCount = 0 }) => injuredRtbCount === 0 && pulledOutRtbCount > 0
-      ? `Every single responder at ${location} pulled themselves off the line before the search finished. ${townName} SAR needs real crew commitment and command authority—use your Influence or build a steadier roster.`
-      : injuredRtbCount > 0 && pulledOutRtbCount > 0
-        ? `Between field injuries and early crew pull-outs at ${location}, your entire line collapsed before the subject was found. Audit your crew capability, gear, and command readiness before deploying ${townName} personnel again.`
-        : `Sending every responder at ${location} into hazards until the whole roster is sidelined is a command failure. Audit your crew capability ratings and risk exposure before deploying ${townName} personnel again.`,
+    ({ townName, location, injuredRtbCount = 0, pulledOutRtbCount = 0, extractionLosses = 0 }) => extractionLosses > 0
+      ? `Our team located the subject at ${location}, but injuries and pull-outs collapsed the carry line before reaching Trailhead EMS. Protect your carriers with Litter Teams, capability, and gear before deploying ${townName} crews again.`
+      : injuredRtbCount === 0 && pulledOutRtbCount > 0
+        ? `Every single responder at ${location} pulled themselves off the line before the search finished. ${townName} SAR needs real crew commitment and command authority—use your Influence or build a steadier roster.`
+        : injuredRtbCount > 0 && pulledOutRtbCount > 0
+          ? `Between field injuries and early crew pull-outs at ${location}, your entire line collapsed before the subject was found. Audit your crew capability, gear, and command readiness before deploying ${townName} personnel again.`
+          : `Sending every responder at ${location} into hazards until the whole roster is sidelined is a command failure. Audit your crew capability ratings and risk exposure before deploying ${townName} personnel again.`,
     ({ townName, repType, injuredRtbCount = 0, pulledOutRtbCount = 0 }) => injuredRtbCount === 0 && pulledOutRtbCount > 0
       ? `I am looking at an empty field line from that ${repType} call because every volunteer bailed early. County leadership expects ${townName} responders to stay on task when lives are on the line.`
       : `I am looking at an empty field line and a full incident report from that ${repType} call. High-risk terrain demands proper gear, Fire support, or seasoned specialists—not reckless assignments.`,

@@ -326,6 +326,164 @@ export function renderNightLightingOverlay() {
   }
 }
 
+/**
+ * Draws Phase 4.7 Patient Extraction visual overlays onto #search-extract-canvas:
+ * 1. Emerald/teal dashed carry routes + directional chevrons (visible over cleared tiles & Night Ops)
+ * 2. High-contrast medical cross (+) / PT badge on any quadrant holding a 'located' or 'extracting' patient
+ */
+export function renderExtractionOverlay() {
+  const canvas = document.getElementById('search-extract-canvas');
+  if (!canvas || !state.missionState) return;
+
+  const patients = Array.isArray(state.missionState.patients) ? state.missionState.patients : [];
+  const activePts = patients.filter((p) => p && (p.status === 'located' || p.status === 'extracting'));
+  const previewExtract = state.pendingAssignment?.isExtractionOrder && Array.isArray(state.pendingAssignment.extractRouteWaypoints)
+    ? state.pendingAssignment.extractRouteWaypoints
+    : null;
+
+  if (activePts.length === 0 && !previewExtract) {
+    canvas.classList.add('hidden');
+    return;
+  }
+
+  canvas.classList.remove('hidden');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width;
+  const H = canvas.height;
+  const size = state.missionState.gridSize;
+  const cell = W / size;
+  const tileById = new Map(state.missionState.tiles.map((t) => [t.id, t]));
+
+  ctx.clearRect(0, 0, W, H);
+
+  const pointForId = (nodeId) => {
+    if (nodeId === 'TH') return { x: W * 0.5, y: H - 2 };
+    const t = tileById.get(nodeId);
+    if (!t) return null;
+    return { x: (t.col + 0.5) * cell, y: (t.row + 0.5) * cell };
+  };
+
+  const drawCarryRoute = (waypoints, isPreview = false) => {
+    if (!Array.isArray(waypoints) || waypoints.length < 2) return;
+    const pts = waypoints.map(pointForId).filter(Boolean);
+    if (pts.length < 2) return;
+
+    ctx.save();
+    // Dark contrast halo for razor-sharp visibility in both Day & Night Ops
+    ctx.strokeStyle = 'rgba(2, 6, 23, 0.85)';
+    ctx.lineWidth = isPreview ? 5 : 6.5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    pts.forEach((p, idx) => {
+      if (idx === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    });
+    ctx.stroke();
+
+    // Bright emerald/teal extraction line
+    ctx.strokeStyle = isPreview ? 'rgba(103, 232, 249, 0.85)' : '#2dd4bf';
+    ctx.lineWidth = isPreview ? 2.5 : 3.5;
+    ctx.setLineDash([8, 6]);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Directional chevrons toward Trailhead
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const segLen = Math.hypot(dx, dy);
+      if (segLen < 12) continue;
+      const angle = Math.atan2(dy, dx);
+      const mx = a.x + dx * 0.52;
+      const my = a.y + dy * 0.52;
+      const wing = isPreview ? 5 : 6.5;
+
+      ctx.save();
+      ctx.translate(mx, my);
+      ctx.rotate(angle);
+      ctx.strokeStyle = 'rgba(2, 6, 23, 0.9)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(-wing, -wing * 0.75);
+      ctx.lineTo(wing * 0.5, 0);
+      ctx.lineTo(-wing, wing * 0.75);
+      ctx.stroke();
+
+      ctx.strokeStyle = isPreview ? '#a5f3fc' : '#6ee7b7';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  };
+
+  // Draw extraction route previews first (under live routes)
+  if (previewExtract) {
+    drawCarryRoute(previewExtract, true);
+  }
+
+  // Draw live active extraction routes for every 'extracting' patient
+  activePts.forEach((p) => {
+    if (p.status !== 'extracting') return;
+    const route = Array.isArray(p.extractionRoute) ? p.extractionRoute : [];
+    const startIdx = Math.max(0, Math.min(Math.max(0, route.length - 1), p.extractionStepIndex || 0));
+    drawCarryRoute(route.slice(startIdx), false);
+  });
+
+  // Draw high-contrast medical cross / PT badge on every located or extracting patient tile
+  activePts.forEach((p) => {
+    const locId = p.currentTileId || p.tileId;
+    const t = tileById.get(locId);
+    if (!t) return;
+    const cx = (t.col + 0.5) * cell;
+    const cy = (t.row + 0.5) * cell;
+    const isMoving = p.status === 'extracting';
+    const r = Math.max(11, Math.min(16, cell * 0.22));
+
+    ctx.save();
+    // Soft outer halo
+    ctx.fillStyle = isMoving ? 'rgba(16, 185, 129, 0.28)' : 'rgba(34, 211, 238, 0.28)';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r + 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Dark slate medical badge circle
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.92)';
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = isMoving ? '#34d399' : '#22d3ee';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    // Medical cross (+)
+    const crossArm = r * 0.5;
+    const crossThick = Math.max(3, r * 0.26);
+    ctx.fillStyle = isMoving ? '#6ee7b7' : '#67e8f9';
+    ctx.fillRect(cx - crossThick / 2, cy - crossArm, crossThick, crossArm * 2);
+    ctx.fillRect(cx - crossArm, cy - crossThick / 2, crossArm * 2, crossThick);
+
+    // Compact PT label chip beneath the badge
+    const chipW = 20;
+    const chipH = 10;
+    const chipX = cx - chipW / 2;
+    const chipY = cy + r - 3;
+    ctx.fillStyle = isMoving ? '#10b981' : '#0891b2';
+    ctx.fillRect(chipX, chipY, chipW, chipH);
+    ctx.fillStyle = '#020617';
+    ctx.font = 'bold 8px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('PT', cx, chipY + chipH / 2 + 0.5);
+    ctx.restore();
+  });
+}
+
 export function renderTrailheadCanvas() {
   if (!state.missionState) return;
   const canvas = document.getElementById('trailhead-canvas');

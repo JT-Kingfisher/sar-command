@@ -6,6 +6,8 @@ import {
   SPECIALIST_TEMPLATES,
   WEATHER_TYPES,
   COUNTY_AGENCIES,
+  CARRY_TIERS,
+  LITTER_TEAM_BONUSES,
   TERRAIN_META,
   getCommanderRank,
   getStaminaTier,
@@ -35,12 +37,15 @@ import {
 import {
   buildAssignmentPreview,
   getMostUrgentMissingPatient,
+  getMostUrgentActivePatient,
+  hasPendingCrewTasks,
   getEffectiveVolunteerStats,
   getSectorModifiers
 } from './mapEngine.js';
 import {
   renderSearchMapCanvas,
   renderNightLightingOverlay,
+  renderExtractionOverlay,
   renderTrailheadCanvas
 } from './renderers/searchMapCanvas.js';
 import {
@@ -1337,17 +1342,30 @@ export function renderSearchScreen() {
   const rep = state.missionState.report;
   const patients = state.missionState.patients || [];
   const isMulti = patients.length > 1;
-  const urgentPat = getMostUrgentMissingPatient(patients);
+  const urgentActive = getMostUrgentActivePatient(patients);
+  const urgentPat = urgentActive ? urgentActive.patient : getMostUrgentMissingPatient(patients);
+  const timerMode = urgentActive ? urgentActive.mode : (state.missionState.activeTimerMode || 'SEARCH');
+  const displayRemaining = urgentActive ? urgentActive.remaining : state.missionState.minutesRemaining;
+  const displayTotal = urgentActive ? urgentActive.total : Math.max(1, state.missionState.maxMinutes);
 
   if (isMulti) {
     const rescuedCnt = patients.filter((p) => p.status === 'rescued').length;
     document.getElementById('search-event-title').textContent = `${rep.type} (${rescuedCnt}/${patients.length} Saved)`;
     document.getElementById('search-patient-status').textContent = urgentPat
-      ? `Urgent: ${urgentPat.name} (${urgentPat.severity})`
+      ? `${timerMode === 'EXTRACT' ? 'Extract' : 'Urgent'}: ${urgentPat.name} (${urgentPat.severity})`
       : `All patients accounted for`;
   } else {
     document.getElementById('search-event-title').textContent = `${rep.type} — ${rep.victimName}`;
-    document.getElementById('search-patient-status').textContent = `Condition: ${rep.severity}`;
+    const single = patients[0];
+    if (single && (single.status === 'located' || single.status === 'extracting')) {
+      const tLabel = (CARRY_TIERS[single.carryTier] || CARRY_TIERS.assisted).shortLabel;
+      document.getElementById('search-patient-status').textContent =
+        `${single.status === 'extracting' ? 'Extracting' : 'Stabilized'} • ${tLabel} (${single.carrierIds?.length || 0}/3 Crew)`;
+    } else if (single && single.status === 'rescued') {
+      document.getElementById('search-patient-status').textContent = `Rescued — Delivered to Trailhead EMS`;
+    } else {
+      document.getElementById('search-patient-status').textContent = `Condition: ${rep.severity}`;
+    }
   }
 
   const patStrip = document.getElementById('search-patients-strip');
@@ -1357,16 +1375,25 @@ export function renderSearchScreen() {
       patStrip.innerHTML = patients.map((p) => {
         const firstName = p.name.split(' ')[0];
         if (p.status === 'rescued') {
-          return `<span title="${p.name}: ${p.severity}" class="text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded border bg-emerald-950/80 text-emerald-300 border-emerald-700/60">${firstName}: SAVED &#10003;</span>`;
+          return `<span title="${p.name}: ${p.severity}" class="text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded border bg-emerald-950/80 text-emerald-300 border-emerald-700/60">${firstName}: RESCUED &#10003;</span>`;
         }
         if (p.status === 'lost') {
           return `<span title="${p.name}: ${p.severity}" class="text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded border bg-rose-950/70 text-rose-400 border-rose-800/60 line-through">${firstName}: LOST</span>`;
+        }
+        if (p.status === 'located' || p.status === 'extracting') {
+          const rem = Math.max(0, p.extractionMinutesRemaining || 0);
+          const tot = Math.max(1, p.extractionMinutesTotal || 1);
+          const crit = rem <= 60 || rem / tot <= 0.25;
+          const style = crit
+            ? 'bg-rose-950/85 text-rose-200 border-rose-500/80 timer-critical'
+            : 'bg-emerald-950/85 text-cyan-200 border-cyan-400/75';
+          return `<span title="${p.name}: ${p.severity} (${(CARRY_TIERS[p.carryTier] || CARRY_TIERS.assisted).label})" class="text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded border ${style}">${firstName}: EXTRACT ${formatClockHHMM(rem)}</span>`;
         }
         const crit = p.minutesRemaining <= 180 || p.minutesRemaining / Math.max(1, p.maxMinutes) <= 0.25;
         const style = crit
           ? 'bg-rose-950/80 text-rose-300 border-rose-600/70 timer-critical'
           : 'bg-[#0f141a] text-amber-300 border-slate-700';
-        return `<span title="${p.name}: ${p.severity}" class="text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded border ${style}">${firstName}: ${formatClockHHMM(p.minutesRemaining)}</span>`;
+        return `<span title="${p.name}: ${p.severity}" class="text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded border ${style}">${firstName}: SEARCH ${formatClockHHMM(p.minutesRemaining)}</span>`;
       }).join('');
     } else {
       patStrip.classList.add('hidden');
@@ -1388,6 +1415,8 @@ export function renderSearchScreen() {
   }
   // Update lightweight Night Ops darkness tint & moving searcher light pools
   renderNightLightingOverlay();
+  // Update Phase 4.7 Patient Extraction routes & medical cross marker overlay
+  renderExtractionOverlay();
   // Size the external centered Trailhead quadrant to match 1 grid tile width
   const thWrap = document.getElementById('trailhead-quad-wrapper');
   if (thWrap) {
@@ -1421,13 +1450,26 @@ export function renderSearchScreen() {
   // Update 16-bit HQ Staging Area canvas (reflects volunteers at HQ vs in field)
   renderStagingCanvas();
 
-  // Timer styling (HH:MM countdown — tracks most urgent active patient)
+  // Timer styling (HH:MM countdown — switches cleanly between SEARCH and EXTRACT)
   const hrsEl = document.getElementById('search-hours-left');
   const boxEl = document.getElementById('search-timer-box');
-  hrsEl.textContent = formatClockHHMM(state.missionState.minutesRemaining);
-  const isCritical = state.missionState.minutesRemaining <= 240 || state.missionState.minutesRemaining / Math.max(1, state.missionState.maxMinutes) <= 0.25;
-  hrsEl.className = `text-sm font-mono-tac font-extrabold leading-tight ${isCritical ? 'text-rose-400 timer-critical' : 'text-amber-400'}`;
-  boxEl.className = `bg-[#0f141a] rounded-lg px-2 py-1 text-center min-w-[74px] border ${isCritical ? 'border-rose-500/70' : 'border-amber-500/50'}`;
+  const lblEl = document.getElementById('search-timer-label');
+  hrsEl.textContent = formatClockHHMM(displayRemaining);
+  const isExtractMode = timerMode === 'EXTRACT';
+  const critFloor = isExtractMode ? 60 : 240;
+  const isCritical = displayRemaining <= critFloor || displayRemaining / Math.max(1, displayTotal) <= 0.25;
+  hrsEl.className = `text-sm font-mono-tac font-extrabold leading-tight ${
+    isCritical ? 'text-rose-400 timer-critical' : isExtractMode ? 'text-cyan-300' : 'text-amber-400'
+  }`;
+  boxEl.className = `bg-[#0f141a] rounded-lg px-2 py-1 text-center min-w-[74px] border ${
+    isCritical ? 'border-rose-500/70' : isExtractMode ? 'extract-timer-box border-cyan-400/80' : 'border-amber-500/50'
+  }`;
+  if (lblEl) {
+    lblEl.textContent = isExtractMode ? 'EXTRACT' : 'SEARCH';
+    lblEl.className = `text-[9px] font-mono-tac uppercase font-bold leading-none ${
+      isCritical ? 'text-rose-300' : isExtractMode ? 'text-emerald-300' : 'text-slate-400'
+    }`;
+  }
 
   // Collect directional 5-"x" trail points per intermediate traversed tile
   // (2 from entry side, 1 dead center, 2 toward exit side — handles straight runs & 90° turns)
@@ -1494,6 +1536,13 @@ export function renderSearchScreen() {
         const startIdx = curIdx >= 0 ? curIdx : 0;
         recordRouteTrail(wps, startIdx, 'TH');
       }
+    } else if (v.status === 'assisting_extract' && v.transitRemaining > 0 && v.assignedTileId) {
+      const wps = Array.isArray(v.routeWaypoints) ? v.routeWaypoints : [];
+      if (wps.length >= 2) {
+        const curIdx = wps.indexOf(v.location);
+        const startIdx = curIdx >= 0 ? curIdx : 0;
+        recordRouteTrail(wps, startIdx, v.assignedTileId);
+      }
     }
   });
 
@@ -1508,8 +1557,12 @@ export function renderSearchScreen() {
 
   state.missionState.tiles.forEach((tile) => {
     const assignedVol = state.commanderState.roster.find((v) => v.assignedTileId === tile.id);
+    const carrierVol = state.commanderState.roster.find((v) => v.status === 'extracting' && v.location === tile.id);
     const readyVol = state.commanderState.roster.find((v) => v.status === 'ready' && v.location === tile.id);
     const standbyVol = state.commanderState.roster.find((v) => v.status === 'standby' && v.location === tile.id);
+    const patOnTile = patients.find(
+      (p) => (p.status === 'located' || p.status === 'extracting') && (p.currentTileId || p.tileId) === tile.id
+    );
     const isPreviewTarget = state.pendingAssignment && state.pendingAssignment.tileId === tile.id;
     const isTravelingDest = Boolean(assignedVol && assignedVol.transitRemaining > 0);
     const isInspectedTile = state.inspectedTileId === tile.id;
@@ -1518,7 +1571,8 @@ export function renderSearchScreen() {
 
     const div = document.createElement('div');
     let cls = 'quad-tile';
-    if (tile.found) cls += ' tile-found';
+    if (patOnTile) cls += patOnTile.status === 'extracting' ? ' tile-patient-extracting' : ' tile-patient-located';
+    else if (tile.found) cls += ' tile-found';
     else if (tile.cleared) cls += ' tile-cleared';
     else if (isPreviewTarget) cls += ' tile-preview-target';
     else if (isTravelingDest) cls += ' tile-assigned tile-travel-dest';
@@ -1566,21 +1620,25 @@ export function renderSearchScreen() {
       ${pathXHtml}
       <div class="flex items-center justify-between w-full gap-0.5 relative z-10">
         ${coordBadgeHtml}
-        ${tile.found
-          ? `<span class="${labelSize} font-bold text-emerald-300 bg-slate-950/85 px-0.5 rounded">${isSix ? 'SAVED' : 'FOUND'}</span>`
-          : tile.cleared
-            ? (readyVol
-                ? `<span class="${labelSize} font-mono-tac font-bold bg-emerald-500 text-slate-950 px-0.5 rounded leading-tight">${readyVol.name.split(' ')[0].slice(0, tagSlice)}</span>`
-                : standbyVol
-                  ? `<span title="${standbyVol.name} (Standby)" class="${labelSize} font-mono-tac font-bold bg-slate-700/95 text-sky-200 border border-sky-400/70 px-0.5 rounded leading-tight">${standbyVol.name.split(' ')[0].slice(0, tagSlice)}</span>`
-                  : '<span class="text-[9px] text-emerald-400 font-bold bg-slate-950/75 px-0.5 rounded leading-tight">&#10003;</span>')
-            : assignedVol
-              ? `<span class="${labelSize} font-mono-tac font-bold ${assignedTagClass} px-0.5 rounded leading-tight">${assignedVol.name.split(' ')[0].slice(0, tagSlice)}</span>`
-              : readyVol
-                ? `<span class="${labelSize} font-mono-tac font-bold bg-emerald-500 text-slate-950 px-0.5 rounded leading-tight">${readyVol.name.split(' ')[0].slice(0, tagSlice)}</span>`
-                : standbyVol
-                  ? `<span title="${standbyVol.name} (Standby)" class="${labelSize} font-mono-tac font-bold bg-slate-700/95 text-sky-200 border border-sky-400/70 px-0.5 rounded leading-tight">${standbyVol.name.split(' ')[0].slice(0, tagSlice)}</span>`
-                  : ''
+        ${patOnTile
+          ? `<span class="${labelSize} font-mono-tac font-extrabold bg-cyan-400 text-slate-950 px-0.5 rounded leading-tight">${patOnTile.status === 'extracting' ? `EXT ${patOnTile.carrierIds?.length || 1}/3` : 'HOLD'}</span>`
+          : carrierVol
+            ? `<span class="${labelSize} font-mono-tac font-bold bg-cyan-400 text-slate-950 px-0.5 rounded leading-tight">${carrierVol.name.split(' ')[0].slice(0, tagSlice)}</span>`
+            : tile.found
+              ? `<span class="${labelSize} font-bold text-emerald-300 bg-slate-950/85 px-0.5 rounded">${isSix ? 'SAVED' : 'FOUND'}</span>`
+              : tile.cleared
+                ? (readyVol
+                    ? `<span class="${labelSize} font-mono-tac font-bold bg-emerald-500 text-slate-950 px-0.5 rounded leading-tight">${readyVol.name.split(' ')[0].slice(0, tagSlice)}</span>`
+                    : standbyVol
+                      ? `<span title="${standbyVol.name} (Standby)" class="${labelSize} font-mono-tac font-bold bg-slate-700/95 text-sky-200 border border-sky-400/70 px-0.5 rounded leading-tight">${standbyVol.name.split(' ')[0].slice(0, tagSlice)}</span>`
+                      : '<span class="text-[9px] text-emerald-400 font-bold bg-slate-950/75 px-0.5 rounded leading-tight">&#10003;</span>')
+                : assignedVol
+                  ? `<span class="${labelSize} font-mono-tac font-bold ${assignedTagClass} px-0.5 rounded leading-tight">${assignedVol.name.split(' ')[0].slice(0, tagSlice)}</span>`
+                  : readyVol
+                    ? `<span class="${labelSize} font-mono-tac font-bold bg-emerald-500 text-slate-950 px-0.5 rounded leading-tight">${readyVol.name.split(' ')[0].slice(0, tagSlice)}</span>`
+                    : standbyVol
+                      ? `<span title="${standbyVol.name} (Standby)" class="${labelSize} font-mono-tac font-bold bg-slate-700/95 text-sky-200 border border-sky-400/70 px-0.5 rounded leading-tight">${standbyVol.name.split(' ')[0].slice(0, tagSlice)}</span>`
+                      : ''
         }
       </div>
 
@@ -1681,6 +1739,64 @@ export function renderSearchScreen() {
         }
       }
 
+      const sectorPatEl = document.getElementById('sector-info-patient');
+      if (sectorPatEl) {
+        const patHere = patients.find(
+          (p) => (p.status === 'located' || p.status === 'extracting') && (p.currentTileId || p.tileId) === inspectedTile.id
+        );
+        if (patHere) {
+          const tier = CARRY_TIERS[patHere.carryTier] || CARRY_TIERS.assisted;
+          const teamSize = Array.isArray(patHere.carrierIds) ? patHere.carrierIds.length : 0;
+          const maxTeam = CONFIG.MAX_LITTER_TEAM_SIZE || 3;
+          const inFlight = state.commanderState.roster.filter(
+            (v) => v.status === 'assisting_extract' && v.assistingPatientId === patHere.id
+          ).length;
+          const tb = LITTER_TEAM_BONUSES[Math.max(1, Math.min(3, teamSize || 1))] || LITTER_TEAM_BONUSES[1];
+          const selVol = state.commanderState.roster.find(
+            (v) => v.id === state.selectedVolunteerId && (v.status === 'ready' || v.status === 'standby')
+          );
+          const readyOnTile = state.commanderState.roster.find(
+            (v) => v.status === 'ready' && v.location === inspectedTile.id
+          );
+          const canAct = state.executionTimer === null;
+          let actionBtnHtml = '';
+          if (canAct && patHere.status === 'located' && (selVol || readyOnTile)) {
+            const leadVol = selVol && selVol.location === inspectedTile.id ? selVol : readyOnTile || selVol;
+            const actionType = leadVol.location === inspectedTile.id ? 'begin' : 'assist';
+            actionBtnHtml = `<button type="button" data-extract-action="${actionType}" data-patient-id="${patHere.id}" data-vol-id="${leadVol.id}" class="btn-primary w-full py-1.5 px-2 rounded-lg text-[10px] font-mono-tac uppercase tracking-wide">${actionType === 'begin' ? 'Begin Extraction → TH' : `Send ${leadVol.name.split(' ')[0]} to Extract`}</button>`;
+          } else if (canAct && patHere.status === 'extracting') {
+            const btns = [];
+            if (selVol && !patHere.carrierIds.includes(selVol.id) && teamSize + inFlight < maxTeam) {
+              btns.push(`<button type="button" data-extract-action="assist" data-patient-id="${patHere.id}" data-vol-id="${selVol.id}" class="py-1.5 px-2 rounded-lg text-[10px] font-mono-tac font-bold uppercase bg-cyan-950/90 border border-cyan-400/70 text-cyan-200 active:scale-95">Assist Extract (${selVol.name.split(' ')[0]})</button>`);
+            }
+            btns.push(`<button type="button" data-extract-action="hold_team" data-patient-id="${patHere.id}" class="btn-secondary py-1.5 px-2 rounded-lg text-[10px] font-mono-tac uppercase text-slate-200">Stabilize &amp; Hold</button>`);
+            actionBtnHtml = `<div class="grid ${btns.length > 1 ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5">${btns.join('')}</div>`;
+          }
+
+          sectorPatEl.classList.remove('hidden');
+          sectorPatEl.innerHTML = `
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-[11px] font-extrabold text-white truncate">${patHere.name} <span class="text-[9px] font-mono-tac text-amber-300 font-semibold">(${patHere.severity})</span></div>
+                <div class="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                  <span class="text-[8px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded border ${tier.badgeClass}">${tier.label}</span>
+                  <span class="text-[9px] font-mono-tac text-cyan-200 font-bold">Litter Team: ${teamSize}/${maxTeam}${inFlight > 0 ? ` (+${inFlight} en route)` : ''}</span>
+                </div>
+              </div>
+              <div class="text-right shrink-0">
+                <div class="text-xs font-mono-tac font-extrabold text-cyan-300">${formatClockHHMM(patHere.extractionMinutesRemaining || 0)}</div>
+                <div class="text-[8px] font-mono-tac uppercase text-emerald-300">EXTRACT</div>
+              </div>
+            </div>
+            ${patHere.status === 'extracting' ? `<div class="text-[9px] font-mono-tac text-emerald-200">${tb.label} • ETA TH: ~${formatDuration(patHere.extractionEtaMinutes || 0)}</div>` : '<div class="text-[9px] font-mono-tac text-amber-200">Stabilized on sector — timer ticking</div>'}
+            ${actionBtnHtml}
+          `;
+        } else {
+          sectorPatEl.classList.add('hidden');
+          sectorPatEl.innerHTML = '';
+        }
+      }
+
       const crewEl = document.getElementById('sector-info-crew');
       if (crewEl) {
         const sectorCrew = state.commanderState.roster.filter(
@@ -1691,7 +1807,13 @@ export function renderSearchScreen() {
             let roleText = 'Ready';
             let pillCls = 'bg-emerald-950/80 text-emerald-300 border-emerald-700/60';
             let unassignHtml = '';
-            if (v.status === 'standby') {
+            if (v.status === 'extracting') {
+              roleText = `Carrying → TH (${formatDuration(v.transitRemaining || 0)})`;
+              pillCls = 'bg-cyan-950/85 text-cyan-200 border-cyan-400/70';
+            } else if (v.status === 'assisting_extract') {
+              roleText = `Assisting → ${v.assignedTileId} (${formatDuration(v.transitRemaining || 0)})`;
+              pillCls = 'bg-emerald-950/85 text-emerald-200 border-emerald-400/70';
+            } else if (v.status === 'standby') {
               roleText = 'Standby';
               pillCls = 'bg-slate-800/90 text-sky-200 border-sky-500/60';
             } else if (v.status === 'resting') {
@@ -1719,17 +1841,29 @@ export function renderSearchScreen() {
     }
   }
 
-  // Assignment Preview Panel (supports both Sector Dispatch and Return to Trailhead previews)
+  // Assignment Preview Panel (supports Sector Dispatch, Return to Trailhead, and Extraction / Litter Assist)
   const previewEl = document.getElementById('assignment-preview');
   if (previewEl) {
     if (state.pendingAssignment) {
       previewEl.classList.remove('hidden');
       const isReturnTh = Boolean(state.pendingAssignment.isReturnToTh);
-      document.getElementById('preview-title').textContent = `${state.pendingAssignment.volunteerName} → ${state.pendingAssignment.tileId}`;
-      document.getElementById('preview-route').textContent = state.pendingAssignment.waypoints.join(' → ');
+      const isExtractOrder = Boolean(state.pendingAssignment.isExtractionOrder);
+      document.getElementById('preview-title').textContent = isExtractOrder
+        ? `${state.pendingAssignment.volunteerName} → ${state.pendingAssignment.patientName} (${state.pendingAssignment.tileId})`
+        : `${state.pendingAssignment.volunteerName} → ${state.pendingAssignment.tileId}`;
+      document.getElementById('preview-route').textContent = isExtractOrder && state.pendingAssignment.extractRouteWaypoints
+        ? state.pendingAssignment.extractRouteWaypoints.join(' → ')
+        : state.pendingAssignment.waypoints.join(' → ');
       const tStr = formatDuration(state.pendingAssignment.travelMinutes);
       const sStr = formatDuration(state.pendingAssignment.searchMinutes);
-      document.getElementById('preview-metrics').innerHTML = isReturnTh
+      document.getElementById('preview-metrics').innerHTML = isExtractOrder
+        ? `
+          ${state.pendingAssignment.travelMinutes > 0 ? `<span>Intercept: <strong class="text-sky-300">${tStr}</strong></span><span class="text-slate-500">&bull;</span>` : ''}
+          <span>Carry ETA: <strong class="text-cyan-300">${formatDuration(state.pendingAssignment.carryMinutes || 0)}</strong></span>
+          <span class="text-slate-500">&bull;</span>
+          <span>Team: <strong class="text-emerald-300">${state.pendingAssignment.projectedTeamSize}/3</strong></span>
+        `
+        : isReturnTh
         ? `
           <span>Return Travel: <strong class="text-sky-300">${tStr}</strong></span>
           <span class="text-slate-500">&bull;</span>
@@ -1747,7 +1881,9 @@ export function renderSearchScreen() {
 
       const confirmBtn = document.getElementById('btn-preview-confirm');
       if (confirmBtn) {
-        confirmBtn.textContent = isReturnTh ? 'Confirm Return to TH' : 'Confirm Dispatch';
+        confirmBtn.textContent = isExtractOrder
+          ? (state.pendingAssignment.extractAction === 'begin' ? 'Begin Extraction → TH' : 'Confirm Assist Extract')
+          : isReturnTh ? 'Confirm Return to TH' : 'Confirm Dispatch';
       }
 
       const bonusEl = document.getElementById('preview-bonuses');
@@ -1848,6 +1984,32 @@ export function renderSearchScreen() {
           btnStandby.className = 'btn-secondary py-1.5 px-2 rounded-lg text-[10px] font-mono-tac font-bold uppercase tracking-wide text-sky-200 border-sky-500/55 bg-slate-800/80';
         }
       }
+
+      const assistBtn = document.getElementById('btn-idle-assist-extract');
+      if (assistBtn) {
+        const maxTeam = CONFIG.MAX_LITTER_TEAM_SIZE || 3;
+        const needAssistPat = patients.find((p) => {
+          if (p.status !== 'located' && p.status !== 'extracting') return false;
+          if ((p.carrierIds || []).includes(selectedVol.id)) return false;
+          const activeCnt = (p.carrierIds || []).length;
+          const inFlightCnt = rosterAll.filter(
+            (v) => v.status === 'assisting_extract' && v.assistingPatientId === p.id
+          ).length;
+          return p.status === 'located' || (activeCnt + inFlightCnt) < maxTeam;
+        });
+        if (needAssistPat) {
+          const isBegin = needAssistPat.status === 'located' && (selectedVol.location || 'TH') === (needAssistPat.currentTileId || needAssistPat.tileId);
+          assistBtn.classList.remove('hidden');
+          assistBtn.dataset.patientId = needAssistPat.id;
+          assistBtn.dataset.extractAction = isBegin ? 'begin' : 'assist';
+          assistBtn.textContent = isBegin
+            ? `Begin Extraction (${needAssistPat.name.split(' ')[0]}) → TH`
+            : `Assist Extract (${needAssistPat.name.split(' ')[0]} @ ${needAssistPat.currentTileId || needAssistPat.tileId})`;
+        } else {
+          assistBtn.classList.add('hidden');
+          assistBtn.dataset.patientId = '';
+        }
+      }
     } else {
       idleRestBar.classList.add('hidden');
     }
@@ -1876,15 +2038,22 @@ export function renderSearchScreen() {
       returning_th: 'text-amber-300',
       th_duty: 'text-amber-300',
       standby: 'text-sky-300',
+      extracting: 'text-cyan-300',
+      assisting_extract: 'text-emerald-300',
       injured: isPulledOutRtb ? 'text-amber-400' : 'text-rose-400'
     };
     const locLabel = vol.location || 'HQ';
     const assignedTile = vol.assignedTileId && vol.assignedTileId !== 'TH'
       ? state.missionState.tiles.find((t) => t.id === vol.assignedTileId)
       : null;
+    const carryingPat = vol.status === 'extracting' && vol.extractingPatientId
+      ? patients.find((p) => p.id === vol.extractingPatientId)
+      : null;
     const statusLabel =
       vol.status === 'ready' ? `Ready @ ${locLabel}`
       : vol.status === 'standby' ? `Standby @ ${locLabel}`
+      : vol.status === 'extracting' ? `Carrying → TH (${formatDuration(carryingPat?.extractionEtaMinutes || vol.transitRemaining || 0)})`
+      : vol.status === 'assisting_extract' ? `Assisting → ${vol.assignedTileId || '?'} (${formatDuration(vol.transitRemaining || 0)})`
       : vol.status === 'th_duty' ? `TH Duty ${formatDuration(vol.thDutyRemaining || 0)}`
       : vol.status === 'returning_th' ? `RTB → TH (${formatDuration(vol.transitRemaining || 0)})`
       : vol.status === 'resting'
@@ -1923,8 +2092,12 @@ export function renderSearchScreen() {
           ? 'bg-amber-950/20 border-amber-700/55 opacity-75'
           : vol.status === 'injured'
             ? 'bg-rose-950/20 border-rose-900/50 opacity-70'
-            : vol.status === 'standby'
-              ? 'bg-sky-950/25 border-sky-600/55'
+            : vol.status === 'extracting'
+              ? 'bg-cyan-950/35 border-cyan-400/75'
+              : vol.status === 'assisting_extract'
+                ? 'bg-emerald-950/35 border-emerald-400/65'
+                : vol.status === 'standby'
+                  ? 'bg-sky-950/25 border-sky-600/55'
               : vol.status === 'th_duty' || vol.status === 'returning_th'
                 ? 'bg-amber-950/30 border-amber-500/60'
                 : vol.status === 'resting'
@@ -1937,6 +2110,7 @@ export function renderSearchScreen() {
       <div class="flex items-center justify-between gap-1">
         <span class="text-xs font-bold text-white truncate">${vol.name}</span>
         <div class="flex items-center gap-1 shrink-0">
+          ${carryingPat ? `<span class="text-[8px] font-mono-tac font-bold uppercase px-1 rounded bg-cyan-950/90 text-cyan-200 border border-cyan-400/70">TEAM ${carryingPat.carrierIds?.length || 1}/3</span>` : ''}
           ${vol.type === 'employee' ? '<span class="text-[8px] font-mono-tac font-bold uppercase px-1 rounded bg-sky-950/90 text-sky-300 border border-sky-700/70">PRO</span>' : ''}
           ${isSelected ? '<span class="w-2 h-2 rounded-full bg-emerald-400"></span>' : ''}
         </div>
@@ -1989,6 +2163,23 @@ export function renderSearchScreen() {
             }
           }
         }
+        renderSearchScreen();
+      } else if (vol.status === 'extracting') {
+        const extPat = patients.find((p) => p.id === vol.extractingPatientId);
+        state.inspectedTileId = extPat ? (extPat.currentTileId || extPat.tileId) : vol.location;
+        state.pendingAssignment = null;
+        renderSearchScreen();
+      } else if (vol.status === 'assisting_extract') {
+        vol.status = 'ready';
+        vol.assistingPatientId = null;
+        vol.assignedTileId = null;
+        vol.transitRemaining = 0;
+        vol.transitTotal = 0;
+        vol.transitStaminaCost = 0;
+        vol.routeWaypoints = [];
+        state.selectedVolunteerId = vol.id;
+        state.pendingAssignment = null;
+        showToast(`${vol.name} canceled Assist Extract.`);
         renderSearchScreen();
       } else if (vol.status === 'returning_th' || vol.status === 'th_duty') {
         const wasDuty = vol.status === 'th_duty';
@@ -2060,20 +2251,14 @@ export function renderSearchScreen() {
         (v.status === 'assigned' && v.assignedTileId) ||
         v.status === 'resting' ||
         v.status === 'returning_th' ||
-        v.status === 'th_duty'
+        v.status === 'th_duty' ||
+        v.status === 'extracting' ||
+        v.status === 'assisting_extract'
     );
     const healthyCrew = roster.filter((v) => v.status !== 'injured');
     const allOnStandby = !isRunning && !anyActive && healthyCrew.length > 0 && healthyCrew.every((v) => v.status === 'standby');
     const idleCount = roster.filter((v) => v.status === 'ready').length;
-    const hasUnassignedUncleared = (state.missionState.tiles || []).some((t) => {
-      if (t.cleared || t.found) return false;
-      return !roster.some(
-        (v) =>
-          (v.status === 'assigned' && v.assignedTileId === t.id) ||
-          (v.status === 'resting' && v.restResumeTileId === t.id)
-      );
-    });
-    const blockingIdleCount = !isRunning && hasUnassignedUncleared ? idleCount : 0;
+    const blockingIdleCount = !isRunning && hasPendingCrewTasks() ? idleCount : 0;
     const idleLabel = state.missionState.hasTrailheadArrival ? 'Execute' : 'To Trailhead';
 
     // Keep clickable when blocking idle crew exist OR all active crew are on Standby (so toast explains)
@@ -2226,7 +2411,8 @@ export function renderDebriefScreen(summary) {
     terminated = false,
     crewSummary = [],
     injuredRtbCount = 0,
-    pulledOutRtbCount = 0
+    pulledOutRtbCount = 0,
+    extractionLosses = 0
   } = summary;
 
   const banner = document.getElementById('debrief-banner');
@@ -2277,16 +2463,20 @@ export function renderDebriefScreen(summary) {
           ? 'Team Sidelined by Injuries'
           : reason === 'aborted'
             ? 'Operation Aborted'
-            : 'Search Window Closed';
+            : extractionLosses > 0
+              ? 'Extraction Window Closed'
+              : 'Search Window Closed';
     narrative.textContent = allPulledOut
-      ? `All crew members pulled out of the ${rep.type} search before the subject could be located.`
+      ? `All crew members pulled out of the ${rep.type} search before the subject could be rescued.`
       : mixedRtb
-        ? `Field injuries and early pull-outs sidelined your entire crew during the ${rep.type} search.`
+        ? `Field injuries and early pull-outs sidelined your entire crew during the ${rep.type} operation.`
         : reason === 'injured'
-          ? `All crew members were injured during the ${rep.type} search and had to be pulled from the field.`
+          ? `All crew members were injured during the ${rep.type} operation and had to be pulled from the field.`
           : reason === 'aborted'
-            ? `You called off the search at ${rep.location} before locating any patients.`
-            : `The ${windowStr} survival window at ${rep.location} expired before anyone could be rescued.`;
+            ? `You called off the operation at ${rep.location} before delivering any patients to Trailhead EMS.`
+            : extractionLosses > 0
+              ? `Your crew located the subject at ${rep.location}, but the Extraction Window closed before reaching Trailhead EMS.`
+              : `The ${windowStr} survival window at ${rep.location} expired before anyone could be rescued.`;
   }
 
   const nightBannerEl = document.getElementById('debrief-night-banner');
@@ -2677,7 +2867,8 @@ export function renderActiveRadioAlert(alert) {
 
   const metaBadgeEl = document.getElementById('radio-alert-meta-badge');
   if (alert.metaLabel) {
-    metaBadgeEl.className = style.meta;
+    const metaStyle = alert.metaTone && toneStyles[alert.metaTone] ? toneStyles[alert.metaTone] : style;
+    metaBadgeEl.className = metaStyle.meta;
     metaBadgeEl.textContent = alert.metaLabel;
   } else {
     metaBadgeEl.className = 'hidden';
@@ -2707,7 +2898,23 @@ export function renderActiveRadioAlert(alert) {
   actionsEl.innerHTML = '';
 
   const overrideChoice = choices.find((c) => typeof c.influenceCost === 'number');
-  if (alert.layout === 'arrival') {
+  if (alert.layout === 'patient_located') {
+    actionsEl.className = 'space-y-2 pt-0.5';
+    choices.forEach((choice) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.dataset.radioChoice = choice.id;
+      const isPrimary = choice.style === 'primary';
+      btn.className = isPrimary
+        ? 'btn-primary w-full text-left px-3 py-2.5 rounded-xl'
+        : 'btn-secondary w-full text-left px-3 py-2 rounded-xl';
+      btn.innerHTML = `
+        <div class="text-xs font-mono-tac font-extrabold uppercase tracking-wide ${isPrimary ? 'text-slate-950' : 'text-slate-100'}">${choice.label}</div>
+        ${choice.subtext ? `<div class="text-[10px] font-mono-tac ${isPrimary ? 'text-slate-900/85' : 'text-slate-400'} mt-0.5 leading-snug">${choice.subtext}</div>` : ''}
+      `;
+      actionsEl.appendChild(btn);
+    });
+  } else if (alert.layout === 'arrival') {
     const startChoice = choices.find((c) => c.role === 'start_search') || choices[0];
     const restChoices = choices.filter((c) => c.role === 'rest');
     const holdChoice = choices.find((c) => c.role === 'hold');

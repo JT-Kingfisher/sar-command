@@ -36,6 +36,7 @@ import {
   stopExecutionLoop,
   generatePullOutTransmission,
   generateWeatherAlert,
+  triggerPatientLocated,
   enqueueRadioAlerts,
   endMission
 } from './engine.js';
@@ -521,6 +522,32 @@ export function initDevTools() {
     showToast(moved > 0 ? `DEV: ${moved} crew arrived at Trailhead.` : 'No crew currently mobilizing to TH.');
   });
 
+  document.getElementById('dev-instant-locate').addEventListener('click', () => {
+    if (!isMissionScreenActive() || !state.commanderState) return;
+    const pat = (state.missionState.patients || []).find((p) => p.status === 'missing');
+    if (!pat) {
+      showToast('No missing patients remain to locate.');
+      return;
+    }
+    const vol = state.commanderState.roster.find((v) => v.status !== 'injured');
+    if (!vol) {
+      showToast('No active non-injured searcher available.');
+      return;
+    }
+    const tile = state.missionState.tiles.find((t) => t.id === pat.tileId);
+    if (!tile) return;
+
+    stopExecutionLoop();
+    state.missionState.hasTrailheadArrival = true;
+    const res = triggerPatientLocated(vol, tile, pat);
+    if (!res) return;
+    appendMissionLogEntry(`DEV: ${res.logLine}`);
+
+    closeDevDrawer();
+    renderSearchScreen();
+    enqueueRadioAlerts([res.alert]);
+  });
+
   document.getElementById('dev-stamina-drain').addEventListener('click', () => {
     if (!isMissionScreenActive() || !state.commanderState) return;
     state.commanderState.roster.forEach((v) => {
@@ -550,6 +577,9 @@ export function initDevTools() {
     if (!isMissionScreenActive()) return;
     (state.missionState.patients || []).forEach((p) => {
       p.status = 'rescued';
+      p.carrierIds = [];
+      p.extractionRoute = [];
+      p.extractionEtaMinutes = 0;
       const t = state.missionState.tiles.find((tile) => tile.id === p.tileId);
       if (t) {
         t.cleared = true;
@@ -568,6 +598,12 @@ export function initDevTools() {
       if (p.status === 'missing') {
         p.minutesRemaining = 0;
         p.status = 'lost';
+        p.lossStage = 'search';
+      } else if (p.status === 'located' || p.status === 'extracting') {
+        p.extractionMinutesRemaining = 0;
+        p.status = 'lost';
+        p.lossStage = 'extraction';
+        p.carrierIds = [];
       }
     });
     closeDevDrawer();

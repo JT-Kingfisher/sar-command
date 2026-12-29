@@ -50,6 +50,9 @@ import {
   orderStandby,
   cancelStandby,
   handleTrailheadTap,
+  beginPatientExtraction,
+  orderAssistExtraction,
+  stabilizeAndPauseExtraction,
   endMission
 } from './engine.js';
 
@@ -271,6 +274,16 @@ function initEventListeners() {
     if (!btn) return;
     unassignCrewFromSector(btn.dataset.unassignVol);
   });
+  document.getElementById('sector-info-patient').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-extract-action]');
+    if (!btn) return;
+    const action = btn.dataset.extractAction;
+    const patId = btn.dataset.patientId;
+    const volId = btn.dataset.volId;
+    if (action === 'begin') beginPatientExtraction(patId, volId, true);
+    else if (action === 'assist') orderAssistExtraction(volId, patId);
+    else if (action === 'hold_team') stabilizeAndPauseExtraction(patId);
+  });
   document.getElementById('trailhead-quad-wrapper').addEventListener('click', handleTrailheadTap);
 
   // Ready Crew Action Bar buttons (Quick/Full Rest + Return to TH / TH Standby)
@@ -294,6 +307,17 @@ function initEventListeners() {
       cancelStandby(vol.id);
     } else if (vol.status === 'ready') {
       orderStandby(vol.id);
+    }
+  });
+  document.getElementById('btn-idle-assist-extract').addEventListener('click', (e) => {
+    if (!state.selectedVolunteerId || state.executionTimer !== null) return;
+    const btn = e.currentTarget;
+    const patId = btn.dataset.patientId;
+    if (!patId) return;
+    if (btn.dataset.extractAction === 'begin') {
+      beginPatientExtraction(patId, state.selectedVolunteerId, true);
+    } else {
+      orderAssistExtraction(state.selectedVolunteerId, patId);
     }
   });
 

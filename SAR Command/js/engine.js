@@ -4,6 +4,9 @@ import {
   WEATHER_TYPES,
   NOAA_WEATHER_BULLETINS,
   COUNTY_AGENCIES,
+  CARRY_TIERS,
+  LITTER_TEAM_BONUSES,
+  PATIENT_LOCATED_STORIES,
   PULLOUT_FUNNY_CHANCE_BY_RISK,
   RADIO_PULLOUT_STORIES,
   RADIO_TRAILHEAD_PULLOUTS,
@@ -13,6 +16,7 @@ import {
   AGENCY_ADMIN_REVIEWS,
   getCommanderRank,
   getStaminaTier,
+  getCarryTierForCondition,
   inferGenderFromName,
   randInt,
   pick,
@@ -36,9 +40,19 @@ import {
   computeRouteStaminaCost,
   getQuadrantSearchStaminaCost,
   findShortestPath,
+  findShortestExtractionPath,
+  getTeamExtractionStepMinutes,
+  estimateExtractionRemainingMinutes,
+  computeExtractionWindowMinutes,
+  getCarryStepStaminaCost,
+  getExtractionEntryRisk,
   buildAssignmentPreview,
   buildReturnToTrailheadPreview,
+  buildExtractionPreview,
+  isPatientActive,
   getMostUrgentMissingPatient,
+  getMostUrgentActivePatient,
+  hasPendingCrewTasks,
   computeAssumedQuadrant,
   getDirectionAndProximity
 } from './mapEngine.js';
@@ -59,6 +73,17 @@ import {
    ======================================================= */
 export function confirmPendingAssignment() {
   if (!state.missionState || !state.pendingAssignment) return;
+  if (state.pendingAssignment.isExtractionOrder) {
+    const { extractAction, patientId, volunteerId } = state.pendingAssignment;
+    state.pendingAssignment = null;
+    state.inspectedTileId = null;
+    if (extractAction === 'begin') {
+      beginPatientExtraction(patientId, volunteerId, true);
+    } else {
+      orderAssistExtraction(volunteerId, patientId);
+    }
+    return;
+  }
   if (state.pendingAssignment.isReturnToTh) {
     const volId = state.pendingAssignment.volunteerId;
     state.pendingAssignment = null;
@@ -340,6 +365,369 @@ export function unassignCrewFromSector(volId) {
 }
 
 /**
+ * Recomputes and syncs a patient's live extraction ETA and remaining route onto all carriers.
+ */
+function syncPatientExtractionEta(patient) {
+  if (!patient || !state.commanderState) return;
+  const roster = state.commanderState.roster || [];
+  const carriers = (patient.carrierIds || [])
+    .map((id) => roster.find((v) => v.id === id && v.status !== 'injured'))
+    .filter(Boolean);
+  patient.carrierIds = carriers.map((v) => v.id);
+  const route = Array.isArray(patient.extractionRoute) ? patient.extractionRoute : [];
+  const stepIdx = Math.max(0, Math.min(Math.max(0, route.length - 2), patient.extractionStepIndex || 0));
+  const eta = carriers.length > 0 && route.length >= 2
+    ? estimateExtractionRemainingMinutes(carriers, route, stepIdx, patient.extractionStepProgress || 0, patient.carryTier)
+    : 0;
+  patient.extractionEtaMinutes = eta;
+  const remainingWps = route.slice(stepIdx);
+  carriers.forEach((v) => {
+    v.transitRemaining = eta;
+    v.transitTotal = Math.max(v.transitTotal || eta, eta);
+    v.routeWaypoints = remainingWps.slice();
+  });
+}
+
+/**
+ * Dynamically re-routes any in-flight 'assisting_extract' helpers when a patient moves a tile.
+ */
+function retargetAssistantsForPatient(patient) {
+  if (!patient || !state.commanderState) return;
+  const targetTileId = patient.currentTileId || patient.tileId;
+  state.commanderState.roster.forEach((v) => {
+    if (v.status !== 'assisting_extract' || v.assistingPatientId !== patient.id) return;
+    if (v.location === targetTileId) {
+      v.assignedTileId = targetTileId;
+      v.transitRemaining = 0;
+      v.transitTotal = 0;
+      v.routeWaypoints = [targetTileId];
+      return;
+    }
+    const { waypoints, rawMinutes } = findShortestPath(v.location || 'TH', targetTileId);
+    const travelMins = Math.max(1, getEffectiveTransitMinutes(v, rawMinutes));
+    v.assignedTileId = targetTileId;
+    v.routeWaypoints = waypoints.slice();
+    v.transitRemaining = travelMins;
+    v.transitTotal = travelMins;
+    v.transitStaminaCost = computeRouteStaminaCost(waypoints);
+  });
+}
+
+/**
+ * Starts extracting a 'located' patient toward the Trailhead ('TH').
+ * Optionally links up other Ready crew standing on the patient's tile (up to MAX_LITTER_TEAM_SIZE).
+ */
+export function beginPatientExtraction(patientId, leadVolId, includeReadyOnTile = false) {
+  if (!state.missionState || !state.commanderState) return false;
+  const patient = (state.missionState.patients || []).find((p) => p.id === patientId && p.status === 'located');
+  if (!patient) return false;
+
+  const roster = state.commanderState.roster || [];
+  const leadVol = roster.find((v) => v.id === leadVolId && v.status !== 'injured');
+  if (!leadVol) return false;
+
+  const maxTeam = CONFIG.MAX_LITTER_TEAM_SIZE || 3;
+  const patTileId = patient.currentTileId || patient.tileId;
+  const extraReady = includeReadyOnTile
+    ? roster.filter((v) => v.id !== leadVol.id && v.status === 'ready' && v.location === patTileId)
+    : [];
+  const team = [leadVol, ...extraReady].slice(0, maxTeam);
+
+  const { waypoints } = findShortestExtractionPath(patTileId, patient.carryTier);
+  patient.status = 'extracting';
+  patient.currentTileId = patTileId;
+  patient.extractionRoute = waypoints.slice();
+  patient.extractionStepIndex = 0;
+  patient.extractionStepProgress = 0;
+  patient.carrierIds = team.map((v) => v.id);
+
+  team.forEach((v) => {
+    v.status = 'extracting';
+    v.extractingPatientId = patient.id;
+    v.assistingPatientId = null;
+    v.assignedTileId = 'TH';
+    v.location = patTileId;
+    v.restMinutesRemaining = 0;
+    v.restType = null;
+    v.restResumeTileId = null;
+    v.restStaminaTarget = null;
+    v.restGainPerMin = 0;
+    v.thDutyRemaining = 0;
+    v.returningForThDuty = false;
+    v.transitStaminaCost = 0;
+    v.transitTotal = 0;
+  });
+
+  syncPatientExtractionEta(patient);
+  const tier = CARRY_TIERS[patient.carryTier] || CARRY_TIERS.assisted;
+  const names = team.map((v) => v.name).join(' & ');
+  appendMissionRadioLog(
+    `${names} began extracting ${patient.name} (${tier.label}) from ${patTileId} → TH (ETA ${formatDuration(patient.extractionEtaMinutes)}).`
+  );
+  showToast(`Extraction started: ${patient.name} → TH (~${formatDuration(patient.extractionEtaMinutes)}).`);
+
+  const nextReady = roster.find((v) => v.status === 'ready');
+  state.selectedVolunteerId = nextReady ? nextReady.id : null;
+  state.pendingAssignment = null;
+  renderSearchScreen();
+  return true;
+}
+
+/**
+ * Orders a Ready or Standby searcher to intercept and join a patient's extraction Litter Team (up to 3 total).
+ */
+export function orderAssistExtraction(volId, patientId) {
+  if (!state.missionState || !state.commanderState || state.executionTimer !== null) return false;
+  const roster = state.commanderState.roster || [];
+  const vol = roster.find((v) => v.id === volId && (v.status === 'ready' || v.status === 'standby'));
+  const patient = (state.missionState.patients || []).find(
+    (p) => p.id === patientId && (p.status === 'located' || p.status === 'extracting')
+  );
+  if (!vol || !patient) return false;
+
+  const maxTeam = CONFIG.MAX_LITTER_TEAM_SIZE || 3;
+  const activeCount = Array.isArray(patient.carrierIds) ? patient.carrierIds.length : 0;
+  const inFlightAssistants = roster.filter(
+    (v) => v.id !== vol.id && v.status === 'assisting_extract' && v.assistingPatientId === patient.id
+  ).length;
+  if (activeCount + inFlightAssistants >= maxTeam) {
+    showToast(`Litter Team for ${patient.name} is already full (${maxTeam}/${maxTeam}).`, 'slate');
+    return false;
+  }
+
+  state.pendingAssignment = null;
+  state.inspectedTileId = null;
+
+  vol.restMinutesRemaining = 0;
+  vol.restType = null;
+  vol.restResumeTileId = null;
+  vol.restStaminaTarget = null;
+  vol.restGainPerMin = 0;
+  vol.thDutyRemaining = 0;
+  vol.returningForThDuty = false;
+
+  const targetTileId = patient.currentTileId || patient.tileId;
+  if ((vol.location || 'TH') === targetTileId) {
+    if (patient.status === 'located') {
+      return beginPatientExtraction(patient.id, vol.id, true);
+    }
+    if (!patient.carrierIds.includes(vol.id)) {
+      patient.carrierIds.push(vol.id);
+    }
+    vol.status = 'extracting';
+    vol.extractingPatientId = patient.id;
+    vol.assistingPatientId = null;
+    vol.assignedTileId = 'TH';
+    vol.transitStaminaCost = 0;
+    syncPatientExtractionEta(patient);
+    const teamBonus = LITTER_TEAM_BONUSES[patient.carrierIds.length] || LITTER_TEAM_BONUSES[1];
+    appendMissionRadioLog(
+      `${vol.name} joined ${patient.name}'s ${teamBonus.label} at ${targetTileId} (new ETA ${formatDuration(patient.extractionEtaMinutes)}).`
+    );
+    showToast(`${vol.name} joined Litter Team (${patient.carrierIds.length}/${maxTeam})!`);
+  } else {
+    const { waypoints, rawMinutes } = findShortestPath(vol.location || 'TH', targetTileId);
+    const travelMins = Math.max(1, getEffectiveTransitMinutes(vol, rawMinutes));
+    vol.status = 'assisting_extract';
+    vol.assistingPatientId = patient.id;
+    vol.extractingPatientId = null;
+    vol.assignedTileId = targetTileId;
+    vol.routeWaypoints = waypoints.slice();
+    vol.transitRemaining = travelMins;
+    vol.transitTotal = travelMins;
+    vol.transitStaminaCost = computeRouteStaminaCost(waypoints);
+    appendMissionRadioLog(
+      `${vol.name} en route to assist ${patient.name}'s extraction @ ${targetTileId} (${formatDuration(travelMins)}).`
+    );
+    showToast(`${vol.name} assisting ${patient.name} → ${targetTileId} (${formatDuration(travelMins)}).`);
+  }
+
+  const nextReady = roster.find((v) => v.status === 'ready');
+  state.selectedVolunteerId = nextReady ? nextReady.id : null;
+  renderSearchScreen();
+  return true;
+}
+
+/**
+ * Intentionally pauses an active extraction on the patient's current tile, returning all
+ * carriers to Ready on that quadrant (e.g., so exhausted carriers can rest mid-haul).
+ */
+export function stabilizeAndPauseExtraction(patientId) {
+  if (!state.missionState || !state.commanderState || state.executionTimer !== null) return false;
+  const patient = (state.missionState.patients || []).find((p) => p.id === patientId && p.status === 'extracting');
+  if (!patient) return false;
+
+  const roster = state.commanderState.roster || [];
+  const holdTileId = patient.currentTileId || patient.tileId;
+  const formerIds = [...(patient.carrierIds || [])];
+  patient.status = 'located';
+  patient.carrierIds = [];
+  patient.extractionRoute = [];
+  patient.extractionStepIndex = 0;
+  patient.extractionStepProgress = 0;
+  patient.extractionEtaMinutes = 0;
+
+  formerIds.forEach((id) => {
+    const v = roster.find((r) => r.id === id);
+    if (!v || v.status === 'injured') return;
+    v.status = 'ready';
+    v.extractingPatientId = null;
+    v.assignedTileId = null;
+    v.location = holdTileId;
+    v.transitRemaining = 0;
+    v.transitTotal = 0;
+    v.routeWaypoints = [];
+  });
+
+  state.selectedVolunteerId = formerIds[0] || state.selectedVolunteerId;
+  appendMissionRadioLog(`${patient.name} stabilized on ${holdTileId} — carriers standing by.`);
+  showToast(`${patient.name} stabilized @ ${holdTileId}.`, 'slate');
+  renderSearchScreen();
+  return true;
+}
+
+/**
+ * Transitions a 'missing' patient to 'located', locks in their mathematically fair Extraction Window,
+ * recalculates assumed quadrant toward any remaining 'missing' patient, and builds the
+ * VHF CH 16 // PATIENT LOCATED radio alert payload (also reused by Dev Tools Instant Locate).
+ */
+export function triggerPatientLocated(vol, tile, patient) {
+  if (!state.missionState || !vol || !tile || !patient) return null;
+
+  const tierId = patient.carryTier || getCarryTierForCondition(patient.severity);
+  patient.carryTier = tierId;
+  const tier = CARRY_TIERS[tierId] || CARRY_TIERS.assisted;
+
+  patient.status = 'located';
+  patient.currentTileId = tile.id;
+  patient.carrierIds = [];
+  patient.extractionRoute = [];
+  patient.extractionStepIndex = 0;
+  patient.extractionStepProgress = 0;
+
+  if (!tile.cleared) {
+    tile.cleared = true;
+    tile.progress = 100;
+    state.missionState.clearedCount = (state.missionState.clearedCount || 0) + 1;
+  }
+  tile.found = true;
+
+  const isTutorial = Boolean(state.missionState.report?.isTutorial);
+  const win = computeExtractionWindowMinutes(tile.id, tierId, isTutorial);
+  patient.extractionMinutesTotal = win.totalMinutes;
+  patient.extractionMinutesRemaining = win.totalMinutes;
+
+  const patients = state.missionState.patients || [];
+  const remainingMissing = patients.filter((p) => p.status === 'missing');
+  if (remainingMissing.length > 0) {
+    const nextUrgent = getMostUrgentMissingPatient(patients);
+    const nextTile = nextUrgent ? state.missionState.tiles.find((t) => t.id === nextUrgent.tileId) : null;
+    state.missionState.assumedTileId = computeAssumedQuadrant(
+      state.missionState.intel,
+      state.missionState.tiles,
+      tile.id,
+      nextTile
+    );
+  } else {
+    state.missionState.assumedTileId = null;
+  }
+
+  const urgentActive = getMostUrgentActivePatient(patients);
+  if (urgentActive) {
+    state.missionState.minutesRemaining = urgentActive.remaining;
+    state.missionState.maxMinutes = urgentActive.total;
+    state.missionState.activeTimerMode = urgentActive.mode;
+  }
+
+  const { waypoints } = findShortestExtractionPath(tile.id, tierId);
+  const soloEta = estimateExtractionRemainingMinutes([vol], waypoints, 0, 0, tierId);
+  const storyPool = PATIENT_LOCATED_STORIES[tierId] || PATIENT_LOCATED_STORIES.assisted;
+  const story = pick(storyPool)({
+    patient: patient.name,
+    condition: patient.severity,
+    quad: tile.id
+  });
+
+  vol.status = 'ready';
+  vol.assignedTileId = null;
+  vol.location = tile.id;
+  vol.transitRemaining = 0;
+  vol.transitTotal = 0;
+  vol.transitStaminaCost = 0;
+  vol.routeWaypoints = [];
+  state.selectedVolunteerId = vol.id;
+
+  const medNote = win.medKitBonus > 0 ? ` • +${win.medKitBonus}m Med Kit Stabilization` : '';
+  const banner = `${patient.name} (${patient.severity}) • Extraction Window: ${formatDuration(win.totalMinutes)}${medNote}`;
+  const logLine = `${vol.name} LOCATED ${patient.name} in ${tile.id} (${tier.label}) — Extraction Window: ${formatDuration(win.totalMinutes)}${medNote}.`;
+
+  const alert = {
+    id: 'alert-' + Math.random().toString(36).slice(2, 9),
+    kind: 'patient_located',
+    layout: 'patient_located',
+    headerText: 'VHF CH 16 // PATIENT LOCATED',
+    callerLabel: 'Locating Unit',
+    callerName: vol.name,
+    quadrant: tile.id,
+    statusLabel: 'PATIENT LOCATED',
+    statusTone: 'emerald',
+    metaLabel: tier.label.toUpperCase(),
+    metaTone: tier.id === 'litter' ? 'rose' : tier.id === 'assisted' ? 'amber' : 'emerald',
+    weatherBanner: banner,
+    message: story,
+    choices: [
+      {
+        id: 'begin_extract',
+        label: 'Begin Extraction → TH',
+        subtext: `Solo carry ETA: ~${formatDuration(soloEta)} • ${tier.label}`,
+        style: 'primary',
+        role: 'begin_extract',
+        resume: true
+      },
+      {
+        id: 'stabilize_hold',
+        label: 'Stabilize & Hold',
+        subtext: `Keep ${patient.name} on ${tile.id} (timer ticking) • Rest or send Litter Team`,
+        style: 'secondary',
+        role: 'stabilize_hold',
+        resume: false
+      }
+    ],
+    context: {
+      volunteerId: vol.id,
+      patientId: patient.id,
+      tileId: tile.id,
+      carryTier: tierId,
+      extractionWindow: win.totalMinutes
+    },
+    onChoice: (choiceId) => {
+      if (!state.commanderState || !state.missionState) return 'hold';
+      const targetVol = state.commanderState.roster.find((v) => v.id === vol.id);
+      if (!targetVol) return 'hold';
+
+      if (choiceId === 'begin_extract') {
+        beginPatientExtraction(patient.id, targetVol.id, false);
+        return 'auto_resume';
+      }
+
+      // Stabilize & Hold: patient stays 'located' on tile with Extraction Timer ticking
+      targetVol.status = 'ready';
+      targetVol.assignedTileId = null;
+      targetVol.location = tile.id;
+      state.selectedVolunteerId = targetVol.id;
+      state.holdRequestedInBatch = true;
+      appendMissionRadioLog(
+        `IC → ${targetVol.name}: Stabilize ${patient.name} at ${tile.id} and hold for support.`
+      );
+      renderSearchScreen();
+      return 'hold';
+    }
+  };
+
+  return { logLine, alert };
+}
+
+/**
  * Generates a procedural field radio clue story + structured radio alert payload
  * after searching a suspected quadrant or uncovering a fresh lead at Intel 0.
  */
@@ -509,7 +897,43 @@ export function generatePullOutTransmission(vol, tile, wasTileCleared = false, f
         const isCleared = Boolean(wasTileCleared || targetTile?.cleared);
         targetVol.location = tile.id;
 
-        if (transitResume && transitResume.transitRemaining > 0) {
+        if (transitResume && transitResume.mode === 'extracting' && transitResume.extractingPatientId) {
+          const extPat = (state.missionState.patients || []).find(
+            (p) => p.id === transitResume.extractingPatientId && p.status === 'extracting'
+          );
+          if (extPat) {
+            targetVol.status = 'extracting';
+            targetVol.extractingPatientId = extPat.id;
+            targetVol.assistingPatientId = null;
+            targetVol.assignedTileId = 'TH';
+            if (!extPat.carrierIds.includes(targetVol.id)) {
+              extPat.carrierIds.push(targetVol.id);
+            }
+          } else {
+            targetVol.status = 'ready';
+            targetVol.assignedTileId = null;
+            targetVol.extractingPatientId = null;
+          }
+        } else if (transitResume && transitResume.mode === 'assisting_extract' && transitResume.assistingPatientId) {
+          const astPat = (state.missionState.patients || []).find(
+            (p) => p.id === transitResume.assistingPatientId && (p.status === 'located' || p.status === 'extracting')
+          );
+          if (astPat && transitResume.transitRemaining > 0) {
+            targetVol.status = 'assisting_extract';
+            targetVol.assistingPatientId = astPat.id;
+            targetVol.assignedTileId = astPat.currentTileId || astPat.tileId;
+            targetVol.transitRemaining = transitResume.transitRemaining;
+            targetVol.transitTotal = transitResume.transitTotal;
+            targetVol.routeWaypoints = Array.isArray(transitResume.routeWaypoints)
+              ? transitResume.routeWaypoints.slice()
+              : [];
+            targetVol.transitStaminaCost = transitResume.transitStaminaCost || 0;
+          } else {
+            targetVol.status = 'ready';
+            targetVol.assignedTileId = null;
+            targetVol.assistingPatientId = null;
+          }
+        } else if (transitResume && transitResume.transitRemaining > 0) {
           targetVol.status = transitResume.mode;
           targetVol.assignedTileId = transitResume.assignedTileId;
           targetVol.transitRemaining = transitResume.transitRemaining;
@@ -552,16 +976,24 @@ export function generatePullOutTransmission(vol, tile, wasTileCleared = false, f
           );
         }
 
+        if (transitResume && transitResume.mode === 'extracting' && transitResume.extractingPatientId) {
+          const extPat = (state.missionState.patients || []).find((p) => p.id === transitResume.extractingPatientId);
+          if (extPat) syncPatientExtractionEta(extPat);
+        }
+
         const firstReady = state.commanderState.roster.find((v) => v.status === 'ready');
         state.selectedVolunteerId = firstReady ? firstReady.id : null;
         renderSearchScreen();
         return 'auto_resume';
       }
 
-      // Standard acknowledgement: pull the searcher out of the field to HQ
+      // Standard acknowledgement: pull the searcher out of the field to HQ (with mid-carry setback safety)
+      const droppedPatientId = targetVol.extractingPatientId || (transitResume?.mode === 'extracting' ? transitResume.extractingPatientId : null);
       targetVol.status = 'injured';
       targetVol.rtbReason = isFunny ? 'pulled_out' : 'injured';
       targetVol.assignedTileId = null;
+      targetVol.extractingPatientId = null;
+      targetVol.assistingPatientId = null;
       targetVol.location = 'HQ';
       targetVol.transitRemaining = 0;
       targetVol.transitTotal = 0;
@@ -574,9 +1006,42 @@ export function generatePullOutTransmission(vol, tile, wasTileCleared = false, f
         `IC → ${targetVol.name}: ${choiceId === 'understood_rtb' ? 'Understood' : 'Copy'}, ${isFunny ? 'Pulled Out - RTB' : 'Injured - RTB'}.`
       );
 
+      let holdForDroppedPatient = false;
+      if (droppedPatientId) {
+        const extPat = (state.missionState.patients || []).find(
+          (p) => p.id === droppedPatientId && p.status === 'extracting'
+        );
+        if (extPat) {
+          extPat.carrierIds = (extPat.carrierIds || []).filter((id) => id !== targetVol.id);
+          if (extPat.carrierIds.length > 0) {
+            syncPatientExtractionEta(extPat);
+            const remNames = extPat.carrierIds
+              .map((id) => state.commanderState.roster.find((r) => r.id === id)?.name)
+              .filter(Boolean)
+              .join(' & ');
+            appendMissionRadioLog(
+              `${remNames} continuing ${extPat.name}'s carry (new ETA ${formatDuration(extPat.extractionEtaMinutes)}).`
+            );
+          } else {
+            extPat.status = 'located';
+            extPat.extractionRoute = [];
+            extPat.extractionStepIndex = 0;
+            extPat.extractionStepProgress = 0;
+            extPat.extractionEtaMinutes = 0;
+            holdForDroppedPatient = true;
+            const holdTile = extPat.currentTileId || extPat.tileId;
+            appendMissionRadioLog(
+              `${extPat.name} stabilized at ${holdTile} — awaiting pickup!`
+            );
+            showToast(`${extPat.name} stabilized at ${holdTile} — awaiting pickup!`);
+          }
+        }
+      }
+
       const firstReady = state.commanderState.roster.find((v) => v.status === 'ready');
       state.selectedVolunteerId = firstReady ? firstReady.id : null;
       renderSearchScreen();
+      if (holdForDroppedPatient) return 'hold';
       return choiceId === 'understood_rtb' ? 'auto_resume' : 'hold';
     }
   };
@@ -978,25 +1443,14 @@ export function getIdleSearchers() {
 }
 
 /**
- * Soft-lock safeguard: returns true if at least one uncleared quadrant on the map
- * does not already have a searcher assigned to it or resting to resume on it.
+ * Soft-lock safeguard delegates to shared mapEngine.hasPendingCrewTasks().
  */
 export function hasUnassignedUnclearedTiles() {
-  if (!state.missionState || !Array.isArray(state.missionState.tiles)) return false;
-  const roster = state.commanderState?.roster || [];
-  return state.missionState.tiles.some((tile) => {
-    if (tile.cleared || tile.found) return false;
-    const isCovered = roster.some(
-      (v) =>
-        (v.status === 'assigned' && v.assignedTileId === tile.id) ||
-        (v.status === 'resting' && v.restResumeTileId === tile.id)
-    );
-    return !isCovered;
-  });
+  return hasPendingCrewTasks();
 }
 
 function getBlockingIdleSearchers() {
-  return hasUnassignedUnclearedTiles() ? getIdleSearchers() : [];
+  return hasPendingCrewTasks() ? getIdleSearchers() : [];
 }
 
 /**
@@ -1010,8 +1464,8 @@ export function canResumeMissionClock() {
   if (state.pendingMissionEnd) return false;
 
   const patients = state.missionState.patients || [];
-  const anyMissing = patients.some((p) => p.status === 'missing');
-  if (!anyMissing) return false;
+  const anyActivePatient = patients.some(isPatientActive);
+  if (!anyActivePatient) return false;
 
   const anyHealthy = state.commanderState.roster.some((v) => v.status !== 'injured');
   if (!anyHealthy) return false;
@@ -1023,7 +1477,9 @@ export function canResumeMissionClock() {
       (v.status === 'assigned' && v.assignedTileId) ||
       v.status === 'resting' ||
       v.status === 'returning_th' ||
-      v.status === 'th_duty'
+      v.status === 'th_duty' ||
+      v.status === 'extracting' ||
+      v.status === 'assisting_extract'
   );
 }
 
@@ -1143,6 +1599,8 @@ export function startMission(report) {
     v.didThIntelDuty = false;
     v.thDutyRemaining = 0;
     v.returningForThDuty = false;
+    v.extractingPatientId = null;
+    v.assistingPatientId = null;
     delete v.tempPenalties;
 
     const transitMins = getEffectiveTransitMinutes(v, baseHqTransit);
@@ -1174,14 +1632,25 @@ export function startMission(report) {
   const missionPatients = sourcePatients.map((p) => {
     const matchedTile = tiles.find((t) => t.patientId === p.id) || tiles.find((t) => t.hasTarget);
     const pMax = p.maxMinutes ?? maxMinutes;
+    const spawnTileId = matchedTile ? matchedTile.id : null;
     return {
       id: p.id,
       name: p.name,
       severity: p.severity,
+      carryTier: getCarryTierForCondition(p.severity),
       maxMinutes: pMax,
       minutesRemaining: pMax,
       status: 'missing',
-      tileId: matchedTile ? matchedTile.id : null
+      tileId: spawnTileId,
+      currentTileId: spawnTileId,
+      extractionMinutesRemaining: null,
+      extractionMinutesTotal: null,
+      carrierIds: [],
+      extractionRoute: [],
+      extractionStepIndex: 0,
+      extractionStepProgress: 0,
+      extractionEtaMinutes: 0,
+      lossStage: null
     };
   });
 
@@ -1224,6 +1693,7 @@ export function startMission(report) {
     gridSize: size,
     tiles,
     patients: missionPatients,
+    activeTimerMode: 'SEARCH',
     maxMinutes: urgentPat ? urgentPat.maxMinutes : maxMinutes,
     minutesRemaining: urgentPat ? urgentPat.minutesRemaining : maxMinutes,
     minutesElapsed: 0,
@@ -1296,16 +1766,30 @@ export function deployAgencySupport(agencyKey) {
   } else if (agencyKey === 'fire') {
     logMsg = `Fire Support: Brush & rope crews deployed — crew injury risk reduced by 50% on Fire, Ridge & Timber quadrants.`;
   } else if (agencyKey === 'ems') {
-    const activePatients = (state.missionState.patients || []).filter((p) => p.status === 'missing');
-    activePatients.forEach((p) => {
+    const missingPatients = (state.missionState.patients || []).filter((p) => p.status === 'missing');
+    const extractingPatients = (state.missionState.patients || []).filter(
+      (p) => p.status === 'located' || p.status === 'extracting'
+    );
+    missingPatients.forEach((p) => {
       p.minutesRemaining += 180;
       p.maxMinutes += 180;
     });
-    const refreshedUrgent = getMostUrgentMissingPatient(state.missionState.patients);
-    state.missionState.minutesRemaining = refreshedUrgent ? refreshedUrgent.minutesRemaining : state.missionState.minutesRemaining + 180;
-    state.missionState.maxMinutes = refreshedUrgent ? refreshedUrgent.maxMinutes : state.missionState.maxMinutes + 180;
-    const targetDesc = activePatients.length > 1 ? `all ${activePatients.length} missing patients` : state.missionState.report.victimName;
-    logMsg = `EMS Support: Paramedics stabilized ${targetDesc} — survival timers extended by +3h!`;
+    extractingPatients.forEach((p) => {
+      p.extractionMinutesRemaining = (p.extractionMinutesRemaining || 0) + 180;
+      p.extractionMinutesTotal = (p.extractionMinutesTotal || 0) + 180;
+    });
+    const refreshedUrgent = getMostUrgentActivePatient(state.missionState.patients);
+    if (refreshedUrgent) {
+      state.missionState.minutesRemaining = refreshedUrgent.remaining;
+      state.missionState.maxMinutes = refreshedUrgent.total;
+      state.missionState.activeTimerMode = refreshedUrgent.mode;
+    } else {
+      state.missionState.minutesRemaining += 180;
+      state.missionState.maxMinutes += 180;
+    }
+    const activeTotal = missingPatients.length + extractingPatients.length;
+    const targetDesc = activeTotal > 1 ? `all ${activeTotal} active patients` : state.missionState.report.victimName;
+    logMsg = `EMS Support: Paramedics stabilized ${targetDesc} — Search & Extraction timers extended by +3h!`;
   } else if (agencyKey === 'nationalGuard') {
     const emptyUncleared = state.missionState.tiles.filter((t) => !t.cleared && !t.hasTarget);
     const unassignedEmpty = emptyUncleared.filter(
@@ -1382,6 +1866,40 @@ export function handleTileTap(tileId) {
     return;
   }
 
+  // Check if a 'located' or 'extracting' patient is currently on this tile (must check BEFORE tile.cleared!)
+  const patHere = (state.missionState.patients || []).find(
+    (p) => (p.status === 'located' || p.status === 'extracting') && (p.currentTileId || p.tileId) === tileId
+  );
+  if (patHere) {
+    if (state.executionTimer !== null) {
+      state.inspectedTileId = state.inspectedTileId === tileId ? null : tileId;
+      renderSearchScreen();
+      return;
+    }
+    if (state.pendingAssignment && state.pendingAssignment.isExtractionOrder && state.pendingAssignment.tileId === tileId) {
+      state.pendingAssignment = null;
+      state.inspectedTileId = null;
+      renderSearchScreen();
+      return;
+    }
+    const selVol = state.commanderState.roster.find(
+      (v) => v.id === state.selectedVolunteerId && (v.status === 'ready' || v.status === 'standby')
+    );
+    const maxTeam = CONFIG.MAX_LITTER_TEAM_SIZE || 3;
+    const activeCarriers = Array.isArray(patHere.carrierIds) ? patHere.carrierIds.length : 0;
+    const inFlight = state.commanderState.roster.filter(
+      (v) => v.status === 'assisting_extract' && v.assistingPatientId === patHere.id
+    ).length;
+    state.inspectedTileId = tileId;
+    if (selVol && !patHere.carrierIds.includes(selVol.id) && (patHere.status === 'located' || activeCarriers + inFlight < maxTeam)) {
+      state.pendingAssignment = buildExtractionPreview(selVol, patHere);
+    } else {
+      state.pendingAssignment = null;
+    }
+    renderSearchScreen();
+    return;
+  }
+
   // Tapping an already-cleared sector simply opens/toggles Sector Info (no error toast)
   if (tile.cleared) {
     state.pendingAssignment = null;
@@ -1453,16 +1971,50 @@ export function resolveOneMinute() {
   let eventOccurred = false;
   let injuryOccurred = false;
 
-  // Tick each missing patient's independent survival timer
+  // Tick each active patient's independent Search or Extraction timer
   patients.forEach((pat) => {
-    if (pat.status !== 'missing') return;
-    pat.minutesRemaining = Math.max(0, pat.minutesRemaining - CONFIG.MINUTES_PER_TICK);
-    if (pat.minutesRemaining <= 0) {
-      pat.status = 'lost';
-      eventOccurred = true;
-      const lostTile = state.missionState.tiles.find((t) => t.id === pat.tileId);
-      if (lostTile) lostTile.hasTarget = false;
-      eventLogs.push(`CRITICAL: ${pat.name} (${pat.severity}) survival window expired!`);
+    if (pat.status === 'missing') {
+      pat.minutesRemaining = Math.max(0, pat.minutesRemaining - CONFIG.MINUTES_PER_TICK);
+      if (pat.minutesRemaining <= 0) {
+        pat.status = 'lost';
+        pat.lossStage = 'search';
+        eventOccurred = true;
+        const lostTile = state.missionState.tiles.find((t) => t.id === pat.tileId);
+        if (lostTile) lostTile.hasTarget = false;
+        eventLogs.push(`CRITICAL: ${pat.name} (${pat.severity}) search window expired before being located!`);
+      }
+      return;
+    }
+    if (pat.status === 'located' || pat.status === 'extracting') {
+      pat.extractionMinutesRemaining = Math.max(0, (pat.extractionMinutesRemaining || 0) - CONFIG.MINUTES_PER_TICK);
+      if (pat.extractionMinutesRemaining <= 0) {
+        pat.status = 'lost';
+        pat.lossStage = 'extraction';
+        eventOccurred = true;
+        const lostTileId = pat.currentTileId || pat.tileId;
+        const lostTile = state.missionState.tiles.find((t) => t.id === lostTileId);
+        if (lostTile) lostTile.hasTarget = false;
+        // Release any carriers and incoming helpers cleanly back to Ready
+        state.commanderState.roster.forEach((v) => {
+          if (v.extractingPatientId === pat.id || v.assistingPatientId === pat.id) {
+            if (v.status !== 'injured') {
+              v.status = 'ready';
+              if (v.extractingPatientId === pat.id) v.location = lostTileId;
+            }
+            v.extractingPatientId = null;
+            v.assistingPatientId = null;
+            v.assignedTileId = null;
+            v.transitRemaining = 0;
+            v.transitTotal = 0;
+            v.transitStaminaCost = 0;
+            v.routeWaypoints = [];
+          }
+        });
+        pat.carrierIds = [];
+        pat.extractionRoute = [];
+        pat.extractionEtaMinutes = 0;
+        eventLogs.push(`CRITICAL: ${pat.name} expired during extraction at ${lostTileId}!`);
+      }
     }
   });
 
@@ -1667,6 +2219,217 @@ export function resolveOneMinute() {
     }
   });
 
+  // Tick searchers traveling to assist/intercept a located or extracting patient (Litter Team Assist)
+  const assistingVolunteers = state.commanderState.roster.filter((v) => v.status === 'assisting_extract');
+  assistingVolunteers.forEach((vol) => {
+    const pat = patients.find(
+      (p) => p.id === vol.assistingPatientId && (p.status === 'located' || p.status === 'extracting')
+    );
+    if (!pat) {
+      vol.status = 'ready';
+      vol.assistingPatientId = null;
+      vol.assignedTileId = null;
+      vol.transitRemaining = 0;
+      vol.transitTotal = 0;
+      vol.transitStaminaCost = 0;
+      vol.routeWaypoints = [];
+      return;
+    }
+
+    const patLoc = pat.currentTileId || pat.tileId;
+    const totalMins = Math.max(1, vol.transitTotal || 1);
+    const routeStmCost = Number.isFinite(Number(vol.transitStaminaCost)) ? Number(vol.transitStaminaCost) : 0.2;
+    vol.currentStamina = Math.max(
+      0,
+      Math.min(vol.maxStamina || 4, (vol.currentStamina ?? (vol.maxStamina || 4)) - (routeStmCost / totalMins))
+    );
+    vol.transitRemaining = Math.max(0, (vol.transitRemaining || 0) - CONFIG.MINUTES_PER_TICK);
+    const elapsedTransit = totalMins - vol.transitRemaining;
+    const waypoints = vol.routeWaypoints || [];
+
+    if (vol.transitRemaining === 0 || vol.location === patLoc) {
+      vol.location = patLoc;
+      vol.assistingPatientId = null;
+      vol.assignedTileId = null;
+      vol.transitRemaining = 0;
+      vol.transitTotal = 0;
+      vol.transitStaminaCost = 0;
+      vol.routeWaypoints = [];
+
+      const maxTeam = CONFIG.MAX_LITTER_TEAM_SIZE || 3;
+      if (pat.status === 'located') {
+        const { waypoints: exRoute } = findShortestExtractionPath(patLoc, pat.carryTier);
+        pat.status = 'extracting';
+        pat.extractionRoute = exRoute.slice();
+        pat.extractionStepIndex = 0;
+        pat.extractionStepProgress = 0;
+        pat.carrierIds = [vol.id];
+        vol.status = 'extracting';
+        vol.extractingPatientId = pat.id;
+        vol.assignedTileId = 'TH';
+        syncPatientExtractionEta(pat);
+        eventOccurred = true;
+        eventLogs.push(`${vol.name} linked up with ${pat.name} at ${patLoc} and began extraction → TH (ETA ${formatDuration(pat.extractionEtaMinutes)}).`);
+      } else if ((pat.carrierIds || []).length < maxTeam) {
+        if (!pat.carrierIds.includes(vol.id)) pat.carrierIds.push(vol.id);
+        vol.status = 'extracting';
+        vol.extractingPatientId = pat.id;
+        vol.assignedTileId = 'TH';
+        syncPatientExtractionEta(pat);
+        const tb = LITTER_TEAM_BONUSES[pat.carrierIds.length] || LITTER_TEAM_BONUSES[1];
+        eventLogs.push(`${vol.name} joined ${pat.name}'s ${tb.label} at ${patLoc} (new ETA ${formatDuration(pat.extractionEtaMinutes)}).`);
+        showToast(`${vol.name} joined Litter Team (${pat.carrierIds.length}/${maxTeam})!`);
+      } else {
+        vol.status = 'ready';
+        eventOccurred = true;
+        eventLogs.push(`${vol.name} reached ${patLoc}, but ${pat.name}'s Litter Team is already full (${maxTeam}/${maxTeam}).`);
+      }
+      return;
+    }
+
+    if (waypoints.length > 1) {
+      const prevLoc = vol.location;
+      const frac = elapsedTransit / totalMins;
+      const wpIdx = Math.min(waypoints.length - 1, Math.floor(frac * (waypoints.length - 1)));
+      const nextWp = waypoints[wpIdx];
+      if (nextWp && nextWp !== prevLoc) {
+        vol.location = nextWp;
+        if (nextWp !== 'TH' && nextWp !== 'HQ') {
+          const enteredTile = state.missionState.tiles.find((t) => t.id === nextWp);
+          if (enteredTile && rollQuadrantEntryRisk(vol, enteredTile)) {
+            injuryOccurred = true;
+            eventOccurred = true;
+            const pullOutRes = generatePullOutTransmission(vol, enteredTile, false, null, {
+              mode: 'assisting_extract',
+              assistingPatientId: pat.id,
+              assignedTileId: patLoc,
+              transitRemaining: vol.transitRemaining,
+              transitTotal: vol.transitRemaining,
+              routeWaypoints: waypoints.slice(wpIdx),
+              transitStaminaCost: computeRouteStaminaCost(waypoints.slice(wpIdx))
+            });
+            eventLogs.push(pullOutRes.logLine);
+            radioAlerts.push(pullOutRes.alert);
+          }
+        }
+      }
+    }
+  });
+
+  // Tick actively extracting patients (synchronized 1-3 person team step progress toward TH)
+  patients.forEach((pat) => {
+    if (pat.status !== 'extracting') return;
+    const carriers = (pat.carrierIds || [])
+      .map((id) => state.commanderState.roster.find((v) => v.id === id && v.status === 'extracting'))
+      .filter(Boolean);
+    if (carriers.length === 0) {
+      pat.status = 'located';
+      pat.carrierIds = [];
+      pat.extractionRoute = [];
+      pat.extractionStepIndex = 0;
+      pat.extractionStepProgress = 0;
+      pat.extractionEtaMinutes = 0;
+      return;
+    }
+    pat.carrierIds = carriers.map((v) => v.id);
+
+    const route = Array.isArray(pat.extractionRoute) && pat.extractionRoute.length >= 2
+      ? pat.extractionRoute
+      : findShortestExtractionPath(pat.currentTileId || pat.tileId, pat.carryTier).waypoints;
+    pat.extractionRoute = route;
+    const stepIdx = Math.max(0, Math.min(route.length - 2, pat.extractionStepIndex || 0));
+    const fromId = route[stepIdx];
+    const toId = route[stepIdx + 1];
+    const stepTile = toId === 'TH'
+      ? state.missionState.tiles.find((t) => t.id === fromId)
+      : state.missionState.tiles.find((t) => t.id === toId);
+
+    const stepMinutes = getTeamExtractionStepMinutes(carriers, fromId, toId, pat.carryTier);
+    const stepGain = CONFIG.MINUTES_PER_TICK / Math.max(1, stepMinutes);
+    pat.extractionStepProgress = (pat.extractionStepProgress || 0) + stepGain;
+
+    // Drain scaled carry stamina across every carrier on the team
+    const stepStmCost = getCarryStepStaminaCost(stepTile, pat.carryTier, carriers.length);
+    const stmPerTick = stepStmCost / Math.max(1, stepMinutes);
+    carriers.forEach((v) => {
+      v.currentStamina = Math.max(0, Math.min(v.maxStamina || 4, (v.currentStamina ?? (v.maxStamina || 4)) - stmPerTick));
+    });
+
+    if (pat.extractionStepProgress >= 1) {
+      pat.extractionStepProgress = 0;
+      pat.extractionStepIndex = stepIdx + 1;
+
+      if (toId === 'TH') {
+        // Patient delivered safely to Trailhead EMS!
+        pat.status = 'rescued';
+        pat.currentTileId = 'TH';
+        pat.carrierIds = [];
+        pat.extractionRoute = [];
+        pat.extractionEtaMinutes = 0;
+        const oldTile = state.missionState.tiles.find((t) => t.id === pat.tileId);
+        if (oldTile) oldTile.found = true;
+        state.missionState.hasTrailheadArrival = true;
+        eventOccurred = true;
+        updateSearchStatus(12);
+
+        carriers.forEach((v) => {
+          v.status = 'ready';
+          v.location = 'TH';
+          v.assignedTileId = null;
+          v.extractingPatientId = null;
+          v.transitRemaining = 0;
+          v.transitTotal = 0;
+          v.transitStaminaCost = 0;
+          v.routeWaypoints = [];
+        });
+        // Stand down any helpers still en route to this patient
+        state.commanderState.roster.forEach((v) => {
+          if (v.status === 'assisting_extract' && v.assistingPatientId === pat.id) {
+            v.status = 'ready';
+            v.assistingPatientId = null;
+            v.assignedTileId = null;
+            v.transitRemaining = 0;
+            v.transitTotal = 0;
+            v.transitStaminaCost = 0;
+            v.routeWaypoints = [];
+          }
+        });
+
+        eventLogs.push(`${pat.name} delivered safely to Trailhead EMS!`);
+        showToast(`${pat.name} delivered safely to Trailhead EMS!`, 'emerald');
+      } else {
+        // Entered next grid quadrant along extraction route
+        pat.currentTileId = toId;
+        carriers.forEach((v) => {
+          v.location = toId;
+        });
+        retargetAssistantsForPatient(pat);
+        syncPatientExtractionEta(pat);
+
+        const enteredTile = state.missionState.tiles.find((t) => t.id === toId);
+        if (enteredTile && Math.random() < getExtractionEntryRisk(carriers, enteredTile, pat.carryTier)) {
+          const victim = pick(carriers);
+          injuryOccurred = true;
+          eventOccurred = true;
+          const pullOutRes = generatePullOutTransmission(victim, enteredTile, Boolean(enteredTile.cleared), null, {
+            mode: 'extracting',
+            extractingPatientId: pat.id,
+            assignedTileId: 'TH',
+            transitRemaining: pat.extractionEtaMinutes,
+            transitTotal: pat.extractionEtaMinutes,
+            routeWaypoints: pat.extractionRoute.slice(pat.extractionStepIndex),
+            transitStaminaCost: 0
+          });
+          eventLogs.push(pullOutRes.logLine);
+          radioAlerts.push(pullOutRes.alert);
+        }
+      }
+    } else {
+      syncPatientExtractionEta(pat);
+    }
+  });
+
+  // Tick searchers traveling to a target quadrant / searching
   assignedVolunteers.forEach((vol) => {
     // 1. Mobilizing HQ -> Trailhead
     if (vol.assignedTileId === 'TH') {
@@ -1809,22 +2572,13 @@ export function resolveOneMinute() {
 
       const foundPatient = patients.find((p) => p.tileId === tile.id && p.status === 'missing');
       if (foundPatient) {
-        foundPatient.status = 'rescued';
-        tile.found = true;
-        const remainingCount = patients.filter((p) => p.status === 'missing').length;
-        eventLogs.push(
-          remainingCount > 0
-            ? `FOUND ${foundPatient.name} in ${tile.id}! (${remainingCount} patient${remainingCount === 1 ? '' : 's'} still missing)`
-            : `FOUND ${foundPatient.name} in ${tile.id}!`
-        );
-        if (remainingCount > 0) {
-          const nextUrgent = getMostUrgentMissingPatient(patients);
-          const nextTile = nextUrgent ? state.missionState.tiles.find((t) => t.id === nextUrgent.tileId) : null;
-          state.missionState.assumedTileId = computeAssumedQuadrant(state.missionState.intel, state.missionState.tiles, tile.id, nextTile);
-          if (state.missionState.assumedTileId) {
-            eventLogs.push(`Updated lead for ${nextUrgent.name}: quadrant ${state.missionState.assumedTileId} (Intel ${state.missionState.intel}/10).`);
-          }
+        const locRes = triggerPatientLocated(vol, tile, foundPatient);
+        if (locRes) {
+          eventLogs.push(locRes.logLine);
+          radioAlerts.push(locRes.alert);
         }
+        // Skip simultaneous search-injury roll on discovery tick so PATIENT LOCATED resolves cleanly
+        return;
       } else {
         const urgentPat = getMostUrgentMissingPatient(patients);
         const targetTile = urgentPat ? state.missionState.tiles.find((t) => t.id === urgentPat.tileId) : null;
@@ -1860,18 +2614,22 @@ export function resolveOneMinute() {
     }
   });
 
-  // Sync top-level timer to most urgent missing patient
-  const nextUrgent = getMostUrgentMissingPatient(patients);
-  if (nextUrgent) {
-    state.missionState.minutesRemaining = nextUrgent.minutesRemaining;
-    state.missionState.maxMinutes = nextUrgent.maxMinutes;
-    // If the previously assumed tile belonged to a patient who just expired, refresh lead
-    if (state.missionState.intel > 0 && !state.missionState.assumedTileId) {
-      const nextTile = state.missionState.tiles.find((t) => t.id === nextUrgent.tileId);
+  // Sync top-level timer to most urgent active patient (across SEARCH and EXTRACT stages)
+  const nextActive = getMostUrgentActivePatient(patients);
+  if (nextActive) {
+    state.missionState.minutesRemaining = nextActive.remaining;
+    state.missionState.maxMinutes = nextActive.total;
+    state.missionState.activeTimerMode = nextActive.mode;
+    const nextMissing = getMostUrgentMissingPatient(patients);
+    if (!nextMissing) {
+      state.missionState.assumedTileId = null;
+    } else if (state.missionState.intel > 0 && !state.missionState.assumedTileId) {
+      const nextTile = state.missionState.tiles.find((t) => t.id === nextMissing.tileId);
       state.missionState.assumedTileId = computeAssumedQuadrant(state.missionState.intel, state.missionState.tiles, null, nextTile);
     }
   } else {
     state.missionState.minutesRemaining = 0;
+    state.missionState.assumedTileId = null;
     allResolved = true;
   }
 
@@ -1931,7 +2689,9 @@ export function toggleExecuteMission(options = {}) {
       (v.status === 'assigned' && v.assignedTileId) ||
       v.status === 'resting' ||
       v.status === 'returning_th' ||
-      v.status === 'th_duty'
+      v.status === 'th_duty' ||
+      v.status === 'extracting' ||
+      v.status === 'assisting_extract'
   );
   if (!anyActive) {
     const healthyCrew = state.commanderState.roster.filter((v) => v.status !== 'injured');
@@ -2030,6 +2790,13 @@ export function endMission(outcomeOrBool, reason) {
   const patients = state.missionState.patients || [];
   const totalPatients = Math.max(1, patients.length);
   const rescuedCount = patients.filter((p) => p.status === 'rescued').length;
+  // Record lossStage for any unresolved patients on timeout/abort/sidelined mission end
+  patients.forEach((p) => {
+    if (p.status === 'missing' && !p.lossStage) p.lossStage = 'search';
+    else if ((p.status === 'located' || p.status === 'extracting') && !p.lossStage) p.lossStage = 'extraction';
+  });
+  const extractionLosses = patients.filter((p) => p.status !== 'rescued' && p.lossStage === 'extraction').length;
+  const searchLosses = patients.filter((p) => p.status !== 'rescued' && p.lossStage === 'search').length;
 
   const outcomeReason = outcome === 'full'
     ? 'full_success'
@@ -2037,7 +2804,9 @@ export function endMission(outcomeOrBool, reason) {
       ? 'partial_success'
       : reason === 'injured'
         ? 'crew_sidelined'
-        : 'timer_expired';
+        : extractionLosses > 0
+          ? 'extraction_expired'
+          : 'timer_expired';
 
   const cmd = state.commanderState;
   const isNight = Boolean(state.missionState?.isNight || rep.isNight);
@@ -2129,6 +2898,8 @@ export function endMission(outcomeOrBool, reason) {
     v.didThIntelDuty = false;
     v.thDutyRemaining = 0;
     v.returningForThDuty = false;
+    v.extractingPatientId = null;
+    v.assistingPatientId = null;
     v.assignedTileId = null;
     v.location = 'HQ';
     v.transitRemaining = 0;
@@ -2281,6 +3052,8 @@ export function endMission(outcomeOrBool, reason) {
     outcomeReason,
     injuredRtbCount,
     pulledOutRtbCount,
+    extractionLosses,
+    searchLosses,
     wasFirstMission
   };
 
@@ -2354,7 +3127,9 @@ export function endMission(outcomeOrBool, reason) {
     terminationNotice,
     crewSummary,
     injuredRtbCount,
-    pulledOutRtbCount
+    pulledOutRtbCount,
+    extractionLosses,
+    searchLosses
   };
   state.lastDebrief = debriefSummary;
 

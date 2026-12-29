@@ -562,7 +562,7 @@
           <div class="flex items-center gap-1.5 shrink-0">
             <div id="search-timer-box" class="bg-[#0f141a] border border-amber-500/50 rounded-lg px-2 py-1 text-center min-w-[74px]">
               <div id="search-hours-left" class="text-sm font-mono-tac font-extrabold text-amber-400 leading-tight">18:00</div>
-              <div class="text-[9px] font-mono-tac uppercase text-slate-400 leading-none">Remaining</div>
+              <div id="search-timer-label" class="text-[9px] font-mono-tac uppercase text-slate-400 leading-none">Search</div>
             </div>
             <button id="btn-search-support" type="button" class="px-2 py-2 rounded-lg bg-amber-950/70 border border-amber-500/60 text-[11px] font-bold text-amber-300 active:scale-95">
               Support
@@ -598,6 +598,8 @@
             <canvas id="search-map-canvas" width="160" height="160" class="pixel-canvas absolute inset-0 w-full h-full pointer-events-none"></canvas>
             <!-- Lightweight Night Ops Darkness + Searcher Light Pools Overlay (Hex-Ready) -->
             <canvas id="search-night-canvas" width="160" height="160" class="hidden absolute inset-0 z-[5] w-full h-full pointer-events-none"></canvas>
+            <!-- Phase 4.7 Patient Extraction Routes & Medical Cross Marker Overlay -->
+            <canvas id="search-extract-canvas" width="320" height="320" class="hidden absolute inset-0 z-[14] w-full h-full pointer-events-none"></canvas>
             <!-- Interactive Tactical Grid Overlay -->
             <div id="search-grid" class="relative z-10 w-full h-full grid">
               <!-- Tiles injected by JS -->
@@ -667,6 +669,9 @@
           <div id="sector-info-modifiers" class="flex items-center flex-wrap gap-1">
             <!-- Active Weather / Gear / Agency modifiers populated by JS -->
           </div>
+          <div id="sector-info-patient" class="hidden bg-emerald-950/45 border border-cyan-500/60 rounded-lg p-2 space-y-1.5">
+            <!-- Located / Extracting patient info & Litter Team controls populated by JS -->
+          </div>
           <div id="sector-info-crew" class="text-[10px] font-mono-tac text-slate-300 pt-1 border-t border-slate-800/80 flex items-center flex-wrap gap-1.5">
             <!-- Crew on Sector populated by JS -->
           </div>
@@ -714,6 +719,10 @@
               Standby
             </button>
           </div>
+          <!-- Optional Row 3: Quick Assist Extract when a patient is located/extracting -->
+          <button id="btn-idle-assist-extract" type="button" class="hidden w-full py-1.5 px-2 rounded-lg text-[10px] font-mono-tac font-extrabold uppercase tracking-wide bg-cyan-950/80 border border-cyan-400/70 text-cyan-200 active:scale-95 transition">
+            Assist Extract
+          </button>
         </div>
 
         <!-- Volunteer Cards Row (Scrolls cleanly for 3-10 crew members) -->
@@ -989,8 +998,18 @@
               <li><strong>Trailhead Duty (VHF Radio Report):</strong> Order any Ready searcher to <strong>Return to TH</strong> / <strong>TH Duty</strong> (via the crew bar or by tapping the <strong>TH</strong> quadrant) for a 30-minute witness &amp; trail-register check. On completion, they radio in a report that can yield <strong>+1 Intel</strong> (good lead), <strong>0 Intel</strong> (dead end), or <strong>-1 Intel</strong> (misleading tip) based on their <strong>Capability (CAP)</strong>. Strictly limited to <strong>once per searcher</strong> and <strong>2 total checks per mission</strong> regardless of outcome, and crew always default back to <strong>Ready</strong> after finishing any task.</li>
               <li><strong>Standalone Standby Order:</strong> Tap <strong>Standby</strong> at any quadrant or the Trailhead to hold a searcher in place without blocking Execute or radio auto-resume. Standby gives <strong>no passive stamina recovery</strong> (use Quick Rest 20m or Full Rest 1h 30m to recover stamina); tap <strong>Cancel Standby</strong> or dispatch them to any quadrant to wake them anytime.</li>
               <li><strong>Idle-Crew Safeguard &amp; Run Anyway:</strong> Execute warns you if a searcher is still Ready (<em>Assign Idle Crew</em>), with a side-by-side <strong>Run Anyway &#9656;</strong> override if you intentionally want to keep someone on hold.</li>
-              <li><strong>Single Execute Button:</strong> Tap <strong>To Trailhead</strong> / <strong>Execute</strong> to smoothly advance time minute-by-minute until the next event (arrival, quadrant cleared, subject found, injury, or <strong>00:00</strong>). Tap again anytime to pause.</li>
+              <li><strong>Single Execute Button:</strong> Tap <strong>To Trailhead</strong> / <strong>Execute</strong> to smoothly advance time minute-by-minute until the next event (arrival, quadrant cleared, patient located, injury, delivery, or <strong>00:00</strong>). Tap again anytime to pause.</li>
               <li><strong>D (Difficulty 1–5) &amp; R (Risk 1–5):</strong> Higher Difficulty takes more minutes to clear; higher Risk increases crew injury chance both while searching and when crossing hazardous quadrants in transit (arriving at the Trailhead also carries a very small setback chance)—making trail routes, higher <strong>CAP</strong>, and field gear valuable.</li>
+            </ul>
+          </div>
+          <div>
+            <h4 class="text-cyan-400 font-mono-tac uppercase font-bold mb-1">3B. Patient Extraction (Search &rarr; Locate &rarr; Extract)</h4>
+            <p>Finding a subject is only half the mission! Once a searcher clears the patient's quadrant, a hidden second-stage <strong>Extraction Timer</strong> starts and you must escort or carry them back to the <strong>Trailhead (TH)</strong>:</p>
+            <ul class="list-disc pl-4 mt-1.5 space-y-1 text-slate-300">
+              <li><strong>Carry Tiers:</strong> <em>Walking Escort</em> (+15% travel, low drain), <em>Assisted Walk</em> (+35% travel, +45% drain, +20% risk), and <em>Full Litter Carry</em> (+55% travel, +85% drain, +35% risk — toughest on Ridges, Rivers, and Caves).</li>
+              <li><strong>Litter Team Assist (Up to 3 Crew):</strong> Send extra Ready/Standby searchers to intercept a located or moving patient! A <strong>2-person team</strong> cuts carry time by <strong>-25%</strong>, stamina drain by <strong>-35%</strong>, and risk by <strong>-30%</strong>; a <strong>3-person Litter Team</strong> cuts carry time by <strong>-40%</strong>, stamina by <strong>-55%</strong>, and risk by <strong>-50%</strong>.</li>
+              <li><strong>Mid-Carry Setback Safety:</strong> If a lone carrier goes RTB mid-carry, the patient is safely stabilized on their current tile (timer keeps ticking) so another searcher can rush in to finish the rescue.</li>
+              <li><strong>Extraction Synergies:</strong> <em>Trauma Med Kits</em> add <strong>+35m</strong> to every Extraction Timer; <em>4x4 Trail ATV</em> cuts carry time <strong>-25%</strong> on Trails/Meadows; <em>Technical Climbing Rig</em> negates carry slowdown &amp; extra risk on Ridges/Caves; and <em>EMS Support</em> adds <strong>+3h</strong> to both Search and Extraction timers.</li>
             </ul>
           </div>
           <div>
@@ -1008,7 +1027,7 @@
             <ul class="list-disc pl-4 mt-1.5 space-y-1 text-slate-300">
               <li><strong>Police (5 Inf):</strong> +3 Intel (recalculates lead) and halves remaining HQ &rarr; Trailhead transit.</li>
               <li><strong>Fire (10 Inf):</strong> Reduces crew injury risk by 50% on Fire, Ridge, and Timber quadrants for the rest of the mission.</li>
-              <li><strong>EMS (15 Inf):</strong> Stabilizes all missing patients and extends survival timers by <strong>+3h</strong>.</li>
+              <li><strong>EMS (15 Inf):</strong> Stabilizes all missing and extracting patients, extending both Search and Extraction timers by <strong>+3h</strong>.</li>
               <li><strong>National Guard (22 Inf):</strong> Aerial thermal sweep instantly clears 3–5 empty quadrants and narrows the sector (+2 Intel).</li>
             </ul>
           </div>
@@ -1344,6 +1363,7 @@
             <div class="grid grid-cols-2 gap-1.5">
               <button id="dev-toggle-reveal" type="button" class="btn-secondary py-2 px-2.5 rounded-xl text-[10px] font-mono-tac uppercase tracking-wide col-span-2">Reveal Patient(s): OFF</button>
               <button id="dev-instant-th" type="button" class="btn-secondary py-2 px-2 rounded-xl text-[10px] font-mono-tac uppercase text-emerald-300 col-span-2">Instant Arrive at Trailhead</button>
+              <button id="dev-instant-locate" type="button" class="btn-secondary py-2 px-2 rounded-xl text-[10px] font-mono-tac uppercase text-cyan-300 border-cyan-500/50 col-span-2">Instant Locate Patient</button>
               <button id="dev-stamina-drain" type="button" class="btn-secondary py-2 px-2 rounded-xl text-[10px] font-mono-tac uppercase text-amber-300">Drain Stamina (Low)</button>
               <button id="dev-stamina-full" type="button" class="btn-secondary py-2 px-2 rounded-xl text-[10px] font-mono-tac uppercase text-emerald-300">Full Crew Stamina</button>
               <button id="dev-trigger-weather" type="button" class="btn-secondary py-2 px-2 rounded-xl text-[10px] font-mono-tac uppercase text-sky-300 col-span-2">Trigger NOAA Weather Shift</button>
