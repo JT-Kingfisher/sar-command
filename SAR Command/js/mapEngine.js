@@ -584,17 +584,21 @@ export function buildAssignmentPreview(vol, tileId) {
 }
 
 /**
- * Builds an Assignment Preview data object for ordering a Ready searcher
- * back to the Trailhead (for a 30m +1 Intel Witness & Register Check or TH Standby).
+ * Builds an Assignment Preview data object for ordering a searcher
+ * back to the Trailhead (for a 30m Trailhead Duty Intel check if eligible, else Ready @ TH).
  */
 export function buildReturnToTrailheadPreview(vol) {
   const startLoc = vol.location || 'TH';
   const { waypoints, rawMinutes } = findShortestPath(startLoc, 'TH');
   const travelMinutes = rawMinutes > 0 ? getEffectiveTransitMinutes(vol, rawMinutes) : 0;
-  const maxBonus = CONFIG.TH_INTEL_MAX_BONUS ?? 2;
+  const maxAttempts = CONFIG.TH_DUTY_MAX_ATTEMPTS ?? 2;
+  const roster = state.commanderState?.roster || [];
+  const inFlightDuty = roster.filter(
+    (v) => v.id !== vol.id && (v.status === 'th_duty' || (v.status === 'returning_th' && v.returningForThDuty))
+  ).length;
   const intelEligible = Boolean(
     !vol.didThIntelDuty &&
-    (state.missionState?.thIntelBonusCount || 0) < maxBonus &&
+    ((state.missionState?.thDutyAttempts || 0) + inFlightDuty) < maxAttempts &&
     (state.missionState?.intel || 0) < 10
   );
 
@@ -612,9 +616,9 @@ export function buildReturnToTrailheadPreview(vol) {
     activeBonuses.push('Standing 8+: +10% Stats');
   }
   if (intelEligible) {
-    activeBonuses.push('+1 Intel Witness Check (30m)');
+    activeBonuses.push('Trailhead Duty (30m)');
   } else {
-    activeBonuses.push('TH Standby (+1 STM / 30m)');
+    activeBonuses.push('Return to Trailhead (Ready)');
   }
 
   return {

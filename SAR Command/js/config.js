@@ -23,8 +23,7 @@ export const CONFIG = {
   REST_QUICK_GAIN: 1.0,
   REST_FULL_MINUTES: 90,
   TH_INTEL_DUTY_MINUTES: 30,
-  TH_INTEL_MAX_BONUS: 2,
-  TH_STANDBY_STM_PER_30M: 1.0,
+  TH_DUTY_MAX_ATTEMPTS: 2,
   STAMINA_LOW_THRESHOLD: 1.5,
   STAMINA_FATIGUED_THRESHOLD: 1.0
 };
@@ -699,13 +698,39 @@ export function formatMoney(amount) {
   return n < 0 ? `-$${absStr}` : `$${absStr}`;
 }
 
-// Trailhead Witness & Register Check (+1 Intel) Radio Log Stories
-export const TRAILHEAD_INTEL_STORIES = [
-  ({ name, assumed }) => `${name} reviewed the Trailhead sign-in log and interviewed day hikers — +1 Intel (Assumed Sector: ${assumed}).`,
-  ({ name, assumed }) => `${name} checked parked trail permits and questioned outbound hikers at the Trailhead — +1 Intel (Assumed Sector: ${assumed}).`,
-  ({ name, assumed }) => `${name} spoke with returning trail runners at the Trailhead kiosk — +1 Intel (Assumed Sector: ${assumed}).`,
-  ({ name, assumed }) => `${name} cross-referenced the Trailhead register with a camper's sighting — +1 Intel (Assumed Sector: ${assumed}).`
-];
+// Backend Capability-Scaled Trailhead Intel Check Odds (CAP 1-5, hidden from mission UI)
+export const TH_INTEL_ODDS_BY_CAP = {
+  1: { minus: 0.30, zero: 0.40, plus: 0.30 },
+  2: { minus: 0.22, zero: 0.38, plus: 0.40 },
+  3: { minus: 0.15, zero: 0.35, plus: 0.50 },
+  4: { minus: 0.10, zero: 0.25, plus: 0.65 },
+  5: { minus: 0.05, zero: 0.20, plus: 0.75 }
+};
+
+// Trailhead Witness & Register Check First-Person Radio Reports (+1 Good Lead / 0 Dead End / -1 Misleading Tip)
+export const TH_INTEL_STORIES = {
+  plus: [
+    ({ quad }) => `IC, I matched a clear entry in the Trailhead register — looks like our subject headed toward ${quad}.`,
+    ({ quad }) => `IC, I just spoke with day hikers coming off the trail who gave a solid sighting near ${quad}.`,
+    ({ quad }) => `Found a backcountry itinerary note on the subject's parked dashboard — narrowing our lead to ${quad}.`,
+    ({ quad }) => `Cross-referenced parking permits with an outbound trail runner's report — pointing us toward ${quad}.`,
+    ({ quad }) => `Spoke with a camper at the Trailhead kiosk who saw them take the fork toward ${quad}.`
+  ],
+  zero: [
+    () => `Checked the Trailhead register, IC, but rain smudged the latest pages — couldn't pull any new leads.`,
+    () => `Waited by the Trailhead kiosk for the full check, but nobody came off the trail — no new intel to report.`,
+    () => `Interviewed two passing hiking groups at the Trailhead, but neither saw anyone matching the subject's description.`,
+    () => `Reviewed the sign-in logbook, IC, but the handwriting was too faded to confirm a direction.`,
+    () => `Swept the Trailhead parking permits and notice board — turned up no fresh leads out here.`
+  ],
+  minus: [
+    ({ quad }) => `Bad news, IC — a tourist's tip mixed up East and West, so our bearing just got muddied (new estimate: ${quad}).`,
+    ({ quad }) => `Realized I misread an older date in the Trailhead sign-in log — that earlier lead isn't solid (shifting to ${quad}).`,
+    ({ quad }) => `Turns out the witness sighting was a different hiker in a matching jacket — losing confidence on the sector (${quad}).`,
+    ({ quad }) => `Double-checked a rushed hiker interview and caught a wrong trail-junction name — widening our search estimate (${quad}).`,
+    ({ quad }) => `A secondhand parking-lot rumor didn't hold up under verification — our intel picture just got blurrier (${quad}).`
+  ]
+};
 
 // Arrival Radio Check-In Transmission Pools (Fresh vs. Tired/Fatigued)
 export const RADIO_ARRIVAL_STORIES = {

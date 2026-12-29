@@ -47,6 +47,8 @@ import {
   handleRadioAlertChoice,
   orderCrewRest,
   orderReturnToTrailhead,
+  orderStandby,
+  cancelStandby,
   handleTrailheadTap,
   endMission
 } from './engine.js';
@@ -283,6 +285,16 @@ function initEventListeners() {
   document.getElementById('btn-idle-return-th').addEventListener('click', () => {
     if (!state.selectedVolunteerId || state.executionTimer !== null) return;
     orderReturnToTrailhead(state.selectedVolunteerId);
+  });
+  document.getElementById('btn-idle-standby').addEventListener('click', () => {
+    if (!state.selectedVolunteerId || state.executionTimer !== null || !state.commanderState) return;
+    const vol = state.commanderState.roster.find((v) => v.id === state.selectedVolunteerId);
+    if (!vol) return;
+    if (vol.status === 'standby') {
+      cancelStandby(vol.id);
+    } else if (vol.status === 'ready') {
+      orderStandby(vol.id);
+    }
   });
 
   // Standing Orders Toggle (Check-In on Arrival vs. Auto-Search)

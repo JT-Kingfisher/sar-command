@@ -690,12 +690,13 @@
           </div>
         </div>
 
-        <!-- Ready Crew Tactical Action Bar (Field Rest + Return to TH / TH Standby) -->
+        <!-- Ready / Standby Crew 2-Row Tactical Action Bar -->
         <div id="idle-rest-bar" class="hidden bg-[#0f1720] border border-sky-600/50 rounded-xl px-2.5 py-2 space-y-1.5 shadow-md">
           <div class="flex items-center justify-between gap-2">
             <span id="idle-rest-label" class="text-[10px] font-mono-tac font-bold text-sky-300 truncate">Orders</span>
             <span id="idle-rest-stm" class="text-[10px] font-mono-tac font-bold text-amber-300 shrink-0">STM 2.0/5</span>
           </div>
+          <!-- Row 1: Recovery -->
           <div class="grid grid-cols-2 gap-1.5">
             <button id="btn-idle-rest-quick" type="button" class="btn-secondary py-1.5 px-2 rounded-lg text-[10px] font-mono-tac uppercase tracking-wide text-sky-200 border-sky-600/50">
               Rest 20m (+1 STM)
@@ -704,9 +705,15 @@
               Full Rest 1h 30m
             </button>
           </div>
-          <button id="btn-idle-return-th" type="button" class="btn-secondary w-full py-1.5 px-2 rounded-lg text-[10px] font-mono-tac font-bold uppercase tracking-wide text-amber-200 border-amber-500/55">
-            Return to TH (+1 Intel)
-          </button>
+          <!-- Row 2: Tactical Orders -->
+          <div id="idle-orders-row" class="grid grid-cols-2 gap-1.5">
+            <button id="btn-idle-return-th" type="button" class="btn-secondary py-1.5 px-2 rounded-lg text-[10px] font-mono-tac font-bold uppercase tracking-wide text-amber-200 border-amber-500/55">
+              Return to TH
+            </button>
+            <button id="btn-idle-standby" type="button" class="btn-secondary py-1.5 px-2 rounded-lg text-[10px] font-mono-tac font-bold uppercase tracking-wide text-sky-200 border-sky-500/55">
+              Standby
+            </button>
+          </div>
         </div>
 
         <!-- Volunteer Cards Row (Scrolls cleanly for 3-10 crew members) -->
@@ -979,7 +986,8 @@
               <li><strong>Assignment Preview:</strong> Tap any quadrant to preview travel time, search duration, risk level, and active gear/vehicle/agency/fatigue modifiers before confirming.</li>
               <li><strong>Stamina &amp; Resting:</strong> Each crew member has a <strong>Stamina (STM 3–8)</strong> pool that drains as they travel (~0.2/tile, 0.1 on trails/ATV) and search (~0.8/tile). Low stamina (&le;1.0) causes fatigue; <strong>0 STM</strong> causes heavy exhaustion penalties. Order a <strong>Quick Rest (20m, +1 STM)</strong> or <strong>Full Rest (1h 30m, Max STM)</strong> on arrival or from the Rest bar when idle.</li>
               <li><strong>Arrival Check-Ins &amp; Standing Orders:</strong> Searchers radio in on sector arrival so you can choose <em>Start Searching</em>, <em>Rest</em>, or <em>Hold for Orders</em>. Toggle <strong>Standing Orders</strong> to <strong>Auto-Search</strong> to skip check-ins automatically (crew at &le;1.0 STM will still check in to ask for rest).</li>
-              <li><strong>Trailhead Standby &amp; Witness Checks (+1 Intel):</strong> Order any Ready searcher to <strong>Return to TH</strong> (via the crew bar or by tapping the <strong>TH</strong> quadrant). Their first 30-minute Trailhead register &amp; witness check grants <strong>+1 Intel</strong> (up to <strong>+2/mission</strong>), then transitions them into non-blocking <strong>Standby @ TH</strong> where they passively recover stamina (+1.0 STM / 30m) and can be re-dispatched anytime.</li>
+              <li><strong>Trailhead Duty (VHF Radio Report):</strong> Order any Ready searcher to <strong>Return to TH</strong> / <strong>TH Duty</strong> (via the crew bar or by tapping the <strong>TH</strong> quadrant) for a 30-minute witness &amp; trail-register check. On completion, they radio in a report that can yield <strong>+1 Intel</strong> (good lead), <strong>0 Intel</strong> (dead end), or <strong>-1 Intel</strong> (misleading tip) based on their <strong>Capability (CAP)</strong>. Strictly limited to <strong>once per searcher</strong> and <strong>2 total checks per mission</strong> regardless of outcome, and crew always default back to <strong>Ready</strong> after finishing any task.</li>
+              <li><strong>Standalone Standby Order:</strong> Tap <strong>Standby</strong> at any quadrant or the Trailhead to hold a searcher in place without blocking Execute or radio auto-resume. Standby gives <strong>no passive stamina recovery</strong> (use Quick Rest 20m or Full Rest 1h 30m to recover stamina); tap <strong>Cancel Standby</strong> or dispatch them to any quadrant to wake them anytime.</li>
               <li><strong>Idle-Crew Safeguard &amp; Run Anyway:</strong> Execute warns you if a searcher is still Ready (<em>Assign Idle Crew</em>), with a side-by-side <strong>Run Anyway &#9656;</strong> override if you intentionally want to keep someone on hold.</li>
               <li><strong>Single Execute Button:</strong> Tap <strong>To Trailhead</strong> / <strong>Execute</strong> to smoothly advance time minute-by-minute until the next event (arrival, quadrant cleared, subject found, injury, or <strong>00:00</strong>). Tap again anytime to pause.</li>
               <li><strong>D (Difficulty 1–5) &amp; R (Risk 1–5):</strong> Higher Difficulty takes more minutes to clear; higher Risk increases crew injury chance.</li>

@@ -72,12 +72,20 @@ export function showScreen(screenId) {
   }
 }
 
-export function showToast(msg) {
+export function showToast(msg, tone = 'default') {
   const el = document.getElementById('toast');
+  const toneClasses = {
+    default: 'bg-slate-900/95 border border-amber-500/60 text-amber-300',
+    emerald: 'bg-emerald-950/95 border border-emerald-400/75 text-emerald-200',
+    slate:   'bg-slate-900/95 border border-slate-500/75 text-slate-200',
+    amber:   'bg-amber-950/95 border border-amber-500/75 text-amber-200',
+    rose:    'bg-rose-950/95 border border-rose-500/75 text-rose-200'
+  };
+  el.className = `${toneClasses[tone] || toneClasses.default} text-xs font-mono-tac px-3.5 py-2 rounded-xl shadow-lg`;
   el.textContent = msg;
   el.classList.add('show');
   clearTimeout(el._timer);
-  el._timer = setTimeout(() => el.classList.remove('show'), 2200);
+  el._timer = setTimeout(() => el.classList.remove('show'), 2400);
 }
 
 export function refreshStartScreen() {
@@ -1377,9 +1385,12 @@ export function renderSearchScreen() {
     if (atThCrew.length > 0) {
       thBadge.textContent = atThCrew.map((v) => v.name.split(' ')[0].slice(0, 3)).join(',');
       const anyReadyTh = atThCrew.some((v) => v.status === 'ready');
+      const anyDutyTh = atThCrew.some((v) => v.status === 'th_duty');
       thBadge.className = anyReadyTh
         ? 'text-[8px] font-mono-tac font-bold bg-emerald-500 text-slate-950 px-1 rounded leading-tight'
-        : 'text-[8px] font-mono-tac font-bold bg-sky-400 text-slate-950 px-1 rounded leading-tight';
+        : anyDutyTh
+          ? 'text-[8px] font-mono-tac font-bold bg-amber-400 text-slate-950 px-1 rounded leading-tight'
+          : 'text-[8px] font-mono-tac font-bold bg-slate-700 text-sky-200 border border-sky-400/70 px-1 rounded leading-tight';
     } else if (goingToTh.length > 0) {
       thBadge.textContent = goingToTh.map((v) => v.name.split(' ')[0].slice(0, 3)).join(',');
       thBadge.className = 'text-[8px] font-mono-tac font-bold bg-yellow-400 text-slate-950 px-1 rounded leading-tight';
@@ -1478,6 +1489,7 @@ export function renderSearchScreen() {
   state.missionState.tiles.forEach((tile) => {
     const assignedVol = state.commanderState.roster.find((v) => v.assignedTileId === tile.id);
     const readyVol = state.commanderState.roster.find((v) => v.status === 'ready' && v.location === tile.id);
+    const standbyVol = state.commanderState.roster.find((v) => v.status === 'standby' && v.location === tile.id);
     const isPreviewTarget = state.pendingAssignment && state.pendingAssignment.tileId === tile.id;
     const isTravelingDest = Boolean(assignedVol && assignedVol.transitRemaining > 0);
     const isInspectedTile = state.inspectedTileId === tile.id;
@@ -1539,12 +1551,16 @@ export function renderSearchScreen() {
           : tile.cleared
             ? (readyVol
                 ? `<span class="${labelSize} font-mono-tac font-bold bg-emerald-500 text-slate-950 px-0.5 rounded leading-tight">${readyVol.name.split(' ')[0].slice(0, tagSlice)}</span>`
-                : '<span class="text-[9px] text-emerald-400 font-bold bg-slate-950/75 px-0.5 rounded leading-tight">&#10003;</span>')
+                : standbyVol
+                  ? `<span title="${standbyVol.name} (Standby)" class="${labelSize} font-mono-tac font-bold bg-slate-700/95 text-sky-200 border border-sky-400/70 px-0.5 rounded leading-tight">${standbyVol.name.split(' ')[0].slice(0, tagSlice)}</span>`
+                  : '<span class="text-[9px] text-emerald-400 font-bold bg-slate-950/75 px-0.5 rounded leading-tight">&#10003;</span>')
             : assignedVol
               ? `<span class="${labelSize} font-mono-tac font-bold ${assignedTagClass} px-0.5 rounded leading-tight">${assignedVol.name.split(' ')[0].slice(0, tagSlice)}</span>`
               : readyVol
                 ? `<span class="${labelSize} font-mono-tac font-bold bg-emerald-500 text-slate-950 px-0.5 rounded leading-tight">${readyVol.name.split(' ')[0].slice(0, tagSlice)}</span>`
-                : ''
+                : standbyVol
+                  ? `<span title="${standbyVol.name} (Standby)" class="${labelSize} font-mono-tac font-bold bg-slate-700/95 text-sky-200 border border-sky-400/70 px-0.5 rounded leading-tight">${standbyVol.name.split(' ')[0].slice(0, tagSlice)}</span>`
+                  : ''
         }
       </div>
 
@@ -1655,7 +1671,10 @@ export function renderSearchScreen() {
             let roleText = 'Ready';
             let pillCls = 'bg-emerald-950/80 text-emerald-300 border-emerald-700/60';
             let unassignHtml = '';
-            if (v.status === 'resting') {
+            if (v.status === 'standby') {
+              roleText = 'Standby';
+              pillCls = 'bg-slate-800/90 text-sky-200 border-sky-500/60';
+            } else if (v.status === 'resting') {
               roleText = `Resting ${formatDuration(v.restMinutesRemaining || 0)}`;
               pillCls = 'bg-sky-950/80 text-sky-300 border-sky-700/60';
             } else if (v.status === 'assigned' && v.assignedTileId === inspectedTile.id) {
@@ -1694,7 +1713,7 @@ export function renderSearchScreen() {
         ? `
           <span>Return Travel: <strong class="text-sky-300">${tStr}</strong></span>
           <span class="text-slate-500">&bull;</span>
-          <span>On Arrival: <strong class="text-amber-300">${state.pendingAssignment.intelEligible ? `30m (+1 Intel)` : 'TH Standby'}</strong></span>
+          <span>On Arrival: <strong class="text-amber-300">${state.pendingAssignment.intelEligible ? '30m TH Duty' : 'Ready @ TH'}</strong></span>
           <span class="text-slate-500">&bull;</span>
           <span>Risk: <strong class="text-emerald-400">Safe</strong></span>
         `
@@ -1729,11 +1748,11 @@ export function renderSearchScreen() {
     }
   }
 
-  // Ready Crew Tactical Action Bar (Field Rest + Return to TH / TH Standby)
+  // Ready / Standby Crew 2-Row Tactical Action Bar (Row 1: Recovery | Row 2: Return to TH / TH Duty + Standby)
   const idleRestBar = document.getElementById('idle-rest-bar');
   if (idleRestBar) {
     const selectedVol = state.commanderState.roster.find(
-      (v) => v.id === state.selectedVolunteerId && v.status === 'ready'
+      (v) => v.id === state.selectedVolunteerId && (v.status === 'ready' || v.status === 'standby')
     );
     const selMaxStm = selectedVol ? (selectedVol.maxStamina || 4) : 4;
     const selCurStm = selectedVol && Number.isFinite(Number(selectedVol.currentStamina))
@@ -1747,8 +1766,12 @@ export function renderSearchScreen() {
     );
     if (canShowReadyBar) {
       idleRestBar.classList.remove('hidden');
-      const isAtTh = (selectedVol.location || 'TH') === 'TH';
-      document.getElementById('idle-rest-label').textContent = `Orders — ${selectedVol.name} (${selectedVol.location || 'TH'})`;
+      const locStr = selectedVol.location || 'TH';
+      const isAtTh = locStr === 'TH';
+      const isOnStandby = selectedVol.status === 'standby';
+      document.getElementById('idle-rest-label').textContent = isOnStandby
+        ? `Standby — ${selectedVol.name} (${locStr})`
+        : `Orders — ${selectedVol.name} (${locStr})`;
       const stmLabel = document.getElementById('idle-rest-stm');
       stmLabel.textContent = `STM ${selCurStm.toFixed(1)}/${selMaxStm}`;
       stmLabel.className = `text-[10px] font-mono-tac font-bold shrink-0 ${
@@ -1767,26 +1790,43 @@ export function renderSearchScreen() {
         btnFull.textContent = isFullStm ? 'Full Rest (Max)' : 'Full Rest 1h 30m';
       }
 
+      const ordersRow = document.getElementById('idle-orders-row');
       const btnReturnTh = document.getElementById('btn-idle-return-th');
+      const btnStandby = document.getElementById('btn-idle-standby');
+
+      const maxAttempts = CONFIG.TH_DUTY_MAX_ATTEMPTS ?? 2;
+      const rosterAll = state.commanderState.roster || [];
+      const inFlightDuty = rosterAll.filter(
+        (v) => v.id !== selectedVol.id && (v.status === 'th_duty' || (v.status === 'returning_th' && v.returningForThDuty))
+      ).length;
+      const canThDuty = Boolean(
+        !selectedVol.didThIntelDuty &&
+        ((state.missionState.thDutyAttempts || 0) + inFlightDuty) < maxAttempts &&
+        (state.missionState.intel || 0) < 10
+      );
+
+      // If already at TH and TH Duty is unavailable, hide TH Duty so only Standby / Cancel Standby shows cleanly
+      const showReturnOrDutyBtn = !isAtTh || canThDuty;
+      if (ordersRow) {
+        ordersRow.className = showReturnOrDutyBtn ? 'grid grid-cols-2 gap-1.5' : 'grid grid-cols-1 gap-1.5';
+      }
       if (btnReturnTh) {
-        const maxBonus = CONFIG.TH_INTEL_MAX_BONUS ?? 2;
-        const intelEligible = Boolean(
-          !selectedVol.didThIntelDuty &&
-          (state.missionState.thIntelBonusCount || 0) < maxBonus &&
-          (state.missionState.intel || 0) < 10
-        );
-        if (isAtTh) {
-          btnReturnTh.textContent = intelEligible
-            ? 'TH Intel Check (+1 Intel • 30m)'
-            : 'TH Standby (Recover Stamina)';
-        } else {
-          btnReturnTh.textContent = intelEligible
-            ? 'Return to TH (+1 Intel)'
-            : 'Return to TH (Standby)';
+        btnReturnTh.classList.toggle('hidden', !showReturnOrDutyBtn);
+        if (showReturnOrDutyBtn) {
+          btnReturnTh.textContent = isAtTh ? 'TH Duty' : 'Return to TH';
+          btnReturnTh.className = (isAtTh || canThDuty)
+            ? 'btn-secondary py-1.5 px-2 rounded-lg text-[10px] font-mono-tac font-bold uppercase tracking-wide text-amber-200 border-amber-500/60 bg-amber-950/35'
+            : 'btn-secondary py-1.5 px-2 rounded-lg text-[10px] font-mono-tac font-bold uppercase tracking-wide text-slate-200 border-slate-600/70';
         }
-        btnReturnTh.className = intelEligible
-          ? 'btn-secondary w-full py-1.5 px-2 rounded-lg text-[10px] font-mono-tac font-bold uppercase tracking-wide text-amber-200 border-amber-500/60 bg-amber-950/35'
-          : 'btn-secondary w-full py-1.5 px-2 rounded-lg text-[10px] font-mono-tac font-bold uppercase tracking-wide text-sky-200 border-sky-600/50';
+      }
+      if (btnStandby) {
+        if (isOnStandby) {
+          btnStandby.textContent = 'Cancel Standby';
+          btnStandby.className = 'btn-secondary py-1.5 px-2 rounded-lg text-[10px] font-mono-tac font-bold uppercase tracking-wide text-emerald-200 border-emerald-500/60 bg-emerald-950/35';
+        } else {
+          btnStandby.textContent = 'Standby';
+          btnStandby.className = 'btn-secondary py-1.5 px-2 rounded-lg text-[10px] font-mono-tac font-bold uppercase tracking-wide text-sky-200 border-sky-500/55 bg-slate-800/80';
+        }
       }
     } else {
       idleRestBar.classList.add('hidden');
@@ -1815,8 +1855,8 @@ export function renderSearchScreen() {
       : null;
     const statusLabel =
       vol.status === 'ready' ? `Ready @ ${locLabel}`
-      : vol.status === 'standby' ? 'Standby @ TH'
-      : vol.status === 'th_duty' ? `TH Intel Check ${formatDuration(vol.thDutyRemaining || 0)}`
+      : vol.status === 'standby' ? `Standby @ ${locLabel}`
+      : vol.status === 'th_duty' ? `TH Duty ${formatDuration(vol.thDutyRemaining || 0)}`
       : vol.status === 'returning_th' ? `RTB → TH (${formatDuration(vol.transitRemaining || 0)})`
       : vol.status === 'resting'
         ? `Resting ${formatDuration(vol.restMinutesRemaining || 0)}`
@@ -1930,9 +1970,10 @@ export function renderSearchScreen() {
         vol.transitStaminaCost = 0;
         vol.routeWaypoints = [];
         vol.thDutyRemaining = 0;
+        vol.returningForThDuty = false;
         state.selectedVolunteerId = vol.id;
         state.pendingAssignment = null;
-        showToast(wasDuty ? `${vol.name} paused Trailhead Intel Check.` : `${vol.name} canceled Return to TH.`);
+        showToast(wasDuty ? `${vol.name} paused Trailhead Duty.` : `${vol.name} canceled Return to TH.`);
         renderSearchScreen();
       } else if (vol.status === 'resting') {
         // Tapping a resting volunteer while paused cancels rest and returns them to ready
@@ -1992,7 +2033,8 @@ export function renderSearchScreen() {
         v.status === 'returning_th' ||
         v.status === 'th_duty'
     );
-    const anyRunnable = anyActive || roster.some((v) => v.status === 'standby');
+    const healthyCrew = roster.filter((v) => v.status !== 'injured');
+    const allOnStandby = !isRunning && !anyActive && healthyCrew.length > 0 && healthyCrew.every((v) => v.status === 'standby');
     const idleCount = roster.filter((v) => v.status === 'ready').length;
     const hasUnassignedUncleared = (state.missionState.tiles || []).some((t) => {
       if (t.cleared || t.found) return false;
@@ -2005,19 +2047,21 @@ export function renderSearchScreen() {
     const blockingIdleCount = !isRunning && hasUnassignedUncleared ? idleCount : 0;
     const idleLabel = state.missionState.hasTrailheadArrival ? 'Execute' : 'To Trailhead';
 
-    // Keep clickable when blocking idle crew exist so tapping selects & pulses who needs orders
-    const nextDisabled = !isRunning && blockingIdleCount === 0 && !anyActive;
+    // Keep clickable when blocking idle crew exist OR all active crew are on Standby (so toast explains)
+    const nextDisabled = !isRunning && blockingIdleCount === 0 && !anyActive && !allOnStandby;
     const nextStateKey = isRunning
       ? 'running'
       : blockingIdleCount > 0
-        ? `idle-split:${blockingIdleCount}:${anyRunnable ? 1 : 0}`
-        : `idle:${idleLabel}`;
+        ? `idle-split:${blockingIdleCount}:${anyActive ? 1 : 0}`
+        : allOnStandby
+          ? 'all-standby'
+          : `idle:${idleLabel}`;
 
     if (btnExec.disabled !== nextDisabled) {
       btnExec.disabled = nextDisabled;
     }
     if (btnRunAnyway) {
-      btnRunAnyway.disabled = !anyRunnable;
+      btnRunAnyway.disabled = !anyActive;
     }
     if (btnExec.dataset.execState !== nextStateKey) {
       btnExec.dataset.execState = nextStateKey;
@@ -2029,6 +2073,9 @@ export function renderSearchScreen() {
         if (btnRunAnyway) {
           btnRunAnyway.className = 'flex-[32] min-w-0 py-3 px-2 rounded-xl text-[11px] font-mono-tac font-extrabold uppercase tracking-wide bg-slate-800/95 hover:bg-slate-700 border border-amber-500/55 text-amber-300 active:scale-[0.98] transition disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap text-center';
         }
+      } else if (allOnStandby) {
+        btnExec.className = 'w-full py-3 rounded-xl text-xs font-mono-tac font-bold uppercase tracking-wider flex items-center justify-center gap-1.5 bg-slate-800/90 border border-sky-500/50 text-sky-200 active:scale-[0.98] transition';
+        if (btnRunAnyway) btnRunAnyway.className = 'hidden';
       } else {
         btnExec.className = 'btn-primary w-full py-3 rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-1.5';
         if (btnRunAnyway) btnRunAnyway.className = 'hidden';
@@ -2041,7 +2088,9 @@ export function renderSearchScreen() {
           ? 'Running... (Tap to Pause)'
           : blockingIdleCount > 0
             ? `Assign Idle Crew (${blockingIdleCount})`
-            : idleLabel;
+            : allOnStandby
+              ? 'All Crew on Standby'
+              : idleLabel;
       }
     }
   }
@@ -2569,6 +2618,13 @@ export function renderActiveRadioAlert(alert) {
       badge: 'text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-sky-950/75 border-sky-500/50 text-sky-300',
       meta: 'text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-slate-900 border border-sky-900/70 text-sky-300',
       wxBanner: 'text-[11px] font-mono-tac font-bold px-2.5 py-1.5 rounded-lg border bg-sky-950/60 border-sky-500/45 text-sky-200 leading-snug'
+    },
+    slate: {
+      led: 'w-2.5 h-2.5 rounded-full bg-slate-400 animate-pulse shrink-0 shadow-[0_0_8px_rgba(148,163,184,0.75)]',
+      headerText: 'text-[10px] font-mono-tac font-bold uppercase tracking-wider text-slate-200 truncate',
+      badge: 'text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-slate-800/90 border-slate-500/60 text-slate-200',
+      meta: 'text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300',
+      wxBanner: 'text-[11px] font-mono-tac font-bold px-2.5 py-1.5 rounded-lg border bg-slate-800/70 border-slate-600/60 text-slate-200 leading-snug'
     }
   };
   const style = toneStyles[alert.statusTone] || toneStyles.amber;
@@ -2720,7 +2776,7 @@ export function renderActiveRadioAlert(alert) {
     });
     actionsEl.appendChild(row);
   } else {
-    actionsEl.className = `grid gap-2 pt-0.5 ${choices.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`;
+    actionsEl.className = `grid gap-2 pt-0.5 ${choices.length === 1 ? 'grid-cols-1' : choices.length === 2 ? 'grid-cols-2' : 'grid-cols-3'}`;
     choices.forEach((choice) => {
       const btn = document.createElement('button');
       btn.type = 'button';
