@@ -236,9 +236,10 @@ export function renderWorldMapCanvas() {
     const py = Math.round(rep.mapPos.y * H);
     const isSelected = state.selectedReportId === rep.id;
 
-    // Expanding radar ring animation
+    // Expanding radar ring animation (slightly tighter when 5-6 pins are active for crisp clarity)
     const ringPhase = (worldMapTick + idx * 3) % 10;
-    const radius = 5 + ringPhase * 1.1;
+    const ringScale = reports.length >= 5 ? 0.85 : 1.1;
+    const radius = 4.5 + ringPhase * ringScale;
     const alpha = Math.max(0.06, 0.55 - ringPhase * 0.05);
     const ringRgb = rep.isNight
       ? '129, 140, 248'

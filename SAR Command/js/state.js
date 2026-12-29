@@ -246,6 +246,15 @@ export function isFirstMissionTutorialActive() {
 const WORLD_MAP_HQ_ANCHOR = { x: 0.48, y: 0.84 };
 
 /**
+ * Returns the maximum number of simultaneous Dispatch calls for the current HQ tier (3 -> 4 -> 5 -> 6).
+ */
+export function getMaxDispatchMissions() {
+  const lvl = state.commanderState?.station?.level || 1;
+  const tier = HQ_TIERS.find((t) => t.level === lvl) || HQ_TIERS[0];
+  return tier.maxMissions || CONFIG.DISPATCH_COUNT || 3;
+}
+
+/**
  * Maps an incident type to normalized [x, y] region bounds matching worldMapCanvas.js:
  * - North Alpine Peaks: Avalanche, Climber, Plane Crash
  * - East River Gorge: Missing Rafters / River / Gorge
@@ -255,20 +264,20 @@ const WORLD_MAP_HQ_ANCHOR = { x: 0.48, y: 0.84 };
 function getRegionBoundsForIncident(incidentType = '') {
   const label = String(incidentType).toLowerCase();
   if (label.includes('avalanche') || label.includes('climber') || label.includes('plane') || label.includes('peak') || label.includes('alpine')) {
-    return { xMin: 0.16, xMax: 0.84, yMin: 0.14, yMax: 0.30 };
+    return { xMin: 0.14, xMax: 0.86, yMin: 0.13, yMax: 0.29 };
   }
   if (label.includes('rafter') || label.includes('river') || label.includes('gorge') || label.includes('canyon') || label.includes('flood')) {
-    return { xMin: 0.69, xMax: 0.86, yMin: 0.34, yMax: 0.70 };
+    return { xMin: 0.68, xMax: 0.87, yMin: 0.32, yMax: 0.70 };
   }
   if (label.includes('bus') || label.includes('slide') || label.includes('camp') || label.includes('highway') || label.includes('road')) {
-    return { xMin: 0.14, xMax: 0.38, yMin: 0.56, yMax: 0.73 };
+    return { xMin: 0.14, xMax: 0.36, yMin: 0.55, yMax: 0.72 };
   }
-  return { xMin: 0.16, xMax: 0.66, yMin: 0.34, yMax: 0.59 };
+  return { xMin: 0.14, xMax: 0.68, yMin: 0.31, yMax: 0.59 };
 }
 
 /**
- * Generates normalized map coordinates within [0.14..0.86] that stay clear of
- * both the Town HQ marker and all existing active dispatch pins.
+ * Generates normalized map coordinates within [0.13..0.87] that stay clear of
+ * both the Town HQ marker and all existing active dispatch pins — even with 6 simultaneous calls.
  */
 export function assignReportMapPos(incidentType, existingReports = []) {
   const bounds = getRegionBoundsForIncident(incidentType);
@@ -276,11 +285,16 @@ export function assignReportMapPos(incidentType, existingReports = []) {
     .map((r) => r?.mapPos)
     .filter((p) => p && Number.isFinite(p.x) && Number.isFinite(p.y));
 
+  const minDistToExisting = (cand) => {
+    if (existing.length === 0) return 1.0;
+    return Math.min(...existing.map((p) => Math.hypot(cand.x - p.x, cand.y - p.y)));
+  };
+
   const isFarEnough = (cand, minPinDist, minHqDist) => {
     const dxHq = cand.x - WORLD_MAP_HQ_ANCHOR.x;
     const dyHq = cand.y - WORLD_MAP_HQ_ANCHOR.y;
     if (Math.hypot(dxHq, dyHq) < minHqDist) return false;
-    return existing.every((p) => Math.hypot(cand.x - p.x, cand.y - p.y) >= minPinDist);
+    return minDistToExisting(cand) >= minPinDist;
   };
 
   const sampleIn = (b) => ({
@@ -289,22 +303,43 @@ export function assignReportMapPos(incidentType, existingReports = []) {
   });
 
   // Pass 1: Strict spacing inside the incident's matching geographic zone
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 45; i++) {
     const pt = sampleIn(bounds);
-    if (isFarEnough(pt, 0.21, 0.22)) return pt;
+    if (isFarEnough(pt, 0.22, 0.21)) return pt;
   }
-  // Pass 2: Slightly relaxed spacing inside the matching zone
-  for (let i = 0; i < 30; i++) {
+  // Pass 2: Slightly relaxed spacing inside the matching zone (supports 5-6 pins cleanly)
+  for (let i = 0; i < 35; i++) {
     const pt = sampleIn(bounds);
-    if (isFarEnough(pt, 0.16, 0.19)) return pt;
+    if (isFarEnough(pt, 0.18, 0.19)) return pt;
   }
-  // Pass 3: Fallback anywhere across safe backcountry bounds so pins never overlap
-  const safeAll = { xMin: 0.15, xMax: 0.85, yMin: 0.15, yMax: 0.70 };
-  for (let i = 0; i < 40; i++) {
+  // Pass 3: Spread cleanly across full safe backcountry bounds
+  const safeAll = { xMin: 0.14, xMax: 0.86, yMin: 0.14, yMax: 0.71 };
+  for (let i = 0; i < 50; i++) {
     const pt = sampleIn(safeAll);
-    if (isFarEnough(pt, 0.18, 0.20)) return pt;
+    if (isFarEnough(pt, 0.19, 0.20)) return pt;
   }
-  return sampleIn(bounds);
+
+  // Pass 4: Deterministic max-min-distance fallback over curated 6+ anchor slots so pins NEVER overlap
+  const fallbackAnchors = [
+    { x: 0.20, y: 0.18 }, { x: 0.52, y: 0.16 }, { x: 0.82, y: 0.20 },
+    { x: 0.22, y: 0.42 }, { x: 0.52, y: 0.40 }, { x: 0.80, y: 0.45 },
+    { x: 0.22, y: 0.65 }, { x: 0.48, y: 0.58 }, { x: 0.78, y: 0.66 }
+  ];
+  let bestAnchor = fallbackAnchors[0];
+  let bestScore = -1;
+  fallbackAnchors.forEach((a) => {
+    const hqDist = Math.hypot(a.x - WORLD_MAP_HQ_ANCHOR.x, a.y - WORLD_MAP_HQ_ANCHOR.y);
+    if (hqDist < 0.18) return;
+    const score = minDistToExisting(a);
+    if (score > bestScore) {
+      bestScore = score;
+      bestAnchor = a;
+    }
+  });
+  return {
+    x: Number(Math.max(0.13, Math.min(0.87, bestAnchor.x + (Math.random() - 0.5) * 0.04)).toFixed(3)),
+    y: Number(Math.max(0.13, Math.min(0.72, bestAnchor.y + (Math.random() - 0.5) * 0.04)).toFixed(3))
+  };
 }
 
 /**
@@ -364,10 +399,11 @@ export function generateIncidentReport(templateOverride = null, existingReports 
 
   // Night Operations unlock at HQ Level 2+ (never during starter tutorial calls; keep >= 1 daytime call)
   const peerReports = Array.isArray(existingReports) ? existingReports : state.dispatchReports;
+  const maxBoardCount = getMaxDispatchMissions();
   const existingNightCount = peerReports.filter((r) => r && r.isNight).length;
   const existingDayCount = peerReports.filter((r) => r && !r.isNight).length;
   const mustStayDay = Boolean(options.forceDay) || (
-    existingDayCount === 0 && existingNightCount >= Math.max(1, (CONFIG.DISPATCH_COUNT || 3) - 1)
+    existingDayCount === 0 && existingNightCount >= Math.max(1, maxBoardCount - 1)
   );
   const nightEligible = Boolean(options.forceNight) || (
     !mustStayDay && !isTutorialMode && !tpl.isTutorial && hqLevel >= (CONFIG.NIGHT_UNLOCK_HQ_LEVEL ?? 2)
@@ -483,17 +519,39 @@ export function generateIncidentReport(templateOverride = null, existingReports 
 export function populateDispatchBoard() {
   state.dispatchReports = [];
   state.selectedReportId = null;
+  const targetCount = getMaxDispatchMissions();
   if (isFirstMissionTutorialActive()) {
-    // Populate all 3 initial starter calls cleanly from TUTORIAL_EVENT_TEMPLATES
-    for (let i = 0; i < CONFIG.DISPATCH_COUNT; i++) {
+    // Populate initial starter calls cleanly from TUTORIAL_EVENT_TEMPLATES
+    for (let i = 0; i < targetCount; i++) {
       const tpl = TUTORIAL_EVENT_TEMPLATES[i % TUTORIAL_EVENT_TEMPLATES.length];
       state.dispatchReports.push(generateIncidentReport(tpl, state.dispatchReports));
     }
     return;
   }
-  for (let i = 0; i < CONFIG.DISPATCH_COUNT; i++) {
+  for (let i = 0; i < targetCount; i++) {
     state.dispatchReports.push(generateIncidentReport(null, state.dispatchReports));
   }
+}
+
+/**
+ * Tops up dispatchReports to the current HQ tier's maxMissions (3 -> 4 -> 5 -> 6)
+ * without erasing existing unplayed calls (used on HQ upgrades and save loads).
+ */
+export function topUpDispatchBoard() {
+  if (!state.commanderState) return 0;
+  if (!Array.isArray(state.dispatchReports)) state.dispatchReports = [];
+  const targetCount = getMaxDispatchMissions();
+  let added = 0;
+  while (state.dispatchReports.length < targetCount) {
+    if (isFirstMissionTutorialActive()) {
+      const tpl = TUTORIAL_EVENT_TEMPLATES[state.dispatchReports.length % TUTORIAL_EVENT_TEMPLATES.length];
+      state.dispatchReports.push(generateIncidentReport(tpl, state.dispatchReports));
+    } else {
+      state.dispatchReports.push(generateIncidentReport(null, state.dispatchReports));
+    }
+    added++;
+  }
+  return added;
 }
 
 /* =======================================================

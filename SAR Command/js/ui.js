@@ -9,6 +9,7 @@ import {
   TERRAIN_META,
   getCommanderRank,
   getStaminaTier,
+  getCrewCombinedRating,
   getSectorRatingLabel,
   inferGenderFromName,
   formatClockHHMM,
@@ -22,7 +23,9 @@ import {
   generateHireableCandidates,
   createVolunteerCandidate,
   generateVolunteerCandidates,
+  getMaxDispatchMissions,
   populateDispatchBoard,
+  topUpDispatchBoard,
   ensureDispatchMapPositions,
   saveGame,
   loadSavedGame,
@@ -177,6 +180,7 @@ export function renderHqHub() {
   if (radioBadge) {
     radioBadge.textContent = `${state.commanderState.roster.length}/${state.commanderState.station.maxVolunteers} Crew`;
   }
+  topUpDispatchBoard();
   const compBadge = document.getElementById('hq-computer-badge');
   if (compBadge) {
     const count = state.dispatchReports.length;
@@ -405,8 +409,13 @@ export function renderCrewRoster() {
   if (listEl) {
     listEl.innerHTML = '';
     const canDismiss = state.commanderState.roster.length > 1;
+    const sortedRoster = [...state.commanderState.roster].sort((a, b) => {
+      const diff = getCrewCombinedRating(b) - getCrewCombinedRating(a);
+      if (diff !== 0) return diff;
+      return (a.name || '').localeCompare(b.name || '');
+    });
 
-    state.commanderState.roster.forEach((member) => {
+    sortedRoster.forEach((member) => {
       const isEmp = member.type === 'employee';
       const stats = member.stats || {};
       const roleText = isEmp ? `${member.role || 'SAR Specialist'} • Paid Employee` : 'Local Volunteer';
@@ -674,7 +683,7 @@ export function renderUpgradesScreen() {
   upgMoneyEl.className = `text-xs font-mono-tac font-bold mt-0.5 ${state.commanderState.money < 0 ? 'text-rose-400' : 'text-emerald-400'}`;
   document.getElementById('upgrades-station-name').textContent = station.name;
   document.getElementById('upgrades-station-level').textContent = `Level ${station.level}`;
-  document.getElementById('upgrades-crew-cap').textContent = `${station.maxVolunteers} Crew Cap`;
+  document.getElementById('upgrades-crew-cap').textContent = `${station.maxVolunteers} Crew • ${getMaxDispatchMissions()} Active Calls`;
   document.getElementById('upgrades-vehicle-bays').textContent = `${usedBays}/${bays} Bay${bays === 1 ? '' : 's'} Used`;
 
   const baysBadge = document.getElementById('upgrades-bays-badge');
@@ -719,8 +728,11 @@ export function renderUpgradesScreen() {
     card.innerHTML = `
       <div class="flex items-start justify-between gap-2">
         <div>
-          <div class="text-[10px] font-mono-tac uppercase text-amber-400/90 font-bold">Level ${tier.level} HQ Tier</div>
-          <h4 class="text-sm font-extrabold text-white leading-tight">${tier.name}</h4>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="text-[10px] font-mono-tac uppercase text-amber-400/90 font-bold">Level ${tier.level} HQ Tier</span>
+            <span class="text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded bg-sky-950/80 text-sky-300 border border-sky-700/60">${tier.maxMissions} Active Calls</span>
+          </div>
+          <h4 class="text-sm font-extrabold text-white leading-tight mt-0.5">${tier.name}</h4>
         </div>
         ${badgeHtml}
       </div>
@@ -854,10 +866,17 @@ export function purchaseHqUpgrade(targetLevel) {
     state.commanderState.station.upgrades.push(tier.name);
   }
 
+  // Immediately generate newly unlocked Dispatch call slot(s) without erasing existing calls
+  const addedCalls = topUpDispatchBoard();
+
   saveGame(false);
   renderUpgradesScreen();
   renderHqHub();
-  showToast(`Upgraded HQ to ${tier.name}!`);
+  showToast(
+    addedCalls > 0
+      ? `Upgraded HQ to ${tier.name}! (+${addedCalls} Dispatch slot${addedCalls === 1 ? '' : 's'} unlocked)`
+      : `Upgraded HQ to ${tier.name}!`
+  );
 }
 
 /**
@@ -1200,6 +1219,7 @@ export function renderDispatchReportOverlay(rep) {
  */
 export function renderDispatchBoard() {
   if (!state.commanderState) return;
+  topUpDispatchBoard();
   ensureDispatchMapPositions();
 
   document.getElementById('disp-town-name').textContent = state.commanderState.townName;
@@ -1833,11 +1853,20 @@ export function renderSearchScreen() {
     }
   }
 
-  // Volunteer Bar
+  // Volunteer Bar (non-destructive display sort: highest combined rating top-left, sidelined RTB at bottom)
   const volBar = document.getElementById('search-volunteer-bar');
   volBar.innerHTML = '';
 
-  state.commanderState.roster.forEach((vol) => {
+  const sortedMissionCrew = [...state.commanderState.roster].sort((a, b) => {
+    const aRtb = a.status === 'injured' ? 1 : 0;
+    const bRtb = b.status === 'injured' ? 1 : 0;
+    if (aRtb !== bRtb) return aRtb - bRtb;
+    const diff = getCrewCombinedRating(b) - getCrewCombinedRating(a);
+    if (diff !== 0) return diff;
+    return (a.name || '').localeCompare(b.name || '');
+  });
+
+  sortedMissionCrew.forEach((vol) => {
     const isSelected = vol.id === state.selectedVolunteerId && (vol.status === 'ready' || vol.status === 'standby');
     const isPulledOutRtb = vol.status === 'injured' && vol.rtbReason === 'pulled_out';
     const statusStyles = {

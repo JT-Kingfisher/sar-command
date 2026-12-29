@@ -6,6 +6,7 @@ import {
   COUNTY_AGENCIES,
   PULLOUT_FUNNY_CHANCE_BY_RISK,
   RADIO_PULLOUT_STORIES,
+  RADIO_TRAILHEAD_PULLOUTS,
   RADIO_ARRIVAL_STORIES,
   TH_INTEL_ODDS_BY_CAP,
   TH_INTEL_STORIES,
@@ -22,6 +23,7 @@ import {
   saveGame,
   clearSavedGame,
   hasEquipment,
+  getMaxDispatchMissions,
   generateIncidentReport,
   populateDispatchBoard
 } from './state.js';
@@ -405,7 +407,7 @@ function appendMissionRadioLog(msg) {
  * Generates a risk-weighted failed risk check transmission (Field Injury vs. Funny Pull-Out)
  * along with its log line and structured Influence-override radio alert payload.
  */
-export function generatePullOutTransmission(vol, tile, wasTileCleared = false, forceType = null) {
+export function generatePullOutTransmission(vol, tile, wasTileCleared = false, forceType = null, transitResume = null) {
   const volId = typeof vol === 'object' && vol ? vol.id : null;
   const volName = typeof vol === 'object' && vol ? vol.name : String(vol || 'Searcher');
   const volGender = (typeof vol === 'object' && vol && (vol.gender === 'male' || vol.gender === 'female'))
@@ -425,7 +427,9 @@ export function generatePullOutTransmission(vol, tile, wasTileCleared = false, f
   let penalties = null;
   let penaltyText = '';
   let overrideLabel = 'Stay in Field (-1 Inf)';
-  let overrideSubtext = 'No stat penalties • Keep searching';
+  let overrideSubtext = transitResume && transitResume.transitRemaining > 0
+    ? 'No stat penalties • Continue route'
+    : 'No stat penalties • Keep searching';
 
   if (isFunny) {
     const eligibleFunny = RADIO_PULLOUT_STORIES.funny.filter(
@@ -504,14 +508,30 @@ export function generatePullOutTransmission(vol, tile, wasTileCleared = false, f
         const targetTile = state.missionState.tiles.find((t) => t.id === tile.id);
         const isCleared = Boolean(wasTileCleared || targetTile?.cleared);
         targetVol.location = tile.id;
-        targetVol.transitRemaining = 0;
-        targetVol.routeWaypoints = [];
-        if (isCleared) {
-          targetVol.status = 'ready';
-          targetVol.assignedTileId = null;
+
+        if (transitResume && transitResume.transitRemaining > 0) {
+          targetVol.status = transitResume.mode;
+          targetVol.assignedTileId = transitResume.assignedTileId;
+          targetVol.transitRemaining = transitResume.transitRemaining;
+          targetVol.transitTotal = transitResume.transitTotal;
+          targetVol.routeWaypoints = Array.isArray(transitResume.routeWaypoints)
+            ? transitResume.routeWaypoints.slice()
+            : [];
+          targetVol.transitStaminaCost = transitResume.transitStaminaCost || 0;
+          targetVol.returningForThDuty = Boolean(transitResume.returningForThDuty);
         } else {
-          targetVol.status = 'assigned';
-          targetVol.assignedTileId = tile.id;
+          targetVol.transitRemaining = 0;
+          targetVol.transitTotal = 0;
+          targetVol.transitStaminaCost = 0;
+          targetVol.routeWaypoints = [];
+          targetVol.returningForThDuty = false;
+          if (isCleared || (transitResume && transitResume.mode === 'returning_th')) {
+            targetVol.status = 'ready';
+            targetVol.assignedTileId = null;
+          } else {
+            targetVol.status = 'assigned';
+            targetVol.assignedTileId = tile.id;
+          }
         }
 
         targetVol.rtbReason = null;
@@ -544,7 +564,11 @@ export function generatePullOutTransmission(vol, tile, wasTileCleared = false, f
       targetVol.assignedTileId = null;
       targetVol.location = 'HQ';
       targetVol.transitRemaining = 0;
+      targetVol.transitTotal = 0;
+      targetVol.transitStaminaCost = 0;
       targetVol.routeWaypoints = [];
+      targetVol.returningForThDuty = false;
+      targetVol.thDutyRemaining = 0;
       updateSearchStatus(-12);
       appendMissionRadioLog(
         `IC → ${targetVol.name}: ${choiceId === 'understood_rtb' ? 'Understood' : 'Copy'}, ${isFunny ? 'Pulled Out - RTB' : 'Injured - RTB'}.`
@@ -558,6 +582,179 @@ export function generatePullOutTransmission(vol, tile, wasTileCleared = false, f
   };
 
   return { isFunny, story, logLine, alert };
+}
+
+/**
+ * Computes the very-low Trailhead arrival setback probability (0% on Easy starter calls,
+ * CAP-scaled 0.8%–2.4%, nudged slightly in severe weather/night, capped <= 3.5%).
+ */
+function getTrailheadEntryRisk(vol) {
+  if (!state.commanderState || !state.missionState) return 0;
+  if (state.commanderState.difficulty !== 'hard' && !state.commanderState.firstMissionDone) {
+    return 0;
+  }
+  const effectiveCap = Math.max(1, Math.min(5, Math.round(getEffectiveVolunteerStats(vol).capability || 1)));
+  const baseByCap = { 1: 0.024, 2: 0.020, 3: 0.016, 4: 0.012, 5: 0.008 };
+  let risk = baseByCap[effectiveCap] ?? 0.016;
+  const wxId = state.missionState.currentWeather?.id;
+  if (wxId === 'storm' || wxId === 'winds') risk += 0.005;
+  if (state.missionState.isNight && !hasEquipment('headlamps')) risk += 0.004;
+  return Math.min(0.035, risk);
+}
+
+/**
+ * Generates a Trailhead arrival pull-out transmission (75% funny/personal, 25% minor TH injury)
+ * displaying Trailhead (TH) with full Influence Stay-in-Field override support.
+ */
+function generateTrailheadPullOutTransmission(vol, resumeAsThDuty = false) {
+  const volId = vol.id;
+  const volName = vol.name;
+  const volGender = (vol.gender === 'male' || vol.gender === 'female')
+    ? vol.gender
+    : inferGenderFromName(volName);
+  const isFunny = Math.random() < 0.75;
+
+  let story = '';
+  let overrideCost = 1;
+  let penalties = null;
+  let penaltyText = '';
+  let overrideLabel = 'Stay in Field (-1 Inf)';
+  let overrideSubtext = 'No stat penalties • Keep at Trailhead';
+
+  if (isFunny) {
+    const standardFunny = RADIO_PULLOUT_STORIES.funny.filter(
+      (entry) => entry.gender === 'neutral' || (volGender && entry.gender === volGender)
+    );
+    const thPool = [...RADIO_TRAILHEAD_PULLOUTS.funny, ...standardFunny];
+    const chosenEntry = pick(thPool.length > 0 ? thPool : RADIO_TRAILHEAD_PULLOUTS.funny);
+    story = typeof chosenEntry === 'function' ? chosenEntry('the Trailhead') : chosenEntry.build('the Trailhead');
+  } else {
+    story = pick(RADIO_TRAILHEAD_PULLOUTS.injuries)();
+    overrideCost = 4;
+    penalties = { travelSpeed: 1, searchSpeed: 1, capability: 0 };
+    penaltyText = '-1 TRV, -1 SRC';
+    overrideLabel = `Push Through (-${overrideCost} Inf)`;
+    overrideSubtext = `Injured in field: ${penaltyText} (this mission)`;
+  }
+
+  const tag = isFunny ? 'Pulled Out - RTB' : 'Injured - RTB (TH)';
+  const logLine = `${volName} (Trailhead, ${tag}): "${story}"`;
+  const alert = {
+    id: 'alert-' + Math.random().toString(36).slice(2, 9),
+    kind: isFunny ? 'pullout_funny' : 'pullout_injury',
+    callerLabel: 'Unit Callsign',
+    callerDisplay: `${volName} — Trailhead (TH)`,
+    statusLabel: 'CREW PULL-OUT',
+    statusTone: isFunny ? 'amber' : 'rose',
+    metaLabel: isFunny ? 'NON-INJURY • TH' : 'MINOR INJURY • TH',
+    message: story,
+    choices: [
+      {
+        id: 'override_stay',
+        label: overrideLabel,
+        subtext: overrideSubtext,
+        influenceCost: overrideCost,
+        style: 'override',
+        resume: true
+      },
+      { id: 'copy_rtb', label: 'Copy — RTB', style: 'secondary', resume: false },
+      { id: 'understood_rtb', label: 'Understood — RTB', style: 'primary', resume: true }
+    ],
+    context: {
+      volunteerId: volId,
+      volunteerName: volName,
+      tileId: 'TH',
+      isFunny,
+      overrideCost,
+      penalties
+    },
+    onChoice: (choiceId) => {
+      if (!state.commanderState || !state.missionState) return;
+      const targetVol = state.commanderState.roster.find((v) => v.id === volId);
+      if (!targetVol) return;
+
+      if (choiceId === 'override_stay') {
+        const curInf = state.commanderState.influence || 0;
+        if (curInf < overrideCost) return false;
+
+        state.commanderState.influence = Math.max(0, curInf - overrideCost);
+        state.commanderState.rank = getCommanderRank(state.commanderState.influence).title;
+
+        targetVol.location = 'TH';
+        targetVol.assignedTileId = null;
+        targetVol.transitRemaining = 0;
+        targetVol.transitTotal = 0;
+        targetVol.transitStaminaCost = 0;
+        targetVol.routeWaypoints = [];
+        targetVol.returningForThDuty = false;
+        targetVol.rtbReason = null;
+
+        if (!isFunny && penalties) {
+          targetVol.injuredInField = true;
+          if (!targetVol.tempPenalties) {
+            targetVol.tempPenalties = { travelSpeed: 0, searchSpeed: 0, capability: 0 };
+          }
+          targetVol.tempPenalties.travelSpeed += penalties.travelSpeed || 0;
+          targetVol.tempPenalties.searchSpeed += penalties.searchSpeed || 0;
+          targetVol.tempPenalties.capability += penalties.capability || 0;
+          appendMissionRadioLog(
+            `IC Override (-${overrideCost} Inf): Kept ${targetVol.name} pushing through minor TH injury (${penaltyText}).`
+          );
+        } else {
+          appendMissionRadioLog(
+            `IC Override (-${overrideCost} Inf): Persuaded ${targetVol.name} to stay on mission at Trailhead.`
+          );
+        }
+
+        if (resumeAsThDuty && canStartThDuty(targetVol, targetVol.id)) {
+          const dutyMins = CONFIG.TH_INTEL_DUTY_MINUTES ?? 30;
+          targetVol.status = 'th_duty';
+          targetVol.thDutyRemaining = dutyMins;
+          appendMissionRadioLog(`${targetVol.name} proceeded into Trailhead Duty (${dutyMins}m).`);
+        } else {
+          targetVol.status = 'ready';
+          state.selectedVolunteerId = targetVol.id;
+        }
+        renderSearchScreen();
+        return 'auto_resume';
+      }
+
+      // Standard acknowledgement: pull the searcher out to HQ
+      targetVol.status = 'injured';
+      targetVol.rtbReason = isFunny ? 'pulled_out' : 'injured';
+      targetVol.assignedTileId = null;
+      targetVol.location = 'HQ';
+      targetVol.transitRemaining = 0;
+      targetVol.transitTotal = 0;
+      targetVol.transitStaminaCost = 0;
+      targetVol.routeWaypoints = [];
+      targetVol.returningForThDuty = false;
+      targetVol.thDutyRemaining = 0;
+      updateSearchStatus(-12);
+      appendMissionRadioLog(
+        `IC → ${targetVol.name}: ${choiceId === 'understood_rtb' ? 'Understood' : 'Copy'}, ${isFunny ? 'Pulled Out - RTB' : 'Injured - RTB'}.`
+      );
+
+      const firstReady = state.commanderState.roster.find((v) => v.status === 'ready');
+      state.selectedVolunteerId = firstReady ? firstReady.id : null;
+      renderSearchScreen();
+      return choiceId === 'understood_rtb' ? 'auto_resume' : 'hold';
+    }
+  };
+
+  return { isFunny, story, logLine, alert };
+}
+
+/**
+ * Single quadrant-entry transit risk roll (30% of effective hourly risk, halved on Easy starter calls).
+ */
+function rollQuadrantEntryRisk(vol, enteredTile) {
+  if (!vol || !enteredTile) return false;
+  let entryRisk = getEffectiveHourlyRisk(vol, enteredTile) * 0.30;
+  if (state.commanderState?.difficulty !== 'hard' && !state.commanderState?.firstMissionDone) {
+    entryRisk *= 0.50;
+  }
+  return Math.random() < entryRisk;
 }
 
 /**
@@ -1347,6 +1544,16 @@ export function resolveOneMinute() {
       vol.returningForThDuty = false;
       state.missionState.hasTrailheadArrival = true;
 
+      // Very-low Trailhead arrival setback check (0% on Easy starter calls)
+      if (Math.random() < getTrailheadEntryRisk(vol)) {
+        injuryOccurred = true;
+        eventOccurred = true;
+        const thPullOut = generateTrailheadPullOutTransmission(vol, queuedForDuty && canStartThDuty(vol, vol.id));
+        eventLogs.push(thPullOut.logLine);
+        radioAlerts.push(thPullOut.alert);
+        return;
+      }
+
       // Re-check strict once-per-searcher & 2-attempt per-mission cap upon arrival
       if (queuedForDuty && canStartThDuty(vol, vol.id)) {
         const dutyMins = CONFIG.TH_INTEL_DUTY_MINUTES ?? 30;
@@ -1361,10 +1568,29 @@ export function resolveOneMinute() {
         eventLogs.push(`${vol.name} arrived at Trailhead (Ready @ TH).`);
       }
     } else if (waypoints.length > 1) {
+      const prevLoc = vol.location;
       const frac = elapsedTransit / totalMins;
       const wpIdx = Math.min(waypoints.length - 1, Math.floor(frac * (waypoints.length - 1)));
-      if (waypoints[wpIdx] && waypoints[wpIdx] !== 'TH') {
-        vol.location = waypoints[wpIdx];
+      const nextWp = waypoints[wpIdx];
+      if (nextWp && nextWp !== 'TH' && nextWp !== prevLoc) {
+        vol.location = nextWp;
+        const enteredTile = state.missionState.tiles.find((t) => t.id === nextWp);
+        if (enteredTile && rollQuadrantEntryRisk(vol, enteredTile)) {
+          injuryOccurred = true;
+          eventOccurred = true;
+          const pullOutRes = generatePullOutTransmission(vol, enteredTile, false, null, {
+            mode: 'returning_th',
+            assignedTileId: 'TH',
+            transitRemaining: vol.transitRemaining,
+            transitTotal: vol.transitRemaining,
+            routeWaypoints: waypoints.slice(wpIdx),
+            transitStaminaCost: computeRouteStaminaCost(waypoints.slice(wpIdx)),
+            returningForThDuty: Boolean(vol.returningForThDuty)
+          });
+          eventLogs.push(pullOutRes.logLine);
+          radioAlerts.push(pullOutRes.alert);
+          return;
+        }
       }
     }
   });
@@ -1447,12 +1673,23 @@ export function resolveOneMinute() {
       vol.transitRemaining = Math.max(0, vol.transitRemaining - CONFIG.MINUTES_PER_TICK);
       if (vol.transitRemaining === 0) {
         vol.location = 'TH';
-        vol.status = 'ready';
         vol.assignedTileId = null;
         vol.transitTotal = 0;
         vol.hqLegHours = 0;
         vol.routeWaypoints = [];
         state.missionState.hasTrailheadArrival = true;
+
+        // Very-low Trailhead arrival setback check (0% on Easy starter calls)
+        if (Math.random() < getTrailheadEntryRisk(vol)) {
+          injuryOccurred = true;
+          eventOccurred = true;
+          const thPullOut = generateTrailheadPullOutTransmission(vol, false);
+          eventLogs.push(thPullOut.logLine);
+          radioAlerts.push(thPullOut.alert);
+          return;
+        }
+
+        vol.status = 'ready';
         eventOccurred = true;
         eventLogs.push(`${vol.name} arrived at Trailhead (ready for orders).`);
       }
@@ -1478,11 +1715,30 @@ export function resolveOneMinute() {
       vol.transitRemaining = Math.max(0, vol.transitRemaining - CONFIG.MINUTES_PER_TICK);
       const elapsedTransit = totalMins - vol.transitRemaining;
       const waypoints = vol.routeWaypoints || [];
+      const prevLoc = vol.location;
 
       if (vol.transitRemaining === 0) {
         vol.location = tile.id;
         vol.routeWaypoints = [];
         vol.transitStaminaCost = 0;
+
+        // Single quadrant-entry transit risk roll on stepping into destination tile
+        if (tile.id !== prevLoc && rollQuadrantEntryRisk(vol, tile)) {
+          injuryOccurred = true;
+          eventOccurred = true;
+          const pullOutRes = generatePullOutTransmission(vol, tile, false, null, {
+            mode: 'assigned',
+            assignedTileId: tile.id,
+            transitRemaining: 0,
+            transitTotal: 0,
+            routeWaypoints: [],
+            transitStaminaCost: 0,
+            returningForThDuty: false
+          });
+          eventLogs.push(pullOutRes.logLine);
+          radioAlerts.push(pullOutRes.alert);
+          return;
+        }
 
         const isAutoSearch =
           state.commanderState.standingOrders === 'autosearch' &&
@@ -1501,7 +1757,29 @@ export function resolveOneMinute() {
       } else if (waypoints.length > 1) {
         const frac = elapsedTransit / totalMins;
         const wpIdx = Math.min(waypoints.length - 1, Math.floor(frac * (waypoints.length - 1)));
-        vol.location = waypoints[wpIdx];
+        const nextWp = waypoints[wpIdx];
+        if (nextWp && nextWp !== prevLoc) {
+          vol.location = nextWp;
+          if (nextWp !== 'TH' && nextWp !== 'HQ') {
+            const enteredTile = state.missionState.tiles.find((t) => t.id === nextWp);
+            if (enteredTile && rollQuadrantEntryRisk(vol, enteredTile)) {
+              injuryOccurred = true;
+              eventOccurred = true;
+              const pullOutRes = generatePullOutTransmission(vol, enteredTile, false, null, {
+                mode: 'assigned',
+                assignedTileId: tile.id,
+                transitRemaining: vol.transitRemaining,
+                transitTotal: vol.transitRemaining,
+                routeWaypoints: waypoints.slice(wpIdx),
+                transitStaminaCost: computeRouteStaminaCost(waypoints.slice(wpIdx)),
+                returningForThDuty: false
+              });
+              eventLogs.push(pullOutRes.logLine);
+              radioAlerts.push(pullOutRes.alert);
+              return;
+            }
+          }
+        }
       }
       return;
     }
@@ -1985,7 +2263,8 @@ export function endMission(outcomeOrBool, reason) {
     populateDispatchBoard();
   } else {
     state.dispatchReports = state.dispatchReports.filter((r) => r.id !== rep.id);
-    while (state.dispatchReports.length < CONFIG.DISPATCH_COUNT) {
+    const maxCalls = getMaxDispatchMissions();
+    while (state.dispatchReports.length < maxCalls) {
       state.dispatchReports.push(generateIncidentReport(null, state.dispatchReports));
     }
   }

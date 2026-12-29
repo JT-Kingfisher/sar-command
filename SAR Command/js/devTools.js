@@ -16,6 +16,7 @@ import {
   createNewCommanderState,
   createVolunteer,
   createSpecialistCandidate,
+  getMaxDispatchMissions,
   generateIncidentReport,
   populateDispatchBoard,
   saveGame
@@ -241,9 +242,10 @@ function applyCareerPreset(level) {
 
   syncAgenciesAndRank(cmd);
 
-  // Regenerate Dispatch Board tailored to preset
+  // Regenerate Dispatch Board tailored to preset up to the HQ tier's maxMissions (4, 5, or 6)
   state.dispatchReports = [];
   state.selectedReportId = null;
+  const targetCalls = getMaxDispatchMissions();
   if (level === 4) {
     const regional6x6 = EVENT_TEMPLATES.filter((t) => t.isRegional && t.gridSize === 6);
     const regTpl = regional6x6.length > 0 ? pick(regional6x6) : null;
@@ -252,13 +254,15 @@ function applyCareerPreset(level) {
     state.dispatchReports.push(generateIncidentReport(null, state.dispatchReports, { forceDay: true }));
   } else {
     state.dispatchReports.push(generateIncidentReport(null, state.dispatchReports, { forceNight: true }));
-    state.dispatchReports.push(generateIncidentReport(null, state.dispatchReports));
     state.dispatchReports.push(generateIncidentReport(null, state.dispatchReports, { forceDay: true }));
+  }
+  while (state.dispatchReports.length < targetCalls) {
+    state.dispatchReports.push(generateIncidentReport(null, state.dispatchReports));
   }
 
   saveGame(false);
   refreshVisibleGameUI();
-  showToast(`DEV Preset applied: Lvl ${level} (${tier.name}).`);
+  showToast(`DEV Preset applied: Lvl ${level} (${tier.name} • ${targetCalls} Calls).`);
 }
 
 function appendMissionLogEntry(msg) {
@@ -421,19 +425,24 @@ export function initDevTools() {
   document.getElementById('dev-dispatch-night').addEventListener('click', () => {
     const cmd = ensureCommanderForDev();
     cmd.firstMissionDone = true;
+    const targetCalls = getMaxDispatchMissions();
     state.dispatchReports = [];
     state.selectedReportId = null;
     state.dispatchReports.push(generateIncidentReport(null, state.dispatchReports, { forceNight: true }));
     state.dispatchReports.push(generateIncidentReport(null, state.dispatchReports, { forceNight: true }));
     state.dispatchReports.push(generateIncidentReport(null, state.dispatchReports, { forceDay: true }));
+    while (state.dispatchReports.length < targetCalls) {
+      state.dispatchReports.push(generateIncidentReport(null, state.dispatchReports, { forceNight: true }));
+    }
     saveGame(false);
     refreshVisibleGameUI();
-    showToast('DEV: Spawned Night Ops onto World Map.');
+    showToast(`DEV: Spawned Night Ops (${targetCalls} calls) onto World Map.`);
   });
 
   document.getElementById('dev-dispatch-regional').addEventListener('click', () => {
     const cmd = ensureCommanderForDev();
     cmd.firstMissionDone = true;
+    const targetCalls = getMaxDispatchMissions();
     const sixBySix = EVENT_TEMPLATES.filter((t) => t.isRegional && t.gridSize === 6);
     const tpl1 = sixBySix[0] || EVENT_TEMPLATES.find((t) => t.isRegional);
     const tpl2 = sixBySix[1] || tpl1;
@@ -442,9 +451,12 @@ export function initDevTools() {
     state.dispatchReports.push(generateIncidentReport(tpl1, state.dispatchReports, { forceDay: true }));
     state.dispatchReports.push(generateIncidentReport(tpl2, state.dispatchReports, { forceNight: true }));
     state.dispatchReports.push(generateIncidentReport(null, state.dispatchReports, { forceDay: true }));
+    while (state.dispatchReports.length < targetCalls) {
+      state.dispatchReports.push(generateIncidentReport(null, state.dispatchReports));
+    }
     saveGame(false);
     refreshVisibleGameUI();
-    showToast('DEV: Spawned 6x6 Regional Multi-Casualty calls.');
+    showToast(`DEV: Spawned 6x6 Regional Multi-Casualty (${targetCalls} calls).`);
   });
 
   document.getElementById('dev-dispatch-refresh').addEventListener('click', () => {

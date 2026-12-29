@@ -35,6 +35,20 @@ export function getStaminaTier(maxStamina) {
   return 'Low';
 }
 
+/**
+ * Computes combined base stat rating used for non-destructive crew sorting
+ * across Active Search and Crew Roster.
+ */
+export function getCrewCombinedRating(member) {
+  if (!member) return 0;
+  const stats = member.stats || {};
+  const trv = Number(stats.travelSpeed) || 1;
+  const src = Number(stats.searchSpeed) || 1;
+  const cap = Number(stats.capability) || 1;
+  const stm = Number(member.maxStamina ?? stats.maxStamina) || 5;
+  return trv + src + cap + (stm * 0.5);
+}
+
 // Commander Rank progression based on Influence
 export const COMMANDER_RANKS = [
   { minInfluence: 0,  title: 'Volunteer Lead',     badgeClass: 'bg-slate-800 text-slate-300 border-slate-700' },
@@ -60,37 +74,41 @@ export const HQ_TIERS = [
     level: 1,
     name: 'Small Operations Shack',
     maxVolunteers: 2,
+    maxMissions: 3,
     vehicleBays: 0,
     intelBonus: 0,
     cost: 0,
-    unlocksText: '2 Crew Cap, 0 Vehicle Bays, Basic Radio Desk.'
+    unlocksText: '2 Crew Cap, 3 Active Calls, 0 Vehicle Bays, Basic Radio Desk.'
   },
   {
     level: 2,
     name: 'Reinforced Operations Cabin',
     maxVolunteers: 4,
+    maxMissions: 4,
     vehicleBays: 1,
     intelBonus: 1,
     cost: 650,
-    unlocksText: '4 Crew Cap, 1 Vehicle Bay, +1 Starting Intel, Weatherproof Roof.'
+    unlocksText: '4 Crew Cap, 4 Active Calls, 1 Vehicle Bay, +1 Starting Intel, Night Ops.'
   },
   {
     level: 3,
     name: 'County SAR Outpost',
     maxVolunteers: 6,
+    maxMissions: 5,
     vehicleBays: 2,
     intelBonus: 2,
     cost: 1800,
-    unlocksText: '6 Crew Cap, 2 Vehicle Bays, +2 Starting Intel, Dedicated Radio Room.'
+    unlocksText: '6 Crew Cap, 5 Active Calls, 2 Vehicle Bays, +2 Starting Intel, Dedicated Radio Room.'
   },
   {
     level: 4,
     name: 'Regional Incident Command Center',
     maxVolunteers: 10,
+    maxMissions: 6,
     vehicleBays: 4,
     intelBonus: 4,
     cost: 4200,
-    unlocksText: '10 Crew Cap, 4 Vehicle Bays, +4 Starting Intel, Helipad & Regional Ops.'
+    unlocksText: '10 Crew Cap, 6 Active Calls, 4 Vehicle Bays, +4 Starting Intel, Helipad & Regional Ops.'
   }
 ];
 
@@ -623,6 +641,29 @@ export const RADIO_PULLOUT_STORIES = {
       gender: 'neutral',
       build: (q) => `Sorry IC, my roommate just texted that the dog swallowed my spare truck keys—I have to head back from ${q} before dark.`
     }
+  ]
+};
+
+// Trailhead Arrival Setbacks (75% Funny/Personal Excuses vs. 25% Minor Trailhead Injuries)
+export const RADIO_TRAILHEAD_PULLOUTS = {
+  funny: [
+    {
+      gender: 'neutral',
+      build: () => `Uh, IC... I just unpacked at the Trailhead and realized I left my hiking boots back at the shack—I'm wearing flip-flops. Heading back!`
+    },
+    {
+      gender: 'neutral',
+      build: () => `Sorry IC, my truck battery just died in the Trailhead lot because I left the dome light on all morning. Gotta deal with a jump-start.`
+    },
+    {
+      gender: 'neutral',
+      build: () => `Bad news at the Trailhead, IC — I just locked my keys and my gear bag inside the rig. Waiting on a locksmith, I'm out for this call.`
+    }
+  ],
+  injuries: [
+    () => `Stepped out of the rig onto loose gravel at the Trailhead and rolled my ankle hard — can't hike in like this, heading back to base.`,
+    () => `Slammed my fingers in the truck tailgate unloading packs at the Trailhead — swelling up fast, I have to pull out and ice it.`,
+    () => `Tweaked my lower back hoisting a gear crate off the bumper at the Trailhead. Sorry IC, I can't take the trail today.`
   ]
 };
 
