@@ -53,6 +53,7 @@ import {
   orderStandby,
   cancelStandby,
   handleTrailheadTap,
+  handleCrewCardClick,
   beginPatientExtraction,
   orderAssistExtraction,
   stabilizeAndPauseExtraction,
@@ -65,7 +66,11 @@ import { initDevTools } from './devTools.js';
 /* =======================================================
    EVENT LISTENERS & MODULE ENTRY POINT
    ======================================================= */
+let listenersInitialized = false;
+
 function initEventListeners() {
+  if (listenersInitialized) return;
+  listenersInitialized = true;
   // Start Screen
   document.getElementById('btn-new-game').addEventListener('click', () => {
     state.pendingTownName = generateTownName();
@@ -269,17 +274,28 @@ function initEventListeners() {
   });
   document.getElementById('btn-execute-turn').addEventListener('click', () => toggleExecuteMission());
   document.getElementById('btn-execute-run-anyway').addEventListener('click', () => toggleExecuteMission({ forceRun: true }));
-  document.getElementById('btn-preview-confirm').addEventListener('click', confirmPendingAssignment);
-  document.getElementById('btn-preview-cancel').addEventListener('click', cancelPendingAssignment);
-  document.getElementById('btn-close-sector-info').addEventListener('click', closeSectorInspector);
+  document.getElementById('btn-preview-confirm').addEventListener('click', (e) => {
+    e.stopPropagation();
+    confirmPendingAssignment();
+  });
+  document.getElementById('btn-preview-cancel').addEventListener('click', (e) => {
+    e.stopPropagation();
+    cancelPendingAssignment();
+  });
+  document.getElementById('btn-close-sector-info').addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeSectorInspector();
+  });
   document.getElementById('sector-info-crew').addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-unassign-vol]');
     if (!btn) return;
+    e.stopPropagation();
     unassignCrewFromSector(btn.dataset.unassignVol);
   });
   document.getElementById('sector-info-patient').addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-extract-action]');
     if (!btn) return;
+    e.stopPropagation();
     const action = btn.dataset.extractAction;
     const patId = btn.dataset.patientId;
     const volId = btn.dataset.volId;
@@ -287,22 +303,37 @@ function initEventListeners() {
     else if (action === 'assist') orderAssistExtraction(volId, patId);
     else if (action === 'hold_team') stabilizeAndPauseExtraction(patId);
   });
-  document.getElementById('trailhead-quad-wrapper').addEventListener('click', handleTrailheadTap);
+  document.getElementById('trailhead-quad-wrapper').addEventListener('click', (e) => {
+    e.stopPropagation();
+    handleTrailheadTap();
+  });
 
-  // Ready Crew Action Bar buttons (Quick/Full Rest + Return to TH / TH Standby)
-  document.getElementById('btn-idle-rest-quick').addEventListener('click', () => {
+  // Single delegated crew bar listener (never re-attached on renderSearchScreen)
+  document.getElementById('search-volunteer-bar').addEventListener('click', (e) => {
+    const card = e.target.closest('button[data-vol-id]');
+    if (!card) return;
+    e.stopPropagation();
+    handleCrewCardClick(card.dataset.volId);
+  });
+
+  // Ready Crew Action Bar buttons (Quick/Full Rest + Return to TH / TH Standby + Assist Extract)
+  document.getElementById('btn-idle-rest-quick').addEventListener('click', (e) => {
+    e.stopPropagation();
     if (!state.selectedVolunteerId || state.executionTimer !== null) return;
     orderCrewRest(state.selectedVolunteerId, 'quick', null);
   });
-  document.getElementById('btn-idle-rest-full').addEventListener('click', () => {
+  document.getElementById('btn-idle-rest-full').addEventListener('click', (e) => {
+    e.stopPropagation();
     if (!state.selectedVolunteerId || state.executionTimer !== null) return;
     orderCrewRest(state.selectedVolunteerId, 'full', null);
   });
-  document.getElementById('btn-idle-return-th').addEventListener('click', () => {
+  document.getElementById('btn-idle-return-th').addEventListener('click', (e) => {
+    e.stopPropagation();
     if (!state.selectedVolunteerId || state.executionTimer !== null) return;
     orderReturnToTrailhead(state.selectedVolunteerId);
   });
-  document.getElementById('btn-idle-standby').addEventListener('click', () => {
+  document.getElementById('btn-idle-standby').addEventListener('click', (e) => {
+    e.stopPropagation();
     if (!state.selectedVolunteerId || state.executionTimer !== null || !state.commanderState) return;
     const vol = state.commanderState.roster.find((v) => v.id === state.selectedVolunteerId);
     if (!vol) return;
@@ -313,6 +344,7 @@ function initEventListeners() {
     }
   });
   document.getElementById('btn-idle-assist-extract').addEventListener('click', (e) => {
+    e.stopPropagation();
     if (!state.selectedVolunteerId || state.executionTimer !== null) return;
     const btn = e.currentTarget;
     const patId = btn.dataset.patientId;

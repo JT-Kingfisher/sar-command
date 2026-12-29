@@ -182,6 +182,10 @@ export function buildPlaytestReport(mode = 'auto') {
         .filter(Boolean)
     : ['(No radio entries logged)'];
 
+  const icNotes = !resolved.isLive
+    ? String(document.getElementById('debrief-ic-notes')?.value ?? '').trim()
+    : '';
+
   const lines = [
     `=== SAR COMMAND PLAYTEST REPORT (${PLAYTEST_VERSION}) ===`,
     `Commander: ${c.commanderName} | Town: ${c.townName} | Difficulty: ${c.difficulty} | HQ Lvl: ${c.hqLevel}`,
@@ -195,6 +199,7 @@ export function buildPlaytestReport(mode = 'auto') {
     `Setbacks: ${t.injuries} Injuries, ${t.pullOutsFunny} Funny Pull-Outs (${t.transitSetbacks} During Transit, ${t.influenceOverrides} Kept w/ Inf)`,
     `Gear & Vehicles: ${gearList} | Agencies Called: ${agencyList}`,
     `TH Duty Rolls: ${thRolls}${idleOverrideSuffix}`,
+    ...(icNotes ? ['', '--- IC COMMANDER NOTES ---', icNotes] : []),
     '',
     '--- FULL RADIO LOG ---',
     ...radioLines

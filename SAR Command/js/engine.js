@@ -73,6 +73,125 @@ import {
 /* =======================================================
    MISSION SIMULATION, RADIO ALERTS & TURN ENGINE
    ======================================================= */
+// Short post-order cooldown preventing mobile layout-shift ghost taps onto shifted crew cards
+let lastCrewOrderAtMs = 0;
+function markCrewOrderIssued() {
+  lastCrewOrderAtMs = Date.now();
+}
+
+/**
+ * Single source of truth for Litter Assist telemetry: counts each unique (searcherId, patientId)
+ * assist strictly once so duplicate/canceled re-dispatches or link-ups never inflate Litter Assists.
+ */
+function recordUniqueLitterAssist(volId, patientId) {
+  if (!state.missionState?.telemetry || !volId || !patientId) return;
+  if (!Array.isArray(state.missionState.telemetry.countedAssists)) {
+    state.missionState.telemetry.countedAssists = [];
+  }
+  const key = `${volId}:${patientId}`;
+  if (!state.missionState.telemetry.countedAssists.includes(key)) {
+    state.missionState.telemetry.countedAssists.push(key);
+    state.missionState.telemetry.litterAssists = state.missionState.telemetry.countedAssists.length;
+  }
+}
+
+/**
+ * Single delegated click handler for crew cards inside #search-volunteer-bar (bound once in main.js).
+ */
+export function handleCrewCardClick(volId) {
+  if (!state.commanderState || !state.missionState || state.executionTimer !== null) return;
+  const vol = state.commanderState.roster.find((v) => v.id === volId);
+  if (!vol) return;
+
+  const patients = state.missionState.patients || [];
+  const maxStm = vol.maxStamina || 4;
+  const curStm = Number.isFinite(Number(vol.currentStamina)) ? Number(vol.currentStamina) : maxStm;
+
+  if (vol.status === 'ready' || vol.status === 'standby') {
+    if (state.selectedVolunteerId === vol.id) {
+      state.selectedVolunteerId = null;
+      state.pendingAssignment = null;
+    } else {
+      state.selectedVolunteerId = vol.id;
+      if (state.pendingAssignment && !state.pendingAssignment.isReturnToTh && !state.pendingAssignment.isExtractionOrder) {
+        state.pendingAssignment = buildAssignmentPreview(vol, state.pendingAssignment.tileId);
+      } else if (state.inspectedTileId) {
+        const iTile = state.missionState.tiles.find((t) => t.id === state.inspectedTileId);
+        const hasAssigned = state.commanderState.roster.some((r) => r.assignedTileId === state.inspectedTileId);
+        if (iTile && !iTile.cleared && !hasAssigned) {
+          state.pendingAssignment = buildAssignmentPreview(vol, iTile.id);
+        }
+      }
+    }
+    renderSearchScreen();
+    return;
+  }
+
+  if (vol.status === 'extracting') {
+    const extPat = patients.find((p) => p.id === vol.extractingPatientId);
+    state.inspectedTileId = extPat ? (extPat.currentTileId || extPat.tileId) : vol.location;
+    state.pendingAssignment = null;
+    renderSearchScreen();
+    return;
+  }
+
+  // Guard against mobile layout-shift ghost taps right after #idle-rest-bar collapses
+  if (Date.now() - lastCrewOrderAtMs < 220) return;
+
+  if (vol.status === 'assisting_extract') {
+    vol.status = 'ready';
+    vol.assistingPatientId = null;
+    vol.assignedTileId = null;
+    vol.transitRemaining = 0;
+    vol.transitTotal = 0;
+    vol.transitStaminaCost = 0;
+    vol.routeWaypoints = [];
+    state.selectedVolunteerId = vol.id;
+    state.pendingAssignment = null;
+    showToast(`${vol.name} canceled Assist Extract.`);
+    renderSearchScreen();
+  } else if (vol.status === 'returning_th' || vol.status === 'th_duty') {
+    const wasDuty = vol.status === 'th_duty';
+    vol.status = 'ready';
+    vol.assignedTileId = null;
+    vol.transitRemaining = 0;
+    vol.transitTotal = 0;
+    vol.transitStaminaCost = 0;
+    vol.routeWaypoints = [];
+    vol.thDutyRemaining = 0;
+    vol.returningForThDuty = false;
+    state.selectedVolunteerId = vol.id;
+    state.pendingAssignment = null;
+    showToast(wasDuty ? `${vol.name} paused Trailhead Duty.` : `${vol.name} canceled Return to TH.`);
+    renderSearchScreen();
+  } else if (vol.status === 'resting') {
+    vol.status = 'ready';
+    vol.restMinutesRemaining = 0;
+    vol.restType = null;
+    vol.restResumeTileId = null;
+    vol.restStaminaTarget = null;
+    vol.restGainPerMin = 0;
+    state.selectedVolunteerId = vol.id;
+    state.pendingAssignment = null;
+    showToast(`${vol.name} ended rest early (STM ${curStm.toFixed(1)}/${maxStm}).`);
+    renderSearchScreen();
+  } else if (vol.status === 'assigned') {
+    if (vol.assignedTileId === 'TH') {
+      showToast('Searchers must arrive at Trailhead first.');
+      return;
+    }
+    vol.status = 'ready';
+    vol.assignedTileId = null;
+    vol.transitRemaining = 0;
+    vol.transitTotal = 0;
+    vol.transitStaminaCost = 0;
+    vol.routeWaypoints = [];
+    state.selectedVolunteerId = vol.id;
+    state.pendingAssignment = null;
+    renderSearchScreen();
+  }
+}
+
 export function confirmPendingAssignment() {
   if (!state.missionState || !state.pendingAssignment) return;
   if (state.pendingAssignment.isExtractionOrder) {
@@ -117,6 +236,7 @@ export function confirmPendingAssignment() {
 
   state.pendingAssignment = null;
   state.inspectedTileId = null;
+  markCrewOrderIssued();
 
   const nextReady = state.commanderState.roster.find((v) => v.status === 'ready');
   state.selectedVolunteerId = nextReady ? nextReady.id : null;
@@ -159,10 +279,11 @@ export function canStartThDuty(vol, excludeVolId = null) {
 export function orderStandby(volId) {
   if (!state.commanderState || !state.missionState || state.executionTimer !== null) return false;
   const vol = state.commanderState.roster.find((v) => v.id === volId);
-  if (!vol || vol.status !== 'ready') return false;
+  if (!vol || vol.status === 'standby' || vol.status !== 'ready') return false;
 
   state.pendingAssignment = null;
   state.inspectedTileId = null;
+  markCrewOrderIssued();
 
   vol.status = 'standby';
   vol.assignedTileId = null;
@@ -189,8 +310,9 @@ export function orderStandby(volId) {
 export function cancelStandby(volId) {
   if (!state.commanderState || !state.missionState || state.executionTimer !== null) return false;
   const vol = state.commanderState.roster.find((v) => v.id === volId);
-  if (!vol || vol.status !== 'standby') return false;
+  if (!vol || vol.status === 'ready' || vol.status !== 'standby') return false;
 
+  markCrewOrderIssued();
   vol.status = 'ready';
   state.selectedVolunteerId = vol.id;
   state.pendingAssignment = null;
@@ -207,22 +329,25 @@ export function cancelStandby(volId) {
 export function orderReturnToTrailhead(volId) {
   if (!state.commanderState || !state.missionState || state.executionTimer !== null) return false;
   const vol = state.commanderState.roster.find((v) => v.id === volId);
-  if (!vol || (vol.status !== 'ready' && vol.status !== 'standby')) return false;
+  if (!vol) return false;
+  // Defensive guard: never double-trigger TH Duty or Return to TH on an already-tasked searcher
+  if (vol.status === 'th_duty' || vol.status === 'returning_th') return false;
+  if (vol.status !== 'ready' && vol.status !== 'standby') return false;
 
   state.pendingAssignment = null;
   state.inspectedTileId = null;
 
-  vol.restMinutesRemaining = 0;
-  vol.restType = null;
-  vol.restResumeTileId = null;
-  vol.restStaminaTarget = null;
-  vol.restGainPerMin = 0;
-
   if ((vol.location || 'TH') === 'TH') {
-    if (!canStartThDuty(vol, vol.id)) {
+    if (vol.didThIntelDuty || !canStartThDuty(vol, vol.id)) {
       showToast('Trailhead Duty is unavailable for this searcher.', 'slate');
       return false;
     }
+    markCrewOrderIssued();
+    vol.restMinutesRemaining = 0;
+    vol.restType = null;
+    vol.restResumeTileId = null;
+    vol.restStaminaTarget = null;
+    vol.restGainPerMin = 0;
     const dutyMins = CONFIG.TH_INTEL_DUTY_MINUTES ?? 30;
     vol.assignedTileId = null;
     vol.transitRemaining = 0;
@@ -235,6 +360,12 @@ export function orderReturnToTrailhead(volId) {
     appendMissionRadioLog(`${vol.name} began Trailhead Duty witness & register check (${dutyMins}m).`);
     showToast(`${vol.name}: Trailhead Duty (${dutyMins}m).`);
   } else {
+    markCrewOrderIssued();
+    vol.restMinutesRemaining = 0;
+    vol.restType = null;
+    vol.restResumeTileId = null;
+    vol.restStaminaTarget = null;
+    vol.restGainPerMin = 0;
     const { waypoints, rawMinutes } = findShortestPath(vol.location, 'TH');
     const travelMins = Math.max(1, getEffectiveTransitMinutes(vol, rawMinutes));
     const wantsDuty = canStartThDuty(vol, vol.id);
@@ -426,8 +557,9 @@ export function beginPatientExtraction(patientId, leadVolId, includeReadyOnTile 
 
   const roster = state.commanderState.roster || [];
   const leadVol = roster.find((v) => v.id === leadVolId && v.status !== 'injured');
-  if (!leadVol) return false;
+  if (!leadVol || leadVol.status === 'extracting' || (patient.carrierIds || []).includes(leadVol.id)) return false;
 
+  markCrewOrderIssued();
   const maxTeam = CONFIG.MAX_LITTER_TEAM_SIZE || 3;
   const patTileId = patient.currentTileId || patient.tileId;
   const extraReady = includeReadyOnTile
@@ -449,6 +581,7 @@ export function beginPatientExtraction(patientId, leadVolId, includeReadyOnTile 
     v.assistingPatientId = null;
     v.assignedTileId = 'TH';
     v.location = patTileId;
+    v.loggedCarryExhaustion = false;
     v.restMinutesRemaining = 0;
     v.restType = null;
     v.restResumeTileId = null;
@@ -481,11 +614,16 @@ export function beginPatientExtraction(patientId, leadVolId, includeReadyOnTile 
 export function orderAssistExtraction(volId, patientId) {
   if (!state.missionState || !state.commanderState || state.executionTimer !== null) return false;
   const roster = state.commanderState.roster || [];
-  const vol = roster.find((v) => v.id === volId && (v.status === 'ready' || v.status === 'standby'));
+  const vol = roster.find((v) => v.id === volId);
   const patient = (state.missionState.patients || []).find(
     (p) => p.id === patientId && (p.status === 'located' || p.status === 'extracting')
   );
   if (!vol || !patient) return false;
+  // Defensive guards: never double-trigger if already assisting or carrying this patient
+  if (vol.status === 'assisting_extract' && vol.assistingPatientId === patient.id) return false;
+  if (vol.status === 'extracting' && vol.extractingPatientId === patient.id) return false;
+  if (Array.isArray(patient.carrierIds) && patient.carrierIds.includes(vol.id)) return false;
+  if (vol.status !== 'ready' && vol.status !== 'standby') return false;
 
   const maxTeam = CONFIG.MAX_LITTER_TEAM_SIZE || 3;
   const activeCount = Array.isArray(patient.carrierIds) ? patient.carrierIds.length : 0;
@@ -497,6 +635,7 @@ export function orderAssistExtraction(volId, patientId) {
     return false;
   }
 
+  markCrewOrderIssued();
   state.pendingAssignment = null;
   state.inspectedTileId = null;
 
@@ -509,13 +648,11 @@ export function orderAssistExtraction(volId, patientId) {
   vol.returningForThDuty = false;
 
   const targetTileId = patient.currentTileId || patient.tileId;
-  if (state.missionState.telemetry) {
-    state.missionState.telemetry.litterAssists = (state.missionState.telemetry.litterAssists || 0) + 1;
-  }
   if ((vol.location || 'TH') === targetTileId) {
     if (patient.status === 'located') {
       return beginPatientExtraction(patient.id, vol.id, true);
     }
+    recordUniqueLitterAssist(vol.id, patient.id);
     if (!patient.carrierIds.includes(vol.id)) {
       patient.carrierIds.push(vol.id);
     }
@@ -523,6 +660,7 @@ export function orderAssistExtraction(volId, patientId) {
     vol.extractingPatientId = patient.id;
     vol.assistingPatientId = null;
     vol.assignedTileId = 'TH';
+    vol.loggedCarryExhaustion = false;
     vol.transitStaminaCost = 0;
     syncPatientExtractionEta(patient);
     const teamBonus = LITTER_TEAM_BONUSES[patient.carrierIds.length] || LITTER_TEAM_BONUSES[1];
@@ -531,6 +669,7 @@ export function orderAssistExtraction(volId, patientId) {
     );
     showToast(`${vol.name} joined Litter Team (${patient.carrierIds.length}/${maxTeam})!`);
   } else {
+    recordUniqueLitterAssist(vol.id, patient.id);
     const { waypoints, rawMinutes } = findShortestPath(vol.location || 'TH', targetTileId);
     const travelMins = Math.max(1, getEffectiveTransitMinutes(vol, rawMinutes));
     vol.status = 'assisting_extract';
@@ -577,6 +716,7 @@ export function stabilizeAndPauseExtraction(patientId) {
     if (!v || v.status === 'injured') return;
     v.status = 'ready';
     v.extractingPatientId = null;
+    v.loggedCarryExhaustion = false;
     v.assignedTileId = null;
     v.location = holdTileId;
     v.transitRemaining = 0;
@@ -825,6 +965,8 @@ function appendMissionRadioLog(msg) {
   }
   const stamped = stampRadioLogLine(msg, state.missionState.minutesElapsed || 0);
   if (stamped) {
+    const lastEntry = state.missionState.fullRadioLog[state.missionState.fullRadioLog.length - 1];
+    if (lastEntry === stamped) return;
     state.missionState.fullRadioLog.push(stamped);
   }
   state.missionState.radioLog = [...(state.missionState.radioLog || []), msg].slice(-2);
@@ -1322,7 +1464,7 @@ export function generateWeatherAlert(weather, locationName) {
 export function orderCrewRest(volId, restType, resumeTileId = null) {
   if (!state.commanderState || !state.missionState) return false;
   const vol = state.commanderState.roster.find((v) => v.id === volId);
-  if (!vol || vol.status === 'injured') return false;
+  if (!vol || vol.status === 'injured' || vol.status === 'resting') return false;
 
   const maxStm = vol.maxStamina || 4;
   const curStm = Number.isFinite(Number(vol.currentStamina)) ? Number(vol.currentStamina) : maxStm;
@@ -1331,6 +1473,7 @@ export function orderCrewRest(volId, restType, resumeTileId = null) {
     return false;
   }
 
+  markCrewOrderIssued();
   const isFull = restType === 'full';
   const restMins = isFull ? (CONFIG.REST_FULL_MINUTES || 90) : (CONFIG.REST_QUICK_MINUTES || 20);
   const targetStm = isFull ? maxStm : Math.min(maxStm, curStm + (CONFIG.REST_QUICK_GAIN || 1.0));
@@ -1659,6 +1802,7 @@ export function startMission(report) {
     v.returningForThDuty = false;
     v.extractingPatientId = null;
     v.assistingPatientId = null;
+    v.loggedCarryExhaustion = false;
     delete v.tempPenalties;
 
     const transitMins = getEffectiveTransitMinutes(v, baseHqTransit);
@@ -1792,6 +1936,7 @@ export function startMission(report) {
       influenceOverrides: 0,
       thDutyRolls: [],
       litterAssists: 0,
+      countedAssists: [],
       agenciesCalled: [],
       idleOverridesUsed: 0
     },
@@ -2354,14 +2499,17 @@ export function resolveOneMinute() {
         vol.status = 'extracting';
         vol.extractingPatientId = pat.id;
         vol.assignedTileId = 'TH';
+        vol.loggedCarryExhaustion = false;
         syncPatientExtractionEta(pat);
         eventOccurred = true;
         eventLogs.push(`${vol.name} linked up with ${pat.name} at ${patLoc} and began extraction → TH (ETA ${formatDuration(pat.extractionEtaMinutes)}).`);
       } else if ((pat.carrierIds || []).length < maxTeam) {
+        recordUniqueLitterAssist(vol.id, pat.id);
         if (!pat.carrierIds.includes(vol.id)) pat.carrierIds.push(vol.id);
         vol.status = 'extracting';
         vol.extractingPatientId = pat.id;
         vol.assignedTileId = 'TH';
+        vol.loggedCarryExhaustion = false;
         syncPatientExtractionEta(pat);
         const tb = LITTER_TEAM_BONUSES[pat.carrierIds.length] || LITTER_TEAM_BONUSES[1];
         eventLogs.push(`${vol.name} joined ${pat.name}'s ${tb.label} at ${patLoc} (new ETA ${formatDuration(pat.extractionEtaMinutes)}).`);
@@ -2435,11 +2583,20 @@ export function resolveOneMinute() {
     const stepGain = CONFIG.MINUTES_PER_TICK / Math.max(1, stepMinutes);
     pat.extractionStepProgress = (pat.extractionStepProgress || 0) + stepGain;
 
-    // Drain scaled carry stamina across every carrier on the team
+    // Drain scaled carry stamina across every carrier on the team (exact existing math)
+    // Log-only radio notice once when a carrying searcher crosses into exhaustion (<= 0)
     const stepStmCost = getCarryStepStaminaCost(stepTile, pat.carryTier, carriers.length);
     const stmPerTick = stepStmCost / Math.max(1, stepMinutes);
     carriers.forEach((v) => {
-      v.currentStamina = Math.max(0, Math.min(v.maxStamina || 4, (v.currentStamina ?? (v.maxStamina || 4)) - stmPerTick));
+      const prevStm = v.currentStamina ?? (v.maxStamina || 4);
+      const nextStm = Math.max(0, Math.min(v.maxStamina || 4, prevStm - stmPerTick));
+      v.currentStamina = nextStm;
+      if (nextStm > 0) {
+        v.loggedCarryExhaustion = false;
+      } else if (prevStm > 0 && !v.loggedCarryExhaustion) {
+        v.loggedCarryExhaustion = true;
+        eventLogs.push(`${v.name} hit exhaustion during extraction — carry pace slowed.`);
+      }
     });
 
     if (pat.extractionStepProgress >= 1) {
@@ -2464,6 +2621,7 @@ export function resolveOneMinute() {
           v.location = 'TH';
           v.assignedTileId = null;
           v.extractingPatientId = null;
+          v.loggedCarryExhaustion = false;
           v.transitRemaining = 0;
           v.transitTotal = 0;
           v.transitStaminaCost = 0;
@@ -3017,6 +3175,7 @@ export function endMission(outcomeOrBool, reason) {
     v.returningForThDuty = false;
     v.extractingPatientId = null;
     v.assistingPatientId = null;
+    v.loggedCarryExhaustion = false;
     v.assignedTileId = null;
     v.location = 'HQ';
     v.transitRemaining = 0;

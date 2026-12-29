@@ -2195,85 +2195,6 @@ export function renderSearchScreen() {
         <span title="Capability (1-5): Reduces injury chance in high-risk terrain">CAP:<strong class="${capCls}">${effStats.capability}</strong></span>
       </div>
     `;
-    card.addEventListener('click', () => {
-      if (state.executionTimer !== null) return;
-      if (vol.status === 'ready' || vol.status === 'standby') {
-        if (state.selectedVolunteerId === vol.id) {
-          state.selectedVolunteerId = null;
-          state.pendingAssignment = null;
-        } else {
-          state.selectedVolunteerId = vol.id;
-          if (state.pendingAssignment && !state.pendingAssignment.isReturnToTh) {
-            state.pendingAssignment = buildAssignmentPreview(vol, state.pendingAssignment.tileId);
-          } else if (state.inspectedTileId) {
-            const iTile = state.missionState.tiles.find((t) => t.id === state.inspectedTileId);
-            const hasAssigned = state.commanderState.roster.some((r) => r.assignedTileId === state.inspectedTileId);
-            if (iTile && !iTile.cleared && !hasAssigned) {
-              state.pendingAssignment = buildAssignmentPreview(vol, iTile.id);
-            }
-          }
-        }
-        renderSearchScreen();
-      } else if (vol.status === 'extracting') {
-        const extPat = patients.find((p) => p.id === vol.extractingPatientId);
-        state.inspectedTileId = extPat ? (extPat.currentTileId || extPat.tileId) : vol.location;
-        state.pendingAssignment = null;
-        renderSearchScreen();
-      } else if (vol.status === 'assisting_extract') {
-        vol.status = 'ready';
-        vol.assistingPatientId = null;
-        vol.assignedTileId = null;
-        vol.transitRemaining = 0;
-        vol.transitTotal = 0;
-        vol.transitStaminaCost = 0;
-        vol.routeWaypoints = [];
-        state.selectedVolunteerId = vol.id;
-        state.pendingAssignment = null;
-        showToast(`${vol.name} canceled Assist Extract.`);
-        renderSearchScreen();
-      } else if (vol.status === 'returning_th' || vol.status === 'th_duty') {
-        const wasDuty = vol.status === 'th_duty';
-        vol.status = 'ready';
-        vol.assignedTileId = null;
-        vol.transitRemaining = 0;
-        vol.transitTotal = 0;
-        vol.transitStaminaCost = 0;
-        vol.routeWaypoints = [];
-        vol.thDutyRemaining = 0;
-        vol.returningForThDuty = false;
-        state.selectedVolunteerId = vol.id;
-        state.pendingAssignment = null;
-        showToast(wasDuty ? `${vol.name} paused Trailhead Duty.` : `${vol.name} canceled Return to TH.`);
-        renderSearchScreen();
-      } else if (vol.status === 'resting') {
-        // Tapping a resting volunteer while paused cancels rest and returns them to ready
-        vol.status = 'ready';
-        vol.restMinutesRemaining = 0;
-        vol.restType = null;
-        vol.restResumeTileId = null;
-        vol.restStaminaTarget = null;
-        vol.restGainPerMin = 0;
-        state.selectedVolunteerId = vol.id;
-        state.pendingAssignment = null;
-        showToast(`${vol.name} ended rest early (STM ${curStm.toFixed(1)}/${maxStm}).`);
-        renderSearchScreen();
-      } else if (vol.status === 'assigned') {
-        if (vol.assignedTileId === 'TH') {
-          showToast('Searchers must arrive at Trailhead first.');
-          return;
-        }
-        // Tapping an assigned volunteer unassigns them
-        vol.status = 'ready';
-        vol.assignedTileId = null;
-        vol.transitRemaining = 0;
-        vol.transitTotal = 0;
-        vol.transitStaminaCost = 0;
-        vol.routeWaypoints = [];
-        state.selectedVolunteerId = vol.id;
-        state.pendingAssignment = null;
-        renderSearchScreen();
-      }
-    });
     volBar.appendChild(card);
   });
 
@@ -2868,7 +2789,9 @@ export function renderDebriefScreen(summary) {
   document.getElementById('debrief-hours').textContent = elapsedStr;
   document.getElementById('debrief-cleared').textContent = `${state.missionState.clearedCount} / ${state.missionState.tiles.length}`;
 
-  // Reset Debrief Playtest Copy button state cleanly on each debrief render
+  // Reset Debrief Playtest Copy button state and IC Commander Notes cleanly on each debrief render
+  const notesEl = document.getElementById('debrief-ic-notes');
+  if (notesEl) notesEl.value = '';
   const debriefCopyBtn = document.getElementById('btn-debrief-copy-report');
   if (debriefCopyBtn) {
     clearTimeout(debriefCopyBtn._copyTimer);

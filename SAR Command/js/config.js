@@ -2,7 +2,7 @@
    1. CONFIGURATION & CONSTANTS
    ======================================================= */
 export const DEV_MODE = false;
-export const PLAYTEST_VERSION = 'v0.5';
+export const PLAYTEST_VERSION = 'v0.5.1';
 
 export const CONFIG = {
   MINUTES_PER_TICK: 1,
