@@ -59,7 +59,9 @@ export function setToastNotifier(fn) {
  */
 export function createDefaultSettings() {
   return {
-    missionPace: 1
+    missionPace: 1,
+    weatherAlerts: true,
+    defaultOperationMode: 'check_in'
   };
 }
 
@@ -68,6 +70,22 @@ export function createDefaultSettings() {
  */
 export function getMissionPace() {
   return state.commanderState?.settings?.missionPace === 2 ? 2 : 1;
+}
+
+/**
+ * Returns true when incoming Weather Alert radio pop-ups & clock pauses are enabled (default: true).
+ */
+export function getWeatherAlertsEnabled() {
+  return state.commanderState?.settings?.weatherAlerts !== false;
+}
+
+/**
+ * Returns the default mission arrival order ('check_in' | 'auto_search', default: 'check_in').
+ */
+export function getDefaultOperationMode() {
+  return state.commanderState?.settings?.defaultOperationMode === 'auto_search'
+    ? 'auto_search'
+    : 'check_in';
 }
 
 /**
@@ -643,7 +661,9 @@ export function loadSavedGame() {
     parsed.settings = {
       ...createDefaultSettings(),
       ...rawSettings,
-      missionPace: rawSettings.missionPace === 2 ? 2 : 1
+      missionPace: rawSettings.missionPace === 2 ? 2 : 1,
+      weatherAlerts: rawSettings.weatherAlerts === false ? false : true,
+      defaultOperationMode: rawSettings.defaultOperationMode === 'auto_search' ? 'auto_search' : 'check_in'
     };
     parsed.rank = getCommanderRank(parsed.influence).title;
 

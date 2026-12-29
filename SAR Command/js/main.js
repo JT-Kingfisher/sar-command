@@ -35,6 +35,8 @@ import {
   renderVictoryScreen,
   renderGameSettingsModal,
   setMissionPaceSetting,
+  setWeatherAlertsSetting,
+  setDefaultOperationModeSetting,
   handleCopyPlaytestReport,
   handleDownloadPlaytestReport
 } from './ui.js';
@@ -267,7 +269,7 @@ function initEventListeners() {
   document.getElementById('btn-save-game-settings').addEventListener('click', () => {
     saveGame(false);
     document.getElementById('modal-game-settings').classList.add('hidden');
-    showToast(`Settings saved (Mission Pace: ${state.commanderState?.settings?.missionPace === 2 ? '2x' : '1x'}).`, 'emerald');
+    showToast('Game settings saved.', 'emerald');
   });
   document.getElementById('btn-setting-pace-1x').addEventListener('click', () => {
     setMissionPaceSetting(1);
@@ -276,6 +278,18 @@ function initEventListeners() {
   document.getElementById('btn-setting-pace-2x').addEventListener('click', () => {
     setMissionPaceSetting(2);
     refreshExecutionPace();
+  });
+  document.getElementById('btn-setting-weather-on').addEventListener('click', () => {
+    setWeatherAlertsSetting(true);
+  });
+  document.getElementById('btn-setting-weather-off').addEventListener('click', () => {
+    setWeatherAlertsSetting(false);
+  });
+  document.getElementById('btn-setting-opmode-checkin').addEventListener('click', () => {
+    setDefaultOperationModeSetting('check_in');
+  });
+  document.getElementById('btn-setting-opmode-autosearch').addEventListener('click', () => {
+    setDefaultOperationModeSetting('auto_search');
   });
   document.getElementById('btn-menu-help').addEventListener('click', () => {
     document.getElementById('modal-menu').classList.add('hidden');

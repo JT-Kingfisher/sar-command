@@ -1232,6 +1232,58 @@
               1x: Slower tactical pace for situational awareness.
             </p>
           </div>
+
+          <!-- Setting Row: Weather Alerts -->
+          <div class="bg-[#11161c] border border-slate-800 rounded-xl p-3 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-xs font-extrabold text-white leading-tight">Weather Alerts</div>
+                <p class="text-[10px] text-slate-400 leading-snug mt-0.5">NOAA shift &amp; warning radio pop-ups</p>
+              </div>
+              <span id="setting-weather-badge" class="text-[10px] font-mono-tac font-bold uppercase px-2 py-0.5 rounded-md bg-emerald-950/80 text-emerald-300 border border-emerald-500/50 shrink-0">
+                ON
+              </span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-1.5 bg-[#0b1016] p-1 rounded-xl border border-slate-800">
+              <button id="btn-setting-weather-on" type="button" class="py-2 px-2 rounded-lg text-[11px] font-mono-tac font-extrabold uppercase tracking-wide bg-emerald-400 text-slate-950 transition">
+                ON (Default)
+              </button>
+              <button id="btn-setting-weather-off" type="button" class="py-2 px-2 rounded-lg text-[11px] font-mono-tac font-extrabold uppercase tracking-wide text-slate-400 hover:text-slate-200 transition">
+                OFF
+              </button>
+            </div>
+
+            <p id="setting-weather-desc" class="text-[10px] font-mono-tac text-slate-400 leading-snug">
+              Show incoming radio pop-ups for weather warnings &amp; shifts.
+            </p>
+          </div>
+
+          <!-- Setting Row: Default Arrival Orders -->
+          <div class="bg-[#11161c] border border-slate-800 rounded-xl p-3 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-xs font-extrabold text-white leading-tight">Default Arrival Orders</div>
+                <p class="text-[10px] text-slate-400 leading-snug mt-0.5">Starting standing order on new calls</p>
+              </div>
+              <span id="setting-opmode-badge" class="text-[10px] font-mono-tac font-bold uppercase px-2 py-0.5 rounded-md bg-amber-950/80 text-amber-300 border border-amber-500/50 shrink-0">
+                Check In
+              </span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-1.5 bg-[#0b1016] p-1 rounded-xl border border-slate-800">
+              <button id="btn-setting-opmode-checkin" type="button" class="py-2 px-2 rounded-lg text-[11px] font-mono-tac font-extrabold uppercase tracking-wide bg-amber-400 text-slate-950 transition">
+                Check In (Default)
+              </button>
+              <button id="btn-setting-opmode-autosearch" type="button" class="py-2 px-2 rounded-lg text-[11px] font-mono-tac font-extrabold uppercase tracking-wide text-slate-400 hover:text-slate-200 transition">
+                Auto Search
+              </button>
+            </div>
+
+            <p id="setting-opmode-desc" class="text-[10px] font-mono-tac text-slate-400 leading-snug">
+              Default standing order when launching a new mission.
+            </p>
+          </div>
         </div>
 
         <div class="px-4 py-3 border-t border-slate-800 bg-[#121820] shrink-0">

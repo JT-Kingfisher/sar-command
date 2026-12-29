@@ -35,6 +35,8 @@ import {
   hasEquipment,
   createDefaultSettings,
   getMissionPace,
+  getWeatherAlertsEnabled,
+  getDefaultOperationMode,
   getUsedVehicleBays
 } from './state.js';
 import {
@@ -3199,6 +3201,59 @@ export function renderGameSettingsModal() {
       ? '2x: Original faster mission clock pace.'
       : '1x: Slower tactical pace for situational awareness.';
   }
+
+  // Weather Alerts toggle
+  const wxOn = getWeatherAlertsEnabled();
+  const wxBadge = document.getElementById('setting-weather-badge');
+  const btnWxOn = document.getElementById('btn-setting-weather-on');
+  const btnWxOff = document.getElementById('btn-setting-weather-off');
+  const wxDesc = document.getElementById('setting-weather-desc');
+  if (wxBadge) {
+    wxBadge.textContent = wxOn ? 'ON' : 'OFF';
+    wxBadge.className = wxOn
+      ? 'text-[10px] font-mono-tac font-bold uppercase px-2 py-0.5 rounded-md bg-emerald-950/80 text-emerald-300 border border-emerald-500/50 shrink-0'
+      : 'text-[10px] font-mono-tac font-bold uppercase px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-600/60 shrink-0';
+  }
+  if (btnWxOn && btnWxOff) {
+    btnWxOn.className = wxOn
+      ? 'py-2 px-2 rounded-lg text-[11px] font-mono-tac font-extrabold uppercase tracking-wide bg-emerald-400 text-slate-950 transition'
+      : 'py-2 px-2 rounded-lg text-[11px] font-mono-tac font-extrabold uppercase tracking-wide text-slate-400 hover:text-slate-200 transition';
+    btnWxOff.className = !wxOn
+      ? 'py-2 px-2 rounded-lg text-[11px] font-mono-tac font-extrabold uppercase tracking-wide bg-slate-600 text-white transition'
+      : 'py-2 px-2 rounded-lg text-[11px] font-mono-tac font-extrabold uppercase tracking-wide text-slate-400 hover:text-slate-200 transition';
+  }
+  if (wxDesc) {
+    wxDesc.textContent = wxOn
+      ? 'Show incoming radio pop-ups for weather warnings & shifts.'
+      : 'Quiet shifts: weather applies & logs to radio without pausing.';
+  }
+
+  // Default Arrival Orders toggle
+  const opMode = getDefaultOperationMode();
+  const isAuto = opMode === 'auto_search';
+  const opBadge = document.getElementById('setting-opmode-badge');
+  const btnCheckIn = document.getElementById('btn-setting-opmode-checkin');
+  const btnAuto = document.getElementById('btn-setting-opmode-autosearch');
+  const opDesc = document.getElementById('setting-opmode-desc');
+  if (opBadge) {
+    opBadge.textContent = isAuto ? 'Auto Search' : 'Check In';
+    opBadge.className = isAuto
+      ? 'text-[10px] font-mono-tac font-bold uppercase px-2 py-0.5 rounded-md bg-emerald-950/80 text-emerald-300 border border-emerald-500/50 shrink-0'
+      : 'text-[10px] font-mono-tac font-bold uppercase px-2 py-0.5 rounded-md bg-amber-950/80 text-amber-300 border border-amber-500/50 shrink-0';
+  }
+  if (btnCheckIn && btnAuto) {
+    btnCheckIn.className = !isAuto
+      ? 'py-2 px-2 rounded-lg text-[11px] font-mono-tac font-extrabold uppercase tracking-wide bg-amber-400 text-slate-950 transition'
+      : 'py-2 px-2 rounded-lg text-[11px] font-mono-tac font-extrabold uppercase tracking-wide text-slate-400 hover:text-slate-200 transition';
+    btnAuto.className = isAuto
+      ? 'py-2 px-2 rounded-lg text-[11px] font-mono-tac font-extrabold uppercase tracking-wide bg-emerald-400 text-slate-950 transition'
+      : 'py-2 px-2 rounded-lg text-[11px] font-mono-tac font-extrabold uppercase tracking-wide text-slate-400 hover:text-slate-200 transition';
+  }
+  if (opDesc) {
+    opDesc.textContent = isAuto
+      ? 'New missions start in Auto Search (low stamina still checks in).'
+      : 'Default standing order when launching a new mission.';
+  }
 }
 
 /**
@@ -3210,6 +3265,32 @@ export function setMissionPaceSetting(pace) {
     state.commanderState.settings = createDefaultSettings();
   }
   state.commanderState.settings.missionPace = pace === 2 ? 2 : 1;
+  saveGame(false);
+  renderGameSettingsModal();
+}
+
+/**
+ * Updates commanderState.settings.weatherAlerts (true/false), refreshes the modal UI, and auto-saves.
+ */
+export function setWeatherAlertsSetting(enabled) {
+  if (!state.commanderState) return;
+  if (!state.commanderState.settings || typeof state.commanderState.settings !== 'object') {
+    state.commanderState.settings = createDefaultSettings();
+  }
+  state.commanderState.settings.weatherAlerts = Boolean(enabled);
+  saveGame(false);
+  renderGameSettingsModal();
+}
+
+/**
+ * Updates commanderState.settings.defaultOperationMode ('check_in' | 'auto_search') and auto-saves.
+ */
+export function setDefaultOperationModeSetting(mode) {
+  if (!state.commanderState) return;
+  if (!state.commanderState.settings || typeof state.commanderState.settings !== 'object') {
+    state.commanderState.settings = createDefaultSettings();
+  }
+  state.commanderState.settings.defaultOperationMode = mode === 'auto_search' ? 'auto_search' : 'check_in';
   saveGame(false);
   renderGameSettingsModal();
 }

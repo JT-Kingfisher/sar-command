@@ -30,6 +30,8 @@ import {
   clearSavedGame,
   hasEquipment,
   getMissionPace,
+  getWeatherAlertsEnabled,
+  getDefaultOperationMode,
   getMaxDispatchMissions,
   generateIncidentReport,
   populateDispatchBoard
@@ -1818,6 +1820,8 @@ export function startMission(report) {
   state.selectedVolunteerId = null;
   state.pendingAssignment = null;
   state.inspectedTileId = null;
+  // Initialize mission standing order from saved Game Settings default (mid-mission overrides stay local)
+  state.commanderState.standingOrders = getDefaultOperationMode() === 'auto_search' ? 'autosearch' : 'checkin';
 
   // Build per-mission patients array linked to their assigned grid tiles
   const sourcePatients = Array.isArray(report.patients) && report.patients.length > 0
@@ -2256,13 +2260,15 @@ export function resolveOneMinute() {
     if (state.missionState.telemetry) {
       state.missionState.telemetry.weatherEnd = state.missionState.currentWeather.name;
     }
-    eventOccurred = true;
     eventLogs.push(
       `Weather shift: ${state.missionState.currentWeather.icon} ${state.missionState.currentWeather.name} (${state.missionState.currentWeather.effectText}).`
     );
-    radioAlerts.push(
-      generateWeatherAlert(state.missionState.currentWeather, state.missionState.report?.location)
-    );
+    if (getWeatherAlertsEnabled()) {
+      eventOccurred = true;
+      radioAlerts.push(
+        generateWeatherAlert(state.missionState.currentWeather, state.missionState.report?.location)
+      );
+    }
   }
 
   // Tick resting crew members (20m Quick Rest / 90m Full Rest)
