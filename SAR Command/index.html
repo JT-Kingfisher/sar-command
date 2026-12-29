@@ -605,7 +605,7 @@
           </div>
 
           <!-- Centered Trailhead / Parking Lot Quadrant (Directly Adjacent Below Main Map) -->
-          <div id="trailhead-quad-wrapper" class="relative -mt-[2px] aspect-square rounded-b-lg overflow-hidden border-2 border-slate-700/90 shadow-md bg-[#47423c] select-none" style="width: 25%;">
+          <div id="trailhead-quad-wrapper" role="button" tabindex="0" title="Tap to Return Selected Searcher to Trailhead / TH Standby" class="relative -mt-[2px] aspect-square rounded-b-lg overflow-hidden border-2 border-slate-700/90 hover:border-amber-400/75 shadow-md bg-[#47423c] select-none cursor-pointer active:scale-[0.98] transition" style="width: 25%;">
             <canvas id="trailhead-canvas" width="40" height="40" class="pixel-canvas block w-full h-full pointer-events-none"></canvas>
             <div class="absolute top-0.5 left-0.5 right-0.5 flex items-center justify-between pointer-events-none">
               <span class="text-[8px] font-mono-tac font-bold bg-emerald-600/95 text-white px-1 rounded leading-tight">TH</span>
@@ -690,10 +690,10 @@
           </div>
         </div>
 
-        <!-- Idle Crew Field Rest Bar (Shown when a Ready crew member below max stamina is selected) -->
+        <!-- Ready Crew Tactical Action Bar (Field Rest + Return to TH / TH Standby) -->
         <div id="idle-rest-bar" class="hidden bg-[#0f1720] border border-sky-600/50 rounded-xl px-2.5 py-2 space-y-1.5 shadow-md">
           <div class="flex items-center justify-between gap-2">
-            <span id="idle-rest-label" class="text-[10px] font-mono-tac font-bold text-sky-300 truncate">Order Field Rest</span>
+            <span id="idle-rest-label" class="text-[10px] font-mono-tac font-bold text-sky-300 truncate">Orders</span>
             <span id="idle-rest-stm" class="text-[10px] font-mono-tac font-bold text-amber-300 shrink-0">STM 2.0/5</span>
           </div>
           <div class="grid grid-cols-2 gap-1.5">
@@ -704,6 +704,9 @@
               Full Rest 1h 30m
             </button>
           </div>
+          <button id="btn-idle-return-th" type="button" class="btn-secondary w-full py-1.5 px-2 rounded-lg text-[10px] font-mono-tac font-bold uppercase tracking-wide text-amber-200 border-amber-500/55">
+            Return to TH (+1 Intel)
+          </button>
         </div>
 
         <!-- Volunteer Cards Row (Scrolls cleanly for 3-10 crew members) -->
@@ -724,10 +727,14 @@
           </div>
         </div>
 
-        <!-- Primary Action Button: Execute (Smooth Minute-by-Minute Until Next Event) -->
-        <div>
-          <button id="btn-execute-turn" class="btn-primary w-full py-3 rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-1.5">
-            <span>Execute</span>
+        <!-- Primary Action Bar: To Trailhead / Execute / Split (Assign Idle Crew + Run Anyway) -->
+        <div id="exec-controls-row" class="flex items-center gap-2">
+          <button id="btn-execute-turn" type="button" class="btn-primary w-full py-3 rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-1.5">
+            <span id="exec-btn-dot" class="hidden w-2 h-2 rounded-full bg-amber-400 animate-pulse pointer-events-none"></span>
+            <span id="exec-btn-label" class="pointer-events-none">To Trailhead</span>
+          </button>
+          <button id="btn-execute-run-anyway" type="button" class="hidden py-3 px-2 rounded-xl text-[11px] font-mono-tac font-extrabold uppercase tracking-wide bg-slate-800/95 hover:bg-slate-700 border border-amber-500/55 text-amber-300 active:scale-[0.98] transition disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap">
+            Run Anyway &#9656;
           </button>
         </div>
       </footer>
@@ -972,7 +979,9 @@
               <li><strong>Assignment Preview:</strong> Tap any quadrant to preview travel time, search duration, risk level, and active gear/vehicle/agency/fatigue modifiers before confirming.</li>
               <li><strong>Stamina &amp; Resting:</strong> Each crew member has a <strong>Stamina (STM 3–8)</strong> pool that drains as they travel (~0.2/tile, 0.1 on trails/ATV) and search (~0.8/tile). Low stamina (&le;1.0) causes fatigue; <strong>0 STM</strong> causes heavy exhaustion penalties. Order a <strong>Quick Rest (20m, +1 STM)</strong> or <strong>Full Rest (1h 30m, Max STM)</strong> on arrival or from the Rest bar when idle.</li>
               <li><strong>Arrival Check-Ins &amp; Standing Orders:</strong> Searchers radio in on sector arrival so you can choose <em>Start Searching</em>, <em>Rest</em>, or <em>Hold for Orders</em>. Toggle <strong>Standing Orders</strong> to <strong>Auto-Search</strong> to skip check-ins automatically (crew at &le;1.0 STM will still check in to ask for rest).</li>
-              <li><strong>Single Execute Button:</strong> Tap <strong>Execute</strong> to smoothly advance time minute-by-minute until the next event (arrival, quadrant cleared, subject found, injury, or <strong>00:00</strong>). Tap again anytime to pause.</li>
+              <li><strong>Trailhead Standby &amp; Witness Checks (+1 Intel):</strong> Order any Ready searcher to <strong>Return to TH</strong> (via the crew bar or by tapping the <strong>TH</strong> quadrant). Their first 30-minute Trailhead register &amp; witness check grants <strong>+1 Intel</strong> (up to <strong>+2/mission</strong>), then transitions them into non-blocking <strong>Standby @ TH</strong> where they passively recover stamina (+1.0 STM / 30m) and can be re-dispatched anytime.</li>
+              <li><strong>Idle-Crew Safeguard &amp; Run Anyway:</strong> Execute warns you if a searcher is still Ready (<em>Assign Idle Crew</em>), with a side-by-side <strong>Run Anyway &#9656;</strong> override if you intentionally want to keep someone on hold.</li>
+              <li><strong>Single Execute Button:</strong> Tap <strong>To Trailhead</strong> / <strong>Execute</strong> to smoothly advance time minute-by-minute until the next event (arrival, quadrant cleared, subject found, injury, or <strong>00:00</strong>). Tap again anytime to pause.</li>
               <li><strong>D (Difficulty 1–5) &amp; R (Risk 1–5):</strong> Higher Difficulty takes more minutes to clear; higher Risk increases crew injury chance.</li>
             </ul>
           </div>

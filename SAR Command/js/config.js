@@ -22,6 +22,9 @@ export const CONFIG = {
   REST_QUICK_MINUTES: 20,
   REST_QUICK_GAIN: 1.0,
   REST_FULL_MINUTES: 90,
+  TH_INTEL_DUTY_MINUTES: 30,
+  TH_INTEL_MAX_BONUS: 2,
+  TH_STANDBY_STM_PER_30M: 1.0,
   STAMINA_LOW_THRESHOLD: 1.5,
   STAMINA_FATIGUED_THRESHOLD: 1.0
 };
@@ -695,6 +698,14 @@ export function formatMoney(amount) {
   const absStr = Math.abs(n).toLocaleString();
   return n < 0 ? `-$${absStr}` : `$${absStr}`;
 }
+
+// Trailhead Witness & Register Check (+1 Intel) Radio Log Stories
+export const TRAILHEAD_INTEL_STORIES = [
+  ({ name, assumed }) => `${name} reviewed the Trailhead sign-in log and interviewed day hikers — +1 Intel (Assumed Sector: ${assumed}).`,
+  ({ name, assumed }) => `${name} checked parked trail permits and questioned outbound hikers at the Trailhead — +1 Intel (Assumed Sector: ${assumed}).`,
+  ({ name, assumed }) => `${name} spoke with returning trail runners at the Trailhead kiosk — +1 Intel (Assumed Sector: ${assumed}).`,
+  ({ name, assumed }) => `${name} cross-referenced the Trailhead register with a camper's sighting — +1 Intel (Assumed Sector: ${assumed}).`
+];
 
 // Arrival Radio Check-In Transmission Pools (Fresh vs. Tired/Fatigued)
 export const RADIO_ARRIVAL_STORIES = {

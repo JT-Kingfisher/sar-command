@@ -1365,14 +1365,21 @@ export function renderSearchScreen() {
   if (thWrap) {
     thWrap.style.width = `${100 / state.missionState.gridSize}%`;
   }
-  // Show volunteers at or en route to the Trailhead (green = ready, yellow = en route)
+  // Show volunteers staged at or en route to the Trailhead (green/sky = at TH, yellow = en route)
   const thBadge = document.getElementById('trailhead-vol-badge');
   if (thBadge) {
-    const readyAtTh = state.commanderState.roster.filter((v) => v.status === 'ready' && v.location === 'TH');
-    const goingToTh = state.commanderState.roster.filter((v) => v.status === 'assigned' && v.assignedTileId === 'TH');
-    if (readyAtTh.length > 0) {
-      thBadge.textContent = readyAtTh.map((v) => v.name.split(' ')[0].slice(0, 3)).join(',');
-      thBadge.className = 'text-[8px] font-mono-tac font-bold bg-emerald-500 text-slate-950 px-1 rounded leading-tight';
+    const atThCrew = state.commanderState.roster.filter(
+      (v) => (v.status === 'ready' || v.status === 'standby' || v.status === 'th_duty') && v.location === 'TH'
+    );
+    const goingToTh = state.commanderState.roster.filter(
+      (v) => (v.status === 'assigned' && v.assignedTileId === 'TH') || v.status === 'returning_th'
+    );
+    if (atThCrew.length > 0) {
+      thBadge.textContent = atThCrew.map((v) => v.name.split(' ')[0].slice(0, 3)).join(',');
+      const anyReadyTh = atThCrew.some((v) => v.status === 'ready');
+      thBadge.className = anyReadyTh
+        ? 'text-[8px] font-mono-tac font-bold bg-emerald-500 text-slate-950 px-1 rounded leading-tight'
+        : 'text-[8px] font-mono-tac font-bold bg-sky-400 text-slate-950 px-1 rounded leading-tight';
     } else if (goingToTh.length > 0) {
       thBadge.textContent = goingToTh.map((v) => v.name.split(' ')[0].slice(0, 3)).join(',');
       thBadge.className = 'text-[8px] font-mono-tac font-bold bg-yellow-400 text-slate-950 px-1 rounded leading-tight';
@@ -1414,14 +1421,15 @@ export function renderSearchScreen() {
 
   const pathPointsByTile = new Map();
   const recordRouteTrail = (wps, startIdx, excludeId = null) => {
-    if (!Array.isArray(wps) || wps.length < 3) return;
+    const minLen = startIdx === 0 ? 2 : 3;
+    if (!Array.isArray(wps) || wps.length < minLen) return;
     for (let i = startIdx; i < wps.length - 1; i++) {
       const currId = wps[i];
       if (!currId || currId === 'TH' || currId === 'HQ' || currId === excludeId) continue;
       const currTile = tileById.get(currId);
       if (!currTile) continue;
 
-      const fromDir = getNeighborDir(currTile, wps[i - 1]);
+      const fromDir = i > 0 ? getNeighborDir(currTile, wps[i - 1]) : null;
       const toDir = getNeighborDir(currTile, wps[i + 1]);
       if (!pathPointsByTile.has(currId)) {
         pathPointsByTile.set(currId, new Map());
@@ -1437,7 +1445,8 @@ export function renderSearchScreen() {
   };
 
   if (state.pendingAssignment && Array.isArray(state.pendingAssignment.waypoints)) {
-    recordRouteTrail(state.pendingAssignment.waypoints, 1, state.pendingAssignment.tileId);
+    const startIdx = state.pendingAssignment.isReturnToTh ? 0 : 1;
+    recordRouteTrail(state.pendingAssignment.waypoints, startIdx, state.pendingAssignment.tileId);
   }
   state.commanderState.roster.forEach((v) => {
     if (v.status === 'assigned' && v.transitRemaining > 0 && v.assignedTileId && v.assignedTileId !== 'TH') {
@@ -1446,6 +1455,13 @@ export function renderSearchScreen() {
         const curIdx = wps.indexOf(v.location);
         const startIdx = curIdx > 0 ? curIdx : 1;
         recordRouteTrail(wps, startIdx, v.assignedTileId);
+      }
+    } else if (v.status === 'returning_th' && v.transitRemaining > 0) {
+      const wps = Array.isArray(v.routeWaypoints) ? v.routeWaypoints : [];
+      if (wps.length >= 2) {
+        const curIdx = wps.indexOf(v.location);
+        const startIdx = curIdx >= 0 ? curIdx : 0;
+        recordRouteTrail(wps, startIdx, 'TH');
       }
     }
   });
@@ -1664,22 +1680,36 @@ export function renderSearchScreen() {
     }
   }
 
-  // Assignment Preview Panel
+  // Assignment Preview Panel (supports both Sector Dispatch and Return to Trailhead previews)
   const previewEl = document.getElementById('assignment-preview');
   if (previewEl) {
     if (state.pendingAssignment) {
       previewEl.classList.remove('hidden');
+      const isReturnTh = Boolean(state.pendingAssignment.isReturnToTh);
       document.getElementById('preview-title').textContent = `${state.pendingAssignment.volunteerName} → ${state.pendingAssignment.tileId}`;
       document.getElementById('preview-route').textContent = state.pendingAssignment.waypoints.join(' → ');
       const tStr = formatDuration(state.pendingAssignment.travelMinutes);
       const sStr = formatDuration(state.pendingAssignment.searchMinutes);
-      document.getElementById('preview-metrics').innerHTML = `
-        <span>Travel: <strong class="text-sky-300">${tStr}</strong></span>
-        <span class="text-slate-500">&bull;</span>
-        <span>Search: <strong class="text-amber-300">${sStr}</strong></span>
-        <span class="text-slate-500">&bull;</span>
-        <span>Risk: <strong class="${state.pendingAssignment.riskColor}">${state.pendingAssignment.riskLabel}</strong></span>
-      `;
+      document.getElementById('preview-metrics').innerHTML = isReturnTh
+        ? `
+          <span>Return Travel: <strong class="text-sky-300">${tStr}</strong></span>
+          <span class="text-slate-500">&bull;</span>
+          <span>On Arrival: <strong class="text-amber-300">${state.pendingAssignment.intelEligible ? `30m (+1 Intel)` : 'TH Standby'}</strong></span>
+          <span class="text-slate-500">&bull;</span>
+          <span>Risk: <strong class="text-emerald-400">Safe</strong></span>
+        `
+        : `
+          <span>Travel: <strong class="text-sky-300">${tStr}</strong></span>
+          <span class="text-slate-500">&bull;</span>
+          <span>Search: <strong class="text-amber-300">${sStr}</strong></span>
+          <span class="text-slate-500">&bull;</span>
+          <span>Risk: <strong class="${state.pendingAssignment.riskColor}">${state.pendingAssignment.riskLabel}</strong></span>
+        `;
+
+      const confirmBtn = document.getElementById('btn-preview-confirm');
+      if (confirmBtn) {
+        confirmBtn.textContent = isReturnTh ? 'Confirm Return to TH' : 'Confirm Dispatch';
+      }
 
       const bonusEl = document.getElementById('preview-bonuses');
       if (bonusEl) {
@@ -1699,7 +1729,7 @@ export function renderSearchScreen() {
     }
   }
 
-  // Idle Crew Field Rest Bar (shown when paused, no Preview/Inspector open, and selected Ready crew has < max stamina)
+  // Ready Crew Tactical Action Bar (Field Rest + Return to TH / TH Standby)
   const idleRestBar = document.getElementById('idle-rest-bar');
   if (idleRestBar) {
     const selectedVol = state.commanderState.roster.find(
@@ -1709,21 +1739,55 @@ export function renderSearchScreen() {
     const selCurStm = selectedVol && Number.isFinite(Number(selectedVol.currentStamina))
       ? Number(selectedVol.currentStamina)
       : selMaxStm;
-    const canOfferIdleRest = Boolean(
+    const canShowReadyBar = Boolean(
       selectedVol &&
       !state.pendingAssignment &&
       !state.inspectedTileId &&
-      state.executionTimer === null &&
-      selCurStm < selMaxStm - 0.01
+      state.executionTimer === null
     );
-    if (canOfferIdleRest) {
+    if (canShowReadyBar) {
       idleRestBar.classList.remove('hidden');
-      document.getElementById('idle-rest-label').textContent = `Field Rest — ${selectedVol.name}`;
+      const isAtTh = (selectedVol.location || 'TH') === 'TH';
+      document.getElementById('idle-rest-label').textContent = `Orders — ${selectedVol.name} (${selectedVol.location || 'TH'})`;
       const stmLabel = document.getElementById('idle-rest-stm');
       stmLabel.textContent = `STM ${selCurStm.toFixed(1)}/${selMaxStm}`;
       stmLabel.className = `text-[10px] font-mono-tac font-bold shrink-0 ${
         selCurStm <= 0 ? 'text-rose-400' : selCurStm <= 1.5 ? 'text-amber-300' : 'text-emerald-300'
       }`;
+
+      const isFullStm = selCurStm >= selMaxStm - 0.01;
+      const btnQuick = document.getElementById('btn-idle-rest-quick');
+      const btnFull = document.getElementById('btn-idle-rest-full');
+      if (btnQuick) {
+        btnQuick.disabled = isFullStm;
+        btnQuick.textContent = isFullStm ? 'Rest 20m (Full STM)' : 'Rest 20m (+1 STM)';
+      }
+      if (btnFull) {
+        btnFull.disabled = isFullStm;
+        btnFull.textContent = isFullStm ? 'Full Rest (Max)' : 'Full Rest 1h 30m';
+      }
+
+      const btnReturnTh = document.getElementById('btn-idle-return-th');
+      if (btnReturnTh) {
+        const maxBonus = CONFIG.TH_INTEL_MAX_BONUS ?? 2;
+        const intelEligible = Boolean(
+          !selectedVol.didThIntelDuty &&
+          (state.missionState.thIntelBonusCount || 0) < maxBonus &&
+          (state.missionState.intel || 0) < 10
+        );
+        if (isAtTh) {
+          btnReturnTh.textContent = intelEligible
+            ? 'TH Intel Check (+1 Intel • 30m)'
+            : 'TH Standby (Recover Stamina)';
+        } else {
+          btnReturnTh.textContent = intelEligible
+            ? 'Return to TH (+1 Intel)'
+            : 'Return to TH (Standby)';
+        }
+        btnReturnTh.className = intelEligible
+          ? 'btn-secondary w-full py-1.5 px-2 rounded-lg text-[10px] font-mono-tac font-bold uppercase tracking-wide text-amber-200 border-amber-500/60 bg-amber-950/35'
+          : 'btn-secondary w-full py-1.5 px-2 rounded-lg text-[10px] font-mono-tac font-bold uppercase tracking-wide text-sky-200 border-sky-600/50';
+      }
     } else {
       idleRestBar.classList.add('hidden');
     }
@@ -1734,12 +1798,15 @@ export function renderSearchScreen() {
   volBar.innerHTML = '';
 
   state.commanderState.roster.forEach((vol) => {
-    const isSelected = vol.id === state.selectedVolunteerId && vol.status === 'ready';
+    const isSelected = vol.id === state.selectedVolunteerId && (vol.status === 'ready' || vol.status === 'standby');
     const isPulledOutRtb = vol.status === 'injured' && vol.rtbReason === 'pulled_out';
     const statusStyles = {
       ready: 'text-emerald-400',
       assigned: 'text-amber-400',
       resting: 'text-sky-300',
+      returning_th: 'text-amber-300',
+      th_duty: 'text-amber-300',
+      standby: 'text-sky-300',
       injured: isPulledOutRtb ? 'text-amber-400' : 'text-rose-400'
     };
     const locLabel = vol.location || 'HQ';
@@ -1748,6 +1815,9 @@ export function renderSearchScreen() {
       : null;
     const statusLabel =
       vol.status === 'ready' ? `Ready @ ${locLabel}`
+      : vol.status === 'standby' ? 'Standby @ TH'
+      : vol.status === 'th_duty' ? `TH Intel Check ${formatDuration(vol.thDutyRemaining || 0)}`
+      : vol.status === 'returning_th' ? `RTB → TH (${formatDuration(vol.transitRemaining || 0)})`
       : vol.status === 'resting'
         ? `Resting ${formatDuration(vol.restMinutesRemaining || 0)}`
       : vol.status === 'assigned'
@@ -1776,6 +1846,7 @@ export function renderSearchScreen() {
 
     const card = document.createElement('button');
     card.type = 'button';
+    card.dataset.volId = vol.id;
     card.className = `text-left p-2.5 rounded-xl border transition active:scale-[0.98] ${
       isSelected
         ? 'bg-emerald-950/50 border-emerald-500/80'
@@ -1783,11 +1854,15 @@ export function renderSearchScreen() {
           ? 'bg-amber-950/20 border-amber-700/55 opacity-75'
           : vol.status === 'injured'
             ? 'bg-rose-950/20 border-rose-900/50 opacity-70'
-            : vol.status === 'resting'
-              ? 'bg-sky-950/35 border-sky-500/60'
-              : isExhausted || vol.injuredInField
-                ? 'bg-amber-950/25 border-rose-600/65'
-                : 'bg-[#11161c] border-slate-700/80'
+            : vol.status === 'standby'
+              ? 'bg-sky-950/25 border-sky-600/55'
+              : vol.status === 'th_duty' || vol.status === 'returning_th'
+                ? 'bg-amber-950/30 border-amber-500/60'
+                : vol.status === 'resting'
+                  ? 'bg-sky-950/35 border-sky-500/60'
+                  : isExhausted || vol.injuredInField
+                    ? 'bg-amber-950/25 border-rose-600/65'
+                    : 'bg-[#11161c] border-slate-700/80'
     }`;
     card.innerHTML = `
       <div class="flex items-center justify-between gap-1">
@@ -1829,13 +1904,13 @@ export function renderSearchScreen() {
     `;
     card.addEventListener('click', () => {
       if (state.executionTimer !== null) return;
-      if (vol.status === 'ready') {
+      if (vol.status === 'ready' || vol.status === 'standby') {
         if (state.selectedVolunteerId === vol.id) {
           state.selectedVolunteerId = null;
           state.pendingAssignment = null;
         } else {
           state.selectedVolunteerId = vol.id;
-          if (state.pendingAssignment) {
+          if (state.pendingAssignment && !state.pendingAssignment.isReturnToTh) {
             state.pendingAssignment = buildAssignmentPreview(vol, state.pendingAssignment.tileId);
           } else if (state.inspectedTileId) {
             const iTile = state.missionState.tiles.find((t) => t.id === state.inspectedTileId);
@@ -1845,6 +1920,19 @@ export function renderSearchScreen() {
             }
           }
         }
+        renderSearchScreen();
+      } else if (vol.status === 'returning_th' || vol.status === 'th_duty') {
+        const wasDuty = vol.status === 'th_duty';
+        vol.status = 'ready';
+        vol.assignedTileId = null;
+        vol.transitRemaining = 0;
+        vol.transitTotal = 0;
+        vol.transitStaminaCost = 0;
+        vol.routeWaypoints = [];
+        vol.thDutyRemaining = 0;
+        state.selectedVolunteerId = vol.id;
+        state.pendingAssignment = null;
+        showToast(wasDuty ? `${vol.name} paused Trailhead Intel Check.` : `${vol.name} canceled Return to TH.`);
         renderSearchScreen();
       } else if (vol.status === 'resting') {
         // Tapping a resting volunteer while paused cancels rest and returns them to ready
@@ -1891,19 +1979,90 @@ export function renderSearchScreen() {
       : 'px-2 py-1 rounded-md text-[9px] font-mono-tac font-bold uppercase tracking-wide text-slate-400 hover:text-slate-200 transition';
   }
 
-  // Single Execute Button state (enabled when any crew is assigned OR resting)
+  // Execute / Split (Assign Idle Crew + Run Anyway) Button State
   const btnExec = document.getElementById('btn-execute-turn');
+  const btnRunAnyway = document.getElementById('btn-execute-run-anyway');
   if (btnExec) {
     const isRunning = state.executionTimer !== null;
-    const anyActive = state.commanderState.roster.some(
-      (v) => (v.status === 'assigned' && v.assignedTileId) || v.status === 'resting'
+    const roster = state.commanderState.roster || [];
+    const anyActive = roster.some(
+      (v) =>
+        (v.status === 'assigned' && v.assignedTileId) ||
+        v.status === 'resting' ||
+        v.status === 'returning_th' ||
+        v.status === 'th_duty'
     );
-    btnExec.disabled = !isRunning && !anyActive;
-    btnExec.className = `${isRunning ? 'btn-secondary' : 'btn-primary'} w-full py-3 rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-1.5`;
-    btnExec.innerHTML = isRunning
-      ? '<span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span><span>Running... (Tap to Pause)</span>'
-      : '<span>Execute</span>';
+    const anyRunnable = anyActive || roster.some((v) => v.status === 'standby');
+    const idleCount = roster.filter((v) => v.status === 'ready').length;
+    const hasUnassignedUncleared = (state.missionState.tiles || []).some((t) => {
+      if (t.cleared || t.found) return false;
+      return !roster.some(
+        (v) =>
+          (v.status === 'assigned' && v.assignedTileId === t.id) ||
+          (v.status === 'resting' && v.restResumeTileId === t.id)
+      );
+    });
+    const blockingIdleCount = !isRunning && hasUnassignedUncleared ? idleCount : 0;
+    const idleLabel = state.missionState.hasTrailheadArrival ? 'Execute' : 'To Trailhead';
+
+    // Keep clickable when blocking idle crew exist so tapping selects & pulses who needs orders
+    const nextDisabled = !isRunning && blockingIdleCount === 0 && !anyActive;
+    const nextStateKey = isRunning
+      ? 'running'
+      : blockingIdleCount > 0
+        ? `idle-split:${blockingIdleCount}:${anyRunnable ? 1 : 0}`
+        : `idle:${idleLabel}`;
+
+    if (btnExec.disabled !== nextDisabled) {
+      btnExec.disabled = nextDisabled;
+    }
+    if (btnRunAnyway) {
+      btnRunAnyway.disabled = !anyRunnable;
+    }
+    if (btnExec.dataset.execState !== nextStateKey) {
+      btnExec.dataset.execState = nextStateKey;
+      if (isRunning) {
+        btnExec.className = 'btn-secondary w-full py-3 rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-1.5';
+        if (btnRunAnyway) btnRunAnyway.className = 'hidden';
+      } else if (blockingIdleCount > 0) {
+        btnExec.className = 'flex-[68] min-w-0 py-3 px-2 rounded-xl text-xs font-mono-tac font-extrabold uppercase tracking-wide flex items-center justify-center gap-1.5 bg-amber-950/60 border border-amber-500/65 text-amber-200 active:scale-[0.98] transition truncate';
+        if (btnRunAnyway) {
+          btnRunAnyway.className = 'flex-[32] min-w-0 py-3 px-2 rounded-xl text-[11px] font-mono-tac font-extrabold uppercase tracking-wide bg-slate-800/95 hover:bg-slate-700 border border-amber-500/55 text-amber-300 active:scale-[0.98] transition disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap text-center';
+        }
+      } else {
+        btnExec.className = 'btn-primary w-full py-3 rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-1.5';
+        if (btnRunAnyway) btnRunAnyway.className = 'hidden';
+      }
+      const dotEl = document.getElementById('exec-btn-dot');
+      const lblEl = document.getElementById('exec-btn-label');
+      if (dotEl) dotEl.classList.toggle('hidden', !isRunning);
+      if (lblEl) {
+        lblEl.textContent = isRunning
+          ? 'Running... (Tap to Pause)'
+          : blockingIdleCount > 0
+            ? `Assign Idle Crew (${blockingIdleCount})`
+            : idleLabel;
+      }
+    }
   }
+}
+
+/**
+ * Briefly scrolls to and pulses an idle searcher's crew card in #search-volunteer-bar
+ * so the player immediately sees who needs orders before starting mission time.
+ */
+export function pulseIdleCrewCard(volId) {
+  if (!volId) return;
+  const volBar = document.getElementById('search-volunteer-bar');
+  if (!volBar) return;
+  const card = volBar.querySelector(`button[data-vol-id="${volId}"]`);
+  if (!card) return;
+  card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  card.classList.add('ring-2', 'ring-amber-400', 'animate-pulse');
+  clearTimeout(card._pulseTimer);
+  card._pulseTimer = setTimeout(() => {
+    card.classList.remove('ring-2', 'ring-amber-400', 'animate-pulse');
+  }, 1400);
 }
 
 /**

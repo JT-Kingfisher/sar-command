@@ -455,6 +455,9 @@ export function findShortestPath(startLoc, targetTileId) {
         out.push({ id: nid, cost: getTerrainStepCostMinutes(tileById.get(nid)) });
       }
     });
+    if (targetTileId === 'TH' && thEntryIds.includes(nodeId)) {
+      out.push({ id: 'TH', cost: getTerrainStepCostMinutes(t) * 0.65 });
+    }
     return out;
   };
 
@@ -576,6 +579,55 @@ export function buildAssignmentPreview(vol, tileId) {
     searchMinutes,
     riskLabel,
     riskColor,
+    activeBonuses
+  };
+}
+
+/**
+ * Builds an Assignment Preview data object for ordering a Ready searcher
+ * back to the Trailhead (for a 30m +1 Intel Witness & Register Check or TH Standby).
+ */
+export function buildReturnToTrailheadPreview(vol) {
+  const startLoc = vol.location || 'TH';
+  const { waypoints, rawMinutes } = findShortestPath(startLoc, 'TH');
+  const travelMinutes = rawMinutes > 0 ? getEffectiveTransitMinutes(vol, rawMinutes) : 0;
+  const maxBonus = CONFIG.TH_INTEL_MAX_BONUS ?? 2;
+  const intelEligible = Boolean(
+    !vol.didThIntelDuty &&
+    (state.missionState?.thIntelBonusCount || 0) < maxBonus &&
+    (state.missionState?.intel || 0) < 10
+  );
+
+  const activeBonuses = [];
+  const pathTiles = waypoints
+    .map((wp) => state.missionState.tiles.find((t) => t.id === wp))
+    .filter(Boolean);
+  if (hasEquipment('trail_atv') && pathTiles.some((t) => t.terrain === 'trail' || t.terrain === 'meadow')) {
+    activeBonuses.push('ATV -35% Travel');
+  }
+  if (hasEquipment('climbing_rig') && pathTiles.some((t) => t.terrain === 'ridge' || t.terrain === 'cave')) {
+    activeBonuses.push('Climbing Rig');
+  }
+  if (hasHighStandingBonus()) {
+    activeBonuses.push('Standing 8+: +10% Stats');
+  }
+  if (intelEligible) {
+    activeBonuses.push('+1 Intel Witness Check (30m)');
+  } else {
+    activeBonuses.push('TH Standby (+1 STM / 30m)');
+  }
+
+  return {
+    isReturnToTh: true,
+    volunteerId: vol.id,
+    volunteerName: vol.name,
+    tileId: 'TH',
+    waypoints,
+    travelMinutes,
+    searchMinutes: intelEligible ? (CONFIG.TH_INTEL_DUTY_MINUTES ?? 30) : 0,
+    intelEligible,
+    riskLabel: 'Safe',
+    riskColor: 'text-emerald-400',
     activeBonuses
   };
 }

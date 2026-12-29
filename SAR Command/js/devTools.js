@@ -500,7 +500,10 @@ export function initDevTools() {
     });
     const firstReady = state.commanderState.roster.find((v) => v.status === 'ready');
     state.selectedVolunteerId = firstReady ? firstReady.id : null;
-    if (moved > 0) appendMissionLogEntry(`DEV: ${moved} searcher(s) arrived instantly at Trailhead.`);
+    if (moved > 0) {
+      state.missionState.hasTrailheadArrival = true;
+      appendMissionLogEntry(`DEV: ${moved} searcher(s) arrived instantly at Trailhead.`);
+    }
     renderSearchScreen();
     renderDevDrawerState();
     showToast(moved > 0 ? `DEV: ${moved} crew arrived at Trailhead.` : 'No crew currently mobilizing to TH.');

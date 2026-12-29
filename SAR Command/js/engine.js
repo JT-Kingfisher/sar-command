@@ -7,6 +7,7 @@ import {
   PULLOUT_FUNNY_CHANCE_BY_RISK,
   RADIO_PULLOUT_STORIES,
   RADIO_ARRIVAL_STORIES,
+  TRAILHEAD_INTEL_STORIES,
   AGENCY_ADMIN_REVIEWS,
   getCommanderRank,
   getStaminaTier,
@@ -30,7 +31,9 @@ import {
   getEffectiveHourlyRisk,
   computeRouteStaminaCost,
   getQuadrantSearchStaminaCost,
+  findShortestPath,
   buildAssignmentPreview,
+  buildReturnToTrailheadPreview,
   getMostUrgentMissingPatient,
   computeAssumedQuadrant,
   getDirectionAndProximity
@@ -39,6 +42,7 @@ import {
   showScreen,
   showToast,
   renderSearchScreen,
+  pulseIdleCrewCard,
   renderAgencySupportModal,
   renderDebriefScreen,
   updateRadioAlertQueuePill,
@@ -51,8 +55,16 @@ import {
    ======================================================= */
 export function confirmPendingAssignment() {
   if (!state.missionState || !state.pendingAssignment) return;
+  if (state.pendingAssignment.isReturnToTh) {
+    const volId = state.pendingAssignment.volunteerId;
+    state.pendingAssignment = null;
+    state.inspectedTileId = null;
+    orderReturnToTrailhead(volId);
+    return;
+  }
+
   const vol = state.commanderState.roster.find((v) => v.id === state.pendingAssignment.volunteerId);
-  if (!vol || vol.status !== 'ready') {
+  if (!vol || (vol.status !== 'ready' && vol.status !== 'standby')) {
     state.pendingAssignment = null;
     renderSearchScreen();
     return;
@@ -69,6 +81,7 @@ export function confirmPendingAssignment() {
   vol.restResumeTileId = null;
   vol.restStaminaTarget = null;
   vol.restGainPerMin = 0;
+  vol.thDutyRemaining = 0;
 
   state.pendingAssignment = null;
   state.inspectedTileId = null;
@@ -76,6 +89,106 @@ export function confirmPendingAssignment() {
   const nextReady = state.commanderState.roster.find((v) => v.status === 'ready');
   state.selectedVolunteerId = nextReady ? nextReady.id : null;
 
+  renderSearchScreen();
+}
+
+/**
+ * Returns true if the given searcher can still earn the Trailhead +1 Intel witness/register bonus.
+ */
+export function canEarnThIntelBonus(vol) {
+  if (!vol || !state.missionState) return false;
+  const maxBonus = CONFIG.TH_INTEL_MAX_BONUS ?? 2;
+  return Boolean(
+    !vol.didThIntelDuty &&
+    (state.missionState.thIntelBonusCount || 0) < maxBonus &&
+    (state.missionState.intel || 0) < 10
+  );
+}
+
+/**
+ * Orders a Ready searcher back to the Trailhead (returning_th -> 30m th_duty -> standby)
+ * or directly into TH Intel Duty / TH Standby if already located at TH.
+ */
+export function orderReturnToTrailhead(volId) {
+  if (!state.commanderState || !state.missionState || state.executionTimer !== null) return false;
+  const vol = state.commanderState.roster.find((v) => v.id === volId);
+  if (!vol || (vol.status !== 'ready' && vol.status !== 'standby')) return false;
+
+  state.pendingAssignment = null;
+  state.inspectedTileId = null;
+
+  vol.restMinutesRemaining = 0;
+  vol.restType = null;
+  vol.restResumeTileId = null;
+  vol.restStaminaTarget = null;
+  vol.restGainPerMin = 0;
+
+  if ((vol.location || 'TH') === 'TH') {
+    vol.assignedTileId = null;
+    vol.transitRemaining = 0;
+    vol.transitTotal = 0;
+    vol.transitStaminaCost = 0;
+    vol.routeWaypoints = [];
+
+    if (canEarnThIntelBonus(vol)) {
+      const dutyMins = CONFIG.TH_INTEL_DUTY_MINUTES ?? 30;
+      vol.status = 'th_duty';
+      vol.thDutyRemaining = dutyMins;
+      appendMissionRadioLog(`${vol.name} began Trailhead witness & register check (${dutyMins}m, +1 Intel).`);
+      showToast(`${vol.name}: Trailhead Intel Check (${dutyMins}m).`);
+    } else {
+      vol.status = 'standby';
+      vol.thDutyRemaining = 0;
+      appendMissionRadioLog(`${vol.name} entered TH Standby (recovering stamina).`);
+      showToast(`${vol.name}: Entered TH Standby.`);
+    }
+  } else {
+    const { waypoints, rawMinutes } = findShortestPath(vol.location, 'TH');
+    const travelMins = Math.max(1, getEffectiveTransitMinutes(vol, rawMinutes));
+    vol.status = 'returning_th';
+    vol.assignedTileId = 'TH';
+    vol.transitRemaining = travelMins;
+    vol.transitTotal = travelMins;
+    vol.routeWaypoints = waypoints.slice();
+    vol.transitStaminaCost = computeRouteStaminaCost(vol.routeWaypoints);
+    vol.thDutyRemaining = 0;
+    appendMissionRadioLog(`${vol.name} returning to Trailhead (${formatDuration(travelMins)}).`);
+    showToast(`${vol.name}: Returning to Trailhead (${formatDuration(travelMins)}).`);
+  }
+
+  const nextReady = state.commanderState.roster.find((v) => v.status === 'ready');
+  state.selectedVolunteerId = nextReady ? nextReady.id : null;
+  renderSearchScreen();
+  return true;
+}
+
+/**
+ * Handles tapping the centered Trailhead quadrant (#trailhead-quad-wrapper) to preview
+ * returning a Ready searcher on the grid back to TH, or ordering TH Duty / Standby if already at TH.
+ */
+export function handleTrailheadTap() {
+  if (!state.missionState || !state.commanderState || state.executionTimer !== null) return;
+  const vol = state.commanderState.roster.find(
+    (v) => v.id === state.selectedVolunteerId && v.status === 'ready'
+  );
+  if (!vol) {
+    showToast('Select a Ready searcher to order Return to TH / TH Standby.');
+    return;
+  }
+
+  if (state.pendingAssignment && state.pendingAssignment.isReturnToTh && state.pendingAssignment.volunteerId === vol.id) {
+    state.pendingAssignment = null;
+    renderSearchScreen();
+    return;
+  }
+
+  if ((vol.location || 'TH') === 'TH') {
+    orderReturnToTrailhead(vol.id);
+    return;
+  }
+
+  state.inspectedTileId = null;
+  state.pendingAssignment = buildReturnToTrailheadPreview(vol);
   renderSearchScreen();
 }
 
@@ -145,9 +258,8 @@ export function generateClueStory(volName, tile, targetTile, newIntel, newAssume
     metaLabel: leadBadge,
     message: story,
     choices: [
-      { id: 'copy', label: 'Copy', style: 'secondary' },
-      { id: 'understood', label: 'Understood', style: 'secondary' },
-      { id: 'ack_lead', label: dropped ? 'Keep Sweeping' : 'Roger, Tracking', style: 'primary' }
+      { id: 'copy', label: 'Copy', style: 'secondary', resume: false },
+      { id: 'understood', label: 'Understood', style: 'primary', resume: true }
     ],
     context: {
       volunteerName: volName,
@@ -243,10 +355,11 @@ export function generatePullOutTransmission(vol, tile, wasTileCleared = false, f
         label: overrideLabel,
         subtext: overrideSubtext,
         influenceCost: overrideCost,
-        style: 'override'
+        style: 'override',
+        resume: true
       },
-      { id: 'copy', label: 'Copy', style: 'secondary' },
-      { id: 'roger_rtb', label: 'Roger, RTB', style: 'primary' }
+      { id: 'copy_rtb', label: 'Copy — RTB', style: 'secondary', resume: false },
+      { id: 'understood_rtb', label: 'Understood — RTB', style: 'primary', resume: true }
     ],
     context: {
       volunteerId: volId,
@@ -306,7 +419,7 @@ export function generatePullOutTransmission(vol, tile, wasTileCleared = false, f
         const firstReady = state.commanderState.roster.find((v) => v.status === 'ready');
         state.selectedVolunteerId = firstReady ? firstReady.id : null;
         renderSearchScreen();
-        return true;
+        return 'auto_resume';
       }
 
       // Standard acknowledgement: pull the searcher out of the field to HQ
@@ -318,13 +431,13 @@ export function generatePullOutTransmission(vol, tile, wasTileCleared = false, f
       targetVol.routeWaypoints = [];
       updateSearchStatus(-12);
       appendMissionRadioLog(
-        `IC → ${targetVol.name}: Copy, ${isFunny ? 'Pulled Out - RTB' : 'Injured - RTB'}.`
+        `IC → ${targetVol.name}: ${choiceId === 'understood_rtb' ? 'Understood' : 'Copy'}, ${isFunny ? 'Pulled Out - RTB' : 'Injured - RTB'}.`
       );
 
       const firstReady = state.commanderState.roster.find((v) => v.status === 'ready');
       state.selectedVolunteerId = firstReady ? firstReady.id : null;
       renderSearchScreen();
-      return true;
+      return choiceId === 'understood_rtb' ? 'auto_resume' : 'hold';
     }
   };
 
@@ -357,8 +470,8 @@ export function generateWeatherAlert(weather, locationName) {
     message: bulletin.buildBody(loc),
     rawBody: true,
     choices: [
-      { id: 'copy', label: 'Copy', style: 'secondary' },
-      { id: 'understood', label: 'Understood', style: 'primary' }
+      { id: 'copy', label: 'Copy', style: 'secondary', resume: false },
+      { id: 'understood', label: 'Understood', style: 'primary', resume: true }
     ],
     context: {
       weatherId: wx.id,
@@ -543,20 +656,86 @@ export function showNextRadioAlert() {
 }
 
 /**
+ * Returns all active mission searchers currently sitting idle/available for orders ('ready').
+ * Never counts mobilizing, traveling, searching, resting, or RTB/sidelined crew.
+ */
+export function getIdleSearchers() {
+  if (!state.commanderState || !Array.isArray(state.commanderState.roster)) return [];
+  return state.commanderState.roster.filter((v) => v.status === 'ready');
+}
+
+/**
+ * Soft-lock safeguard: returns true if at least one uncleared quadrant on the map
+ * does not already have a searcher assigned to it or resting to resume on it.
+ */
+export function hasUnassignedUnclearedTiles() {
+  if (!state.missionState || !Array.isArray(state.missionState.tiles)) return false;
+  const roster = state.commanderState?.roster || [];
+  return state.missionState.tiles.some((tile) => {
+    if (tile.cleared || tile.found) return false;
+    const isCovered = roster.some(
+      (v) =>
+        (v.status === 'assigned' && v.assignedTileId === tile.id) ||
+        (v.status === 'resting' && v.restResumeTileId === tile.id)
+    );
+    return !isCovered;
+  });
+}
+
+function getBlockingIdleSearchers() {
+  return hasUnassignedUnclearedTiles() ? getIdleSearchers() : [];
+}
+
+/**
+ * Shared safety guardrail verifying whether it is safe to auto-resume the mission clock
+ * after a radio alert is dismissed via a primary "resume" button.
+ */
+export function canResumeMissionClock() {
+  if (!state.missionState || !state.commanderState) return false;
+  if (state.executionTimer !== null) return false;
+  if (state.activeRadioAlert || state.radioAlertQueue.length > 0) return false;
+  if (state.pendingMissionEnd) return false;
+
+  const patients = state.missionState.patients || [];
+  const anyMissing = patients.some((p) => p.status === 'missing');
+  if (!anyMissing) return false;
+
+  const anyHealthy = state.commanderState.roster.some((v) => v.status !== 'injured');
+  if (!anyHealthy) return false;
+
+  if (getBlockingIdleSearchers().length > 0) return false;
+
+  return state.commanderState.roster.some(
+    (v) =>
+      (v.status === 'assigned' && v.assignedTileId) ||
+      v.status === 'resting' ||
+      v.status === 'returning_th' ||
+      v.status === 'th_duty'
+  );
+}
+
+/**
  * Structured response handler for #modal-radio-alert buttons.
- * Designed so branching choices (morale, orders, medical follow-ups) can be added cleanly later.
+ * Enforces unified Pause ("Copy" / "Hold") vs. Auto-Resume ("Understood" / "Start Searching" / Override) rules.
  */
 export function handleRadioAlertChoice(choiceId) {
   const current = state.activeRadioAlert;
   if (!current) return;
 
-  let result = true;
+  const matchedChoice = Array.isArray(current.choices)
+    ? current.choices.find((c) => c.id === choiceId)
+    : null;
+
+  let result = matchedChoice?.resume === true ? 'auto_resume' : 'hold';
   if (typeof current.onChoice === 'function') {
-    result = current.onChoice(choiceId, current);
-    if (result === false) return;
+    const cbRes = current.onChoice(choiceId, current);
+    if (cbRes === false) return;
+    if (cbRes === 'auto_resume' || cbRes === 'hold') {
+      result = cbRes;
+    }
   }
 
-  if (current.kind !== 'sector_arrival' || result !== 'auto_resume') {
+  if (result !== 'auto_resume') {
     state.holdRequestedInBatch = true;
   }
 
@@ -595,13 +774,24 @@ export function handleRadioAlertChoice(choiceId) {
       return;
     }
 
-    // Auto-resume mission clock when arrival check-in ordered Start Searching or Rest
-    if (shouldAutoResume && state.executionTimer === null) {
-      const anyActive = state.commanderState.roster.some(
-        (v) => (v.status === 'assigned' && v.assignedTileId) || v.status === 'resting'
-      );
-      if (anyActive) {
+    // Safely auto-resume mission clock when requested and no crew member is left idle
+    if (shouldAutoResume) {
+      if (canResumeMissionClock()) {
         toggleExecuteMission();
+      } else {
+        const blockingIdle = getBlockingIdleSearchers();
+        if (blockingIdle.length > 0) {
+          const idleVol = blockingIdle[0];
+          state.selectedVolunteerId = idleVol.id;
+          state.pendingAssignment = null;
+          renderSearchScreen();
+          pulseIdleCrewCard(idleVol.id);
+          showToast(
+            blockingIdle.length === 1
+              ? `Clock paused — ${idleVol.name} is still Ready for orders.`
+              : `Clock paused — ${idleVol.name} (+${blockingIdle.length - 1} more) still Ready for orders.`
+          );
+        }
       }
     }
   }
@@ -637,6 +827,8 @@ export function startMission(report) {
     v.transitStaminaCost = 0;
     v.injuredInField = false;
     v.rtbReason = null;
+    v.didThIntelDuty = false;
+    v.thDutyRemaining = 0;
     delete v.tempPenalties;
 
     const transitMins = getEffectiveTransitMinutes(v, baseHqTransit);
@@ -713,6 +905,8 @@ export function startMission(report) {
   state.missionState = {
     report,
     isNight,
+    hasTrailheadArrival: false,
+    thIntelBonusCount: 0,
     gridSize: size,
     tiles,
     patients: missionPatients,
@@ -901,7 +1095,7 @@ export function handleTileTap(tileId) {
 
   // Always update Sector Info to the tapped tile
   const vol = state.commanderState.roster.find(
-    (v) => v.id === state.selectedVolunteerId && v.status === 'ready'
+    (v) => v.id === state.selectedVolunteerId && (v.status === 'ready' || v.status === 'standby')
   );
 
   if (!vol) {
@@ -932,6 +1126,9 @@ export function stopExecutionLoop() {
 export function resolveOneMinute() {
   const assignedVolunteers = state.commanderState.roster.filter((v) => v.status === 'assigned' && v.assignedTileId);
   const restingVolunteers = state.commanderState.roster.filter((v) => v.status === 'resting');
+  const returningThVolunteers = state.commanderState.roster.filter((v) => v.status === 'returning_th');
+  const thDutyVolunteers = state.commanderState.roster.filter((v) => v.status === 'th_duty');
+  const standbyVolunteers = state.commanderState.roster.filter((v) => v.status === 'standby');
   const eventLogs = [];
   const radioAlerts = [];
   const patients = state.missionState.patients || [];
@@ -1011,6 +1208,87 @@ export function resolveOneMinute() {
     }
   });
 
+  // Tick searchers returning from a quadrant back to the Trailhead
+  returningThVolunteers.forEach((vol) => {
+    const totalMins = Math.max(1, vol.transitTotal || 1);
+    const routeStmCost = Number.isFinite(Number(vol.transitStaminaCost)) ? Number(vol.transitStaminaCost) : 0.2;
+    vol.currentStamina = Math.max(
+      0,
+      Math.min(vol.maxStamina || 4, (vol.currentStamina ?? (vol.maxStamina || 4)) - (routeStmCost / totalMins))
+    );
+
+    vol.transitRemaining = Math.max(0, (vol.transitRemaining || 0) - CONFIG.MINUTES_PER_TICK);
+    const elapsedTransit = totalMins - vol.transitRemaining;
+    const waypoints = vol.routeWaypoints || [];
+
+    if (vol.transitRemaining === 0) {
+      vol.location = 'TH';
+      vol.assignedTileId = null;
+      vol.transitTotal = 0;
+      vol.transitStaminaCost = 0;
+      vol.routeWaypoints = [];
+      state.missionState.hasTrailheadArrival = true;
+
+      if (canEarnThIntelBonus(vol)) {
+        const dutyMins = CONFIG.TH_INTEL_DUTY_MINUTES ?? 30;
+        vol.status = 'th_duty';
+        vol.thDutyRemaining = dutyMins;
+        eventLogs.push(`${vol.name} arrived at Trailhead — beginning ${dutyMins}m witness & register check.`);
+      } else {
+        vol.status = 'standby';
+        vol.thDutyRemaining = 0;
+        eventLogs.push(`${vol.name} arrived at Trailhead and entered TH Standby.`);
+      }
+    } else if (waypoints.length > 1) {
+      const frac = elapsedTransit / totalMins;
+      const wpIdx = Math.min(waypoints.length - 1, Math.floor(frac * (waypoints.length - 1)));
+      if (waypoints[wpIdx] && waypoints[wpIdx] !== 'TH') {
+        vol.location = waypoints[wpIdx];
+      }
+    }
+  });
+
+  // Tick searchers performing 30m Trailhead Witness & Register Check (+1 Intel, up to +2/mission)
+  thDutyVolunteers.forEach((vol) => {
+    vol.thDutyRemaining = Math.max(0, (vol.thDutyRemaining || 0) - CONFIG.MINUTES_PER_TICK);
+    if (vol.thDutyRemaining === 0) {
+      vol.didThIntelDuty = true;
+      vol.status = 'standby';
+
+      const maxBonus = CONFIG.TH_INTEL_MAX_BONUS ?? 2;
+      if ((state.missionState.thIntelBonusCount || 0) < maxBonus && (state.missionState.intel || 0) < 10) {
+        state.missionState.intel = Math.min(10, (state.missionState.intel || 0) + 1);
+        state.missionState.thIntelBonusCount = (state.missionState.thIntelBonusCount || 0) + 1;
+        const urgentPat = getMostUrgentMissingPatient(patients);
+        const targetTile = urgentPat ? state.missionState.tiles.find((t) => t.id === urgentPat.tileId) : null;
+        if (targetTile) {
+          state.missionState.assumedTileId = computeAssumedQuadrant(
+            state.missionState.intel,
+            state.missionState.tiles,
+            null,
+            targetTile
+          );
+        }
+        const assumedLabel = state.missionState.assumedTileId || '?';
+        const storyLine = pick(TRAILHEAD_INTEL_STORIES)({ name: vol.name, assumed: assumedLabel });
+        eventLogs.push(storyLine);
+        showToast(`+1 Intel from Trailhead Check! (Lead: ${assumedLabel})`);
+      } else {
+        eventLogs.push(`${vol.name} completed Trailhead check and entered TH Standby.`);
+      }
+    }
+  });
+
+  // Passive stamina recovery for crew staged in TH Standby (+1.0 STM per 30m elapsed)
+  const standbyGainPerMin = (CONFIG.TH_STANDBY_STM_PER_30M ?? 1.0) / 30;
+  standbyVolunteers.forEach((vol) => {
+    const maxStm = vol.maxStamina || 4;
+    const curStm = Number.isFinite(Number(vol.currentStamina)) ? Number(vol.currentStamina) : maxStm;
+    if (curStm < maxStm) {
+      vol.currentStamina = Math.min(maxStm, curStm + standbyGainPerMin);
+    }
+  });
+
   assignedVolunteers.forEach((vol) => {
     // 1. Mobilizing HQ -> Trailhead
     if (vol.assignedTileId === 'TH') {
@@ -1022,6 +1300,7 @@ export function resolveOneMinute() {
         vol.transitTotal = 0;
         vol.hqLegHours = 0;
         vol.routeWaypoints = [];
+        state.missionState.hasTrailheadArrival = true;
         eventOccurred = true;
         eventLogs.push(`${vol.name} arrived at Trailhead (ready for orders).`);
       }
@@ -1184,7 +1463,7 @@ export function resolveOneMinute() {
 /**
  * Starts or pauses the smooth minute-by-minute Execute loop until an event occurs.
  */
-export function toggleExecuteMission() {
+export function toggleExecuteMission(options = {}) {
   if (!state.missionState) return;
   if (state.executionTimer === null && (state.activeRadioAlert || state.radioAlertQueue.length > 0)) return;
 
@@ -1199,17 +1478,39 @@ export function toggleExecuteMission() {
     return;
   }
 
+  const forceRun = Boolean(options && options.forceRun);
+  if (!forceRun) {
+    const blockingIdle = getBlockingIdleSearchers();
+    if (blockingIdle.length > 0) {
+      const targetIdle = blockingIdle[0];
+      state.selectedVolunteerId = targetIdle.id;
+      state.pendingAssignment = null;
+      renderSearchScreen();
+      pulseIdleCrewCard(targetIdle.id);
+      showToast(
+        blockingIdle.length === 1
+          ? `Assign or rest ${targetIdle.name} before starting time.`
+          : `Assign or rest ${targetIdle.name} (+${blockingIdle.length - 1} more) before starting time.`
+      );
+      return;
+    }
+  }
+
   const anyActive = state.commanderState.roster.some(
-    (v) => (v.status === 'assigned' && v.assignedTileId) || v.status === 'resting'
+    (v) =>
+      (v.status === 'assigned' && v.assignedTileId) ||
+      v.status === 'resting' ||
+      v.status === 'returning_th' ||
+      v.status === 'th_duty' ||
+      (forceRun && v.status === 'standby')
   );
   if (!anyActive) {
-    showToast('Assign or rest at least one crew member first.');
+    showToast('Assign, rest, or stage at least one crew member first.');
     return;
   }
 
   state.holdRequestedInBatch = false;
   state.pendingAssignment = null;
-  renderSearchScreen();
 
   state.executionTimer = setInterval(() => {
     if (!state.missionState) {
@@ -1275,6 +1576,9 @@ export function toggleExecuteMission() {
       }
     }
   }, CONFIG.TICK_INTERVAL_MS);
+
+  // Immediately render "Running... (Tap to Pause)" on frame 0 now that executionTimer is active
+  renderSearchScreen();
 }
 
 /**
@@ -1386,6 +1690,8 @@ export function endMission(outcomeOrBool, reason) {
     v.transitStaminaCost = 0;
     v.status = 'ready';
     v.rtbReason = null;
+    v.didThIntelDuty = false;
+    v.thDutyRemaining = 0;
     v.assignedTileId = null;
     v.location = 'HQ';
     v.transitRemaining = 0;

@@ -46,6 +46,8 @@ import {
   deployAgencySupport,
   handleRadioAlertChoice,
   orderCrewRest,
+  orderReturnToTrailhead,
+  handleTrailheadTap,
   endMission
 } from './engine.js';
 
@@ -257,7 +259,8 @@ function initEventListeners() {
     if (!tileEl) return;
     handleTileTap(tileEl.dataset.tileId);
   });
-  document.getElementById('btn-execute-turn').addEventListener('click', toggleExecuteMission);
+  document.getElementById('btn-execute-turn').addEventListener('click', () => toggleExecuteMission());
+  document.getElementById('btn-execute-run-anyway').addEventListener('click', () => toggleExecuteMission({ forceRun: true }));
   document.getElementById('btn-preview-confirm').addEventListener('click', confirmPendingAssignment);
   document.getElementById('btn-preview-cancel').addEventListener('click', cancelPendingAssignment);
   document.getElementById('btn-close-sector-info').addEventListener('click', closeSectorInspector);
@@ -266,8 +269,9 @@ function initEventListeners() {
     if (!btn) return;
     unassignCrewFromSector(btn.dataset.unassignVol);
   });
+  document.getElementById('trailhead-quad-wrapper').addEventListener('click', handleTrailheadTap);
 
-  // Idle Field Rest Bar buttons
+  // Ready Crew Action Bar buttons (Quick/Full Rest + Return to TH / TH Standby)
   document.getElementById('btn-idle-rest-quick').addEventListener('click', () => {
     if (!state.selectedVolunteerId || state.executionTimer !== null) return;
     orderCrewRest(state.selectedVolunteerId, 'quick', null);
@@ -275,6 +279,10 @@ function initEventListeners() {
   document.getElementById('btn-idle-rest-full').addEventListener('click', () => {
     if (!state.selectedVolunteerId || state.executionTimer !== null) return;
     orderCrewRest(state.selectedVolunteerId, 'full', null);
+  });
+  document.getElementById('btn-idle-return-th').addEventListener('click', () => {
+    if (!state.selectedVolunteerId || state.executionTimer !== null) return;
+    orderReturnToTrailhead(state.selectedVolunteerId);
   });
 
   // Standing Orders Toggle (Check-In on Arrival vs. Auto-Search)
