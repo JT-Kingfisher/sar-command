@@ -8,6 +8,7 @@ import {
   COUNTY_AGENCIES,
   CARRY_TIERS,
   LITTER_TEAM_BONUSES,
+  PATIENT_INTEL_COLORS,
   TERRAIN_META,
   getCommanderRank,
   getStaminaTier,
@@ -143,12 +144,12 @@ export function renderIntroDifficulty() {
     bulletsEl.innerHTML = isHard
       ? `
         <li>Full county emergencies from Mission 1 (no easy starter calls).</li>
-        <li>Start with <strong class="text-rose-300">0 Influence</strong> &amp; <strong class="text-sky-300">3/10</strong> Agency Standing.</li>
+        <li>Start with <strong class="text-rose-300">0 Influence</strong> &amp; <strong class="text-sky-300">3/15</strong> Agency Standing (15 = Victory).</li>
         <li><strong>No Grace Rule:</strong> 1st failure immediately applies Strike 1, Standing -1, and penalties.</li>
       `
       : `
         <li>Starter tutorial calls on Mission 1 for a clean warm-up.</li>
-        <li>Start with <strong class="text-amber-300">2 Influence</strong> &amp; <strong class="text-sky-300">3/10</strong> Agency Standing.</li>
+        <li>Start with <strong class="text-amber-300">2 Influence</strong> &amp; <strong class="text-sky-300">3/15</strong> Agency Standing (15 = Victory).</li>
         <li><strong>First-Failure Grace:</strong> 1st failed call costs -1 Standing only (no strike or fine).</li>
       `;
   }
@@ -192,35 +193,43 @@ export function renderHqHub() {
     compBadge.textContent = `${count} Report${count === 1 ? '' : 's'}`;
   }
 
-  // SAR Agency Standing (0-10) compact HQ bar + active bonus / critical warning tag
+  // SAR Agency Standing (0-15) compact HQ bar + active bonus / victory / critical warning tag
+  const maxStand = CONFIG.AGENCY_STANDING_MAX ?? 15;
   const standing = Number.isFinite(Number(state.commanderState.agencyStanding))
-    ? Math.max(0, Math.min(10, Math.round(Number(state.commanderState.agencyStanding))))
+    ? Math.max(0, Math.min(maxStand, Math.round(Number(state.commanderState.agencyStanding))))
     : (CONFIG.AGENCY_STANDING_START ?? 3);
   const hqStandVal = document.getElementById('hq-standing-val');
   const hqStandBar = document.getElementById('hq-standing-bar');
   const hqStandBonus = document.getElementById('hq-standing-bonus');
   if (hqStandVal) {
-    hqStandVal.textContent = `${standing}/10`;
+    hqStandVal.textContent = `${standing}/${maxStand}`;
     hqStandVal.className = standing <= 1
       ? 'text-[11px] font-mono-tac font-extrabold text-rose-400 animate-pulse shrink-0'
-      : standing >= 10
-        ? 'text-[11px] font-mono-tac font-extrabold text-amber-300 shrink-0'
-        : standing >= 8
-          ? 'text-[11px] font-mono-tac font-extrabold text-emerald-300 shrink-0'
-          : 'text-[11px] font-mono-tac font-extrabold text-sky-300 shrink-0';
+      : standing >= maxStand
+        ? 'text-[11px] font-mono-tac font-extrabold text-yellow-300 shrink-0'
+        : standing >= 10
+          ? 'text-[11px] font-mono-tac font-extrabold text-amber-300 shrink-0'
+          : standing >= 8
+            ? 'text-[11px] font-mono-tac font-extrabold text-emerald-300 shrink-0'
+            : 'text-[11px] font-mono-tac font-extrabold text-sky-300 shrink-0';
   }
   if (hqStandBar) {
-    hqStandBar.style.width = `${standing * 10}%`;
+    hqStandBar.style.width = `${Math.min(100, (standing / maxStand) * 100).toFixed(1)}%`;
     hqStandBar.className = standing <= 1
       ? 'h-full rounded-full bg-rose-500 transition-all'
-      : standing >= 10
-        ? 'h-full rounded-full bg-amber-400 transition-all'
-        : standing >= 8
-          ? 'h-full rounded-full bg-emerald-400 transition-all'
-          : 'h-full rounded-full bg-sky-400/85 transition-all';
+      : standing >= maxStand
+        ? 'h-full rounded-full bg-yellow-300 transition-all'
+        : standing >= 10
+          ? 'h-full rounded-full bg-amber-400 transition-all'
+          : standing >= 8
+            ? 'h-full rounded-full bg-emerald-400 transition-all'
+            : 'h-full rounded-full bg-sky-400/85 transition-all';
   }
   if (hqStandBonus) {
-    if (standing >= 10) {
+    if (standing >= maxStand) {
+      hqStandBonus.textContent = '★ VICTOR • +10% ALL';
+      hqStandBonus.className = 'text-[8px] font-mono-tac font-extrabold uppercase px-1.5 py-0.5 rounded border bg-yellow-950/90 text-yellow-200 border-yellow-400/80 shrink-0';
+    } else if (standing >= 10) {
       hqStandBonus.textContent = '+10% STATS & PAY';
       hqStandBonus.className = 'text-[8px] font-mono-tac font-extrabold uppercase px-1.5 py-0.5 rounded border bg-amber-950/90 text-amber-300 border-amber-500/70 shrink-0';
     } else if (standing >= 8) {
@@ -1172,7 +1181,7 @@ export function renderDispatchReportOverlay(rep) {
       ${patientsHtml}
       <div class="grid grid-cols-2 gap-x-2 gap-y-1.5 pt-2 border-t border-slate-800/80">
         <div>
-          <span class="text-[9px] font-mono-tac uppercase text-slate-500 block">Time Limit</span>
+          <span class="text-[9px] font-mono-tac uppercase text-slate-500 block">Search Limit</span>
           <span class="font-mono-tac font-bold text-amber-300">${timeBadgeText}</span>
         </div>
         <div>
@@ -1372,13 +1381,16 @@ export function renderSearchScreen() {
   if (patStrip) {
     if (isMulti) {
       patStrip.classList.remove('hidden');
-      patStrip.innerHTML = patients.map((p) => {
+      patStrip.innerHTML = patients.map((p, idx) => {
         const firstName = p.name.split(' ')[0];
+        const cIdx = Number.isInteger(p.colorIndex) ? p.colorIndex % PATIENT_INTEL_COLORS.length : idx % PATIENT_INTEL_COLORS.length;
+        const pCol = PATIENT_INTEL_COLORS[cIdx] || PATIENT_INTEL_COLORS[0];
+        const dotHtml = `<span class="inline-block w-2 h-2 rounded-full ${pCol.dotClass} shrink-0"></span>`;
         if (p.status === 'rescued') {
-          return `<span title="${p.name}: ${p.severity}" class="text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded border bg-emerald-950/80 text-emerald-300 border-emerald-700/60">${firstName}: RESCUED &#10003;</span>`;
+          return `<span title="${p.name}: ${p.severity}" class="inline-flex items-center gap-1 text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded border bg-emerald-950/80 text-emerald-300 border-emerald-700/60">${dotHtml}<span>${firstName}: RESCUED &#10003;</span></span>`;
         }
         if (p.status === 'lost') {
-          return `<span title="${p.name}: ${p.severity}" class="text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded border bg-rose-950/70 text-rose-400 border-rose-800/60 line-through">${firstName}: LOST</span>`;
+          return `<span title="${p.name}: ${p.severity}" class="inline-flex items-center gap-1 text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded border bg-rose-950/70 text-rose-400 border-rose-800/60 line-through">${dotHtml}<span>${firstName}: LOST</span></span>`;
         }
         if (p.status === 'located' || p.status === 'extracting') {
           const rem = Math.max(0, p.extractionMinutesRemaining || 0);
@@ -1386,14 +1398,14 @@ export function renderSearchScreen() {
           const crit = rem <= 60 || rem / tot <= 0.25;
           const style = crit
             ? 'bg-rose-950/85 text-rose-200 border-rose-500/80 timer-critical'
-            : 'bg-emerald-950/85 text-cyan-200 border-cyan-400/75';
-          return `<span title="${p.name}: ${p.severity} (${(CARRY_TIERS[p.carryTier] || CARRY_TIERS.assisted).label})" class="text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded border ${style}">${firstName}: EXTRACT ${formatClockHHMM(rem)}</span>`;
+            : `bg-emerald-950/85 text-cyan-200 ${pCol.stripBorder}`;
+          return `<span title="${p.name}: ${p.severity} (${(CARRY_TIERS[p.carryTier] || CARRY_TIERS.assisted).label})" class="inline-flex items-center gap-1 text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded border ${style}">${dotHtml}<span>${firstName}: EXTRACT ${formatClockHHMM(rem)}</span></span>`;
         }
         const crit = p.minutesRemaining <= 180 || p.minutesRemaining / Math.max(1, p.maxMinutes) <= 0.25;
         const style = crit
           ? 'bg-rose-950/80 text-rose-300 border-rose-600/70 timer-critical'
-          : 'bg-[#0f141a] text-amber-300 border-slate-700';
-        return `<span title="${p.name}: ${p.severity}" class="text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded border ${style}">${firstName}: SEARCH ${formatClockHHMM(p.minutesRemaining)}</span>`;
+          : `bg-[#0f141a] ${pCol.textClass} ${pCol.stripBorder}`;
+        return `<span title="${p.name}: ${p.severity}" class="inline-flex items-center gap-1 text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded border ${style}">${dotHtml}<span>${firstName}: SEARCH ${formatClockHHMM(p.minutesRemaining)}</span></span>`;
       }).join('');
     } else {
       patStrip.classList.add('hidden');
@@ -1546,7 +1558,21 @@ export function renderSearchScreen() {
     }
   });
 
-  const activeAssumedId = (state.missionState.intel || 0) > 0 ? state.missionState.assumedTileId : null;
+  const intelValNow = Number(state.missionState.intel) || 0;
+  const assumedPatientsByTile = new Map();
+  if (intelValNow > 0) {
+    patients.forEach((p, idx) => {
+      if (!p || p.status !== 'missing') return;
+      const aId = p.assumedTileId || (!isMulti ? state.missionState.assumedTileId : null);
+      if (!aId) return;
+      if (!assumedPatientsByTile.has(aId)) assumedPatientsByTile.set(aId, []);
+      const cIdx = Number.isInteger(p.colorIndex) ? p.colorIndex % PATIENT_INTEL_COLORS.length : idx % PATIENT_INTEL_COLORS.length;
+      assumedPatientsByTile.get(aId).push({
+        patient: p,
+        color: PATIENT_INTEL_COLORS[cIdx] || PATIENT_INTEL_COLORS[0]
+      });
+    });
+  }
 
   // Grid rendering
   const gridEl = document.getElementById('search-grid');
@@ -1567,7 +1593,8 @@ export function renderSearchScreen() {
     const isTravelingDest = Boolean(assignedVol && assignedVol.transitRemaining > 0);
     const isInspectedTile = state.inspectedTileId === tile.id;
     const tilePathPoints = !isPreviewTarget ? pathPointsByTile.get(tile.id) : null;
-    const isAssumedQuad = Boolean(activeAssumedId && activeAssumedId === tile.id && !tile.cleared && !tile.found);
+    const assumedMatches = !tile.cleared && !tile.found ? (assumedPatientsByTile.get(tile.id) || []) : [];
+    const isAssumedQuad = assumedMatches.length > 0;
 
     const div = document.createElement('div');
     let cls = 'quad-tile';
@@ -1596,9 +1623,17 @@ export function renderSearchScreen() {
     const tagSlice = isSix ? 3 : 4;
     if (isSix) div.style.padding = '2px';
 
-    const coordBadgeHtml = isAssumedQuad
-      ? `<span title="Assumed Patient Quadrant (Intel ${state.missionState.intel}/10)" class="assumed-quad-label ${assumedLabelSize} font-mono-tac font-extrabold text-white bg-fuchsia-500 border border-fuchsia-200/90 px-1 py-0.5 rounded leading-none">${tile.id}</span>`
-      : `<span class="${labelSize} font-mono-tac font-bold text-slate-100 bg-slate-950/75 px-0.5 rounded leading-tight">${tile.id}</span>`;
+    let coordBadgeHtml = `<span class="${labelSize} font-mono-tac font-bold text-slate-100 bg-slate-950/75 px-0.5 rounded leading-tight">${tile.id}</span>`;
+    if (isAssumedQuad) {
+      const leadCol = assumedMatches[0].color;
+      const tipNames = assumedMatches.map((m) => m.patient.name).join(', ');
+      const overlapDotsHtml = assumedMatches.length > 1
+        ? `<span class="inline-flex items-center gap-0.5 ml-0.5">${assumedMatches
+            .map((m) => `<span class="w-1.5 h-1.5 rounded-full ${m.color.dotClass} border border-slate-950"></span>`)
+            .join('')}</span>`
+        : '';
+      coordBadgeHtml = `<span title="Assumed Sector: ${tipNames} (Intel ${intelValNow}/10)" class="inline-flex items-center ${assumedLabelSize} font-mono-tac font-extrabold ${leadCol.badgeClass} border px-1 py-0.5 rounded leading-none shadow-[0_0_8px_rgba(2,6,23,0.9)]">${tile.id}${overlapDotsHtml}</span>`;
+    }
 
     let pathXHtml = '';
     if (tilePathPoints && tilePathPoints.size > 0) {
@@ -1684,11 +1719,22 @@ export function renderSearchScreen() {
       const terrainTitle = TERRAIN_META[inspectedTile.terrain]?.title || 'Backcountry Sector';
       document.getElementById('sector-info-title').textContent = `${inspectedTile.id} — ${terrainTitle}`;
 
-      const isAssumedInspected = Boolean(
-        activeAssumedId && activeAssumedId === inspectedTile.id && !inspectedTile.cleared && !inspectedTile.found
-      );
+      const inspectedAssumed = !inspectedTile.cleared && !inspectedTile.found
+        ? (assumedPatientsByTile.get(inspectedTile.id) || [])
+        : [];
       const assumedBadge = document.getElementById('sector-info-assumed');
-      if (assumedBadge) assumedBadge.classList.toggle('hidden', !isAssumedInspected);
+      if (assumedBadge) {
+        if (inspectedAssumed.length > 0) {
+          assumedBadge.classList.remove('hidden');
+          assumedBadge.innerHTML = inspectedAssumed.map((m) => {
+            const labelTxt = isMulti ? `ASSUMED — ${m.patient.name.split(' ')[0]}` : 'ASSUMED SECTOR';
+            return `<span class="inline-flex items-center gap-1 text-[8px] font-mono-tac font-extrabold uppercase px-1.5 py-0.5 rounded border ${m.color.pillClass}"><span class="w-1.5 h-1.5 rounded-full ${m.color.dotClass}"></span>${labelTxt}</span>`;
+          }).join('');
+        } else {
+          assumedBadge.classList.add('hidden');
+          assumedBadge.innerHTML = '';
+        }
+      }
 
       const statusBadge = document.getElementById('sector-info-status');
       if (statusBadge) {
@@ -2351,8 +2397,53 @@ export function renderRadioModal() {
   else if (intel >= 1) intelDesc = 'Rough lead: general search area only.';
   document.getElementById('radio-modal-intel-desc').textContent = intelDesc;
 
+  const patients = state.missionState.patients || [];
+  const isMulti = patients.length > 1;
   const assumedEl = document.getElementById('radio-modal-assumed-quad');
   assumedEl.textContent = intel > 0 && state.missionState.assumedTileId ? state.missionState.assumedTileId : '?';
+
+  const assumedListEl = document.getElementById('radio-modal-assumed-list');
+  if (assumedListEl) {
+    if (isMulti) {
+      assumedListEl.classList.remove('hidden');
+      assumedListEl.innerHTML = `
+        <div class="text-[9px] font-mono-tac uppercase tracking-wider text-slate-400 font-bold">Per-Patient Sector Leads</div>
+        <div class="space-y-1">
+          ${patients.map((p, idx) => {
+            const cIdx = Number.isInteger(p.colorIndex) ? p.colorIndex % PATIENT_INTEL_COLORS.length : idx % PATIENT_INTEL_COLORS.length;
+            const col = PATIENT_INTEL_COLORS[cIdx] || PATIENT_INTEL_COLORS[0];
+            let rightTxt = '?';
+            let rightCls = 'text-slate-400';
+            if (p.status === 'rescued') {
+              rightTxt = 'RESCUED ✓';
+              rightCls = 'text-emerald-400';
+            } else if (p.status === 'lost') {
+              rightTxt = 'LOST';
+              rightCls = 'text-rose-400';
+            } else if (p.status === 'located' || p.status === 'extracting') {
+              rightTxt = `LOCATED @ ${p.currentTileId || p.tileId}`;
+              rightCls = 'text-cyan-300';
+            } else if (intel > 0 && p.assumedTileId) {
+              rightTxt = p.assumedTileId;
+              rightCls = col.textClass;
+            }
+            return `
+              <div class="flex items-center justify-between gap-2 text-[11px] font-mono-tac bg-[#0d1217] border border-slate-800/80 rounded-lg px-2 py-1">
+                <span class="inline-flex items-center gap-1.5 min-w-0">
+                  <span class="w-2 h-2 rounded-full ${col.dotClass} shrink-0"></span>
+                  <span class="text-slate-200 font-semibold truncate">${p.name}</span>
+                </span>
+                <span class="font-extrabold shrink-0 ${rightCls}">${rightTxt}</span>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    } else {
+      assumedListEl.classList.add('hidden');
+      assumedListEl.innerHTML = '';
+    }
+  }
 
   const curWx = state.missionState.currentWeather || WEATHER_TYPES[0];
   const fcWx = state.missionState.forecastWeather || WEATHER_TYPES[0];
@@ -2403,6 +2494,7 @@ export function renderDebriefScreen(summary) {
     agencyStanding = state.commanderState?.agencyStanding ?? 3,
     standingDelta = 0,
     standingAtMax = false,
+    victoryJustAchieved = false,
     adminBadge = 'COMMENDATION',
     adminTone = 'emerald',
     adminQuote = '',
@@ -2543,9 +2635,10 @@ export function renderDebriefScreen(summary) {
   quoteEl.className = tStyle.quote;
   quoteEl.textContent = `"${adminQuote}"`;
 
-  // SAR Agency Standing (0-10) Sliding Scale inside Agency Administrator Review Card
-  const clampedStand = Math.max(0, Math.min(10, Math.round(Number(agencyStanding) || 0)));
-  const standPct = clampedStand * 10;
+  // SAR Agency Standing (0-15) Sliding Scale inside Agency Administrator Review Card
+  const maxStand = CONFIG.AGENCY_STANDING_MAX ?? 15;
+  const clampedStand = Math.max(0, Math.min(maxStand, Math.round(Number(agencyStanding) || 0)));
+  const standPct = (clampedStand / maxStand) * 100;
   const standValEl = document.getElementById('debrief-standing-val');
   const standDeltaEl = document.getElementById('debrief-standing-delta');
   const standFillEl = document.getElementById('debrief-standing-fill');
@@ -2553,16 +2646,19 @@ export function renderDebriefScreen(summary) {
   const scaleZeroEl = document.getElementById('debrief-scale-zero');
   const scaleEightEl = document.getElementById('debrief-scale-eight');
   const scaleTenEl = document.getElementById('debrief-scale-ten');
+  const scaleFifteenEl = document.getElementById('debrief-scale-fifteen');
 
   if (standValEl) {
-    standValEl.textContent = `${clampedStand} / 10`;
+    standValEl.textContent = `${clampedStand} / ${maxStand}`;
     standValEl.className = clampedStand <= 1
       ? 'text-xs font-mono-tac font-extrabold text-rose-400'
-      : clampedStand >= 10
-        ? 'text-xs font-mono-tac font-extrabold text-amber-300'
-        : clampedStand >= 8
-          ? 'text-xs font-mono-tac font-extrabold text-emerald-300'
-          : 'text-xs font-mono-tac font-extrabold text-white';
+      : clampedStand >= maxStand
+        ? 'text-xs font-mono-tac font-extrabold text-yellow-300'
+        : clampedStand >= 10
+          ? 'text-xs font-mono-tac font-extrabold text-amber-300'
+          : clampedStand >= 8
+            ? 'text-xs font-mono-tac font-extrabold text-emerald-300'
+            : 'text-xs font-mono-tac font-extrabold text-white';
   }
   if (standDeltaEl) {
     if (standingDelta > 0) {
@@ -2572,32 +2668,36 @@ export function renderDebriefScreen(summary) {
       standDeltaEl.textContent = `${standingDelta}`;
       standDeltaEl.className = 'text-[10px] font-mono-tac font-bold px-1.5 py-0.5 rounded border bg-rose-950/85 border-rose-500/70 text-rose-300';
     } else if (standingAtMax) {
-      standDeltaEl.textContent = 'MAX 10';
-      standDeltaEl.className = 'text-[10px] font-mono-tac font-bold px-1.5 py-0.5 rounded border bg-amber-950/85 border-amber-500/70 text-amber-300';
+      standDeltaEl.textContent = `MAX ${maxStand}`;
+      standDeltaEl.className = 'text-[10px] font-mono-tac font-bold px-1.5 py-0.5 rounded border bg-yellow-950/85 border-yellow-400/75 text-yellow-200';
     } else {
       standDeltaEl.textContent = '0';
       standDeltaEl.className = 'text-[10px] font-mono-tac font-bold px-1.5 py-0.5 rounded border bg-slate-800 border-slate-700 text-slate-300';
     }
   }
   if (standFillEl) {
-    standFillEl.style.width = `${standPct}%`;
+    standFillEl.style.width = `${standPct.toFixed(1)}%`;
     standFillEl.className = clampedStand <= 1
       ? 'h-full rounded-full bg-rose-500/60 transition-all'
-      : clampedStand >= 10
-        ? 'h-full rounded-full bg-amber-400/70 transition-all'
-        : clampedStand >= 8
-          ? 'h-full rounded-full bg-emerald-400/60 transition-all'
-          : 'h-full rounded-full bg-sky-400/45 transition-all';
+      : clampedStand >= maxStand
+        ? 'h-full rounded-full bg-yellow-300/80 transition-all'
+        : clampedStand >= 10
+          ? 'h-full rounded-full bg-amber-400/70 transition-all'
+          : clampedStand >= 8
+            ? 'h-full rounded-full bg-emerald-400/60 transition-all'
+            : 'h-full rounded-full bg-sky-400/45 transition-all';
   }
   if (standMarkerEl) {
-    standMarkerEl.style.left = `${standPct}%`;
+    standMarkerEl.style.left = `${standPct.toFixed(1)}%`;
     standMarkerEl.className = clampedStand <= 0
       ? 'standing-marker bg-rose-500'
-      : clampedStand >= 10
-        ? 'standing-marker bg-amber-400'
-        : clampedStand >= 8
-          ? 'standing-marker bg-emerald-400'
-          : 'standing-marker bg-white';
+      : clampedStand >= maxStand
+        ? 'standing-marker bg-yellow-300'
+        : clampedStand >= 10
+          ? 'standing-marker bg-amber-400'
+          : clampedStand >= 8
+            ? 'standing-marker bg-emerald-400'
+            : 'standing-marker bg-white';
   }
   if (scaleZeroEl) {
     scaleZeroEl.className = clampedStand <= 0
@@ -2612,6 +2712,11 @@ export function renderDebriefScreen(summary) {
   if (scaleTenEl) {
     scaleTenEl.className = clampedStand >= 10
       ? 'text-amber-300 font-extrabold'
+      : 'text-slate-400';
+  }
+  if (scaleFifteenEl) {
+    scaleFifteenEl.className = clampedStand >= maxStand
+      ? 'text-yellow-200 font-extrabold underline'
       : 'text-slate-400';
   }
 
@@ -2674,7 +2779,7 @@ export function renderDebriefScreen(summary) {
   }
   if (payBonusEl) {
     if (standingPayBonus > 0) {
-      payBonusEl.textContent = `Standing 10 Bonus (+10%): +$${standingPayBonus.toLocaleString()}`;
+      payBonusEl.textContent = `Standing 10+ Bonus (+10%): +$${standingPayBonus.toLocaleString()}`;
       payBonusEl.classList.remove('hidden');
     } else {
       payBonusEl.textContent = '';
@@ -2712,6 +2817,11 @@ export function renderDebriefScreen(summary) {
     footerNoteEl.className = 'text-center text-[11px] font-mono-tac text-rose-300 font-semibold';
     btnReturn.textContent = 'View Termination Notice';
     btnReturn.className = 'w-full py-3.5 rounded-xl text-base uppercase tracking-wide font-extrabold bg-rose-600 hover:bg-rose-500 text-white shadow-lg shadow-rose-950/50 active:scale-[0.98] transition';
+  } else if (victoryJustAchieved) {
+    footerNoteEl.textContent = '15/15 SAR Agency Standing Achieved! Campaign Victory Unlocked.';
+    footerNoteEl.className = 'text-center text-[11px] font-mono-tac text-yellow-200 font-bold';
+    btnReturn.textContent = 'Claim Victory — View Commendation →';
+    btnReturn.className = 'w-full py-3.5 rounded-xl text-sm uppercase tracking-wide font-extrabold bg-gradient-to-b from-yellow-300 to-amber-500 text-slate-950 shadow-lg shadow-amber-500/35 active:scale-[0.98] transition';
   } else {
     footerNoteEl.textContent = departedCrew
       ? `${departedCrew.name} left the roster. Remaining crew rested & progress auto-saved.`
@@ -2723,6 +2833,48 @@ export function renderDebriefScreen(summary) {
 }
 
 /**
+ * Renders the Campaign Victory — County SAR Commendation screen when Standing reaches 15/15.
+ */
+export function renderVictoryScreen() {
+  const cmd = state.commanderState;
+  const debrief = state.lastDebrief;
+  if (!cmd) return;
+
+  const maxStand = CONFIG.AGENCY_STANDING_MAX ?? 15;
+  const isHard = cmd.difficulty === 'hard';
+  const commendation = debrief?.victoryCommendation
+    || `Commander ${cmd.commanderName}, you took a leaking shack with zero funding and built ${cmd.townName} into the premier Search & Rescue command in the region.`;
+
+  document.getElementById('victory-standing').textContent = `${cmd.agencyStanding ?? maxStand} / ${maxStand} STANDING`;
+  document.getElementById('victory-commendation-text').textContent = `"${commendation}"`;
+  document.getElementById('victory-signature').textContent = `— Agency Administrator, ${cmd.townName} County SAR Oversight`;
+  document.getElementById('victory-commander').textContent = cmd.commanderName;
+  document.getElementById('victory-town').textContent = cmd.townName;
+  document.getElementById('victory-rank').textContent = cmd.rank || getCommanderRank(cmd.influence).title;
+
+  const diffEl = document.getElementById('victory-difficulty');
+  if (diffEl) {
+    diffEl.textContent = isHard ? 'HARD' : 'EASY';
+    diffEl.className = isHard
+      ? 'text-[9px] font-mono-tac font-extrabold uppercase px-2 py-0.5 rounded bg-rose-950/85 text-rose-200 border border-rose-500/70'
+      : 'text-[9px] font-mono-tac font-extrabold uppercase px-2 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-600/60';
+  }
+
+  document.getElementById('victory-hq-tier').textContent = `Level ${cmd.station?.level || 1} — ${cmd.station?.name || 'Small Operations Shack'}`;
+  document.getElementById('victory-missions').textContent = String(cmd.missionsCompleted || 0);
+  document.getElementById('victory-patients').textContent = String(cmd.patientsRescued || 0);
+  const moneyEl = document.getElementById('victory-money');
+  moneyEl.textContent = formatMoney(cmd.money || 0);
+  moneyEl.className = `font-mono-tac font-bold mt-0.5 ${(cmd.money || 0) < 0 ? 'text-rose-400' : 'text-emerald-400'}`;
+  document.getElementById('victory-influence').textContent = String(cmd.influence || 0);
+
+  const tryHardBtn = document.getElementById('btn-victory-hard');
+  if (tryHardBtn) {
+    tryHardBtn.classList.toggle('hidden', isHard);
+  }
+}
+
+/**
  * Renders the Game Over — Command Termination Notice screen with career service record.
  */
 export function renderGameOverScreen() {
@@ -2730,16 +2882,17 @@ export function renderGameOverScreen() {
   const debrief = state.lastDebrief;
   if (!cmd) return;
 
+  const maxStand = CONFIG.AGENCY_STANDING_MAX ?? 15;
   const termReason = debrief?.terminationReason || 'consecutive_failures';
   const reasonBadgeText = termReason === 'both'
-    ? '0/10 STANDING • 4/4 STRIKES'
+    ? `0/${maxStand} STANDING • 4/4 STRIKES`
     : termReason === 'standing_zero'
-      ? '0/10 STANDING'
+      ? `0/${maxStand} STANDING`
       : '4/4 STRIKES';
   const causeText = termReason === 'both'
-    ? '0/10 SAR Agency Standing & 4 Consecutive Failures'
+    ? `0/${maxStand} SAR Agency Standing & 4 Consecutive Failures`
     : termReason === 'standing_zero'
-      ? 'SAR Agency Standing Reached 0/10'
+      ? `SAR Agency Standing Reached 0/${maxStand}`
       : '4 Consecutive Mission Failures';
 
   const noticeText = debrief?.terminationNotice
@@ -2760,11 +2913,11 @@ export function renderGameOverScreen() {
     diffEl.className = `font-mono-tac font-bold mt-0.5 ${isHard ? 'text-rose-300' : 'text-emerald-300'}`;
   }
   const finalStanding = Number.isFinite(Number(cmd.agencyStanding))
-    ? Math.max(0, Math.min(10, Math.round(Number(cmd.agencyStanding))))
+    ? Math.max(0, Math.min(maxStand, Math.round(Number(cmd.agencyStanding))))
     : 0;
   const standEl = document.getElementById('gameover-standing');
   if (standEl) {
-    standEl.textContent = `${finalStanding} / 10`;
+    standEl.textContent = `${finalStanding} / ${maxStand}`;
     standEl.className = `font-mono-tac font-bold mt-0.5 ${finalStanding <= 0 ? 'text-rose-400' : 'text-amber-300'}`;
   }
   const causeEl = document.getElementById('gameover-cause');

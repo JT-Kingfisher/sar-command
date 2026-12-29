@@ -14,9 +14,10 @@ export const CONFIG = {
   MAX_CONSECUTIVE_FAILURES: 4,
   AGENCY_STANDING_START: 3,
   AGENCY_STANDING_MIN: 0,
-  AGENCY_STANDING_MAX: 10,
+  AGENCY_STANDING_MAX: 15,
   AGENCY_STANDING_STAT_BONUS_MIN: 8,
   AGENCY_STANDING_PAY_BONUS_MIN: 10,
+  AGENCY_STANDING_VICTORY_MIN: 15,
   NIGHT_UNLOCK_HQ_LEVEL: 2,
   NIGHT_MISSION_CHANCE: 0.38,
   REST_QUICK_MINUTES: 20,
@@ -889,10 +890,47 @@ export const RADIO_ARRIVAL_STORIES = {
 
 export const ROW_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'];
 
+// Phase 4.8: Per-Patient Color Palette for Multi-Casualty Assumed Sector Intel Markers
+export const PATIENT_INTEL_COLORS = [
+  {
+    id: 'amber',
+    label: 'Amber',
+    hex: '#f59e0b',
+    glowRgba: 'rgba(245, 158, 11, 0.85)',
+    dotClass: 'bg-amber-400',
+    badgeClass: 'bg-amber-400 text-slate-950 border-amber-100/95',
+    pillClass: 'bg-amber-950/90 text-amber-200 border-amber-400/80',
+    stripBorder: 'border-amber-400/85',
+    textClass: 'text-amber-300'
+  },
+  {
+    id: 'cyan',
+    label: 'Cyan',
+    hex: '#22d3ee',
+    glowRgba: 'rgba(34, 211, 238, 0.85)',
+    dotClass: 'bg-cyan-400',
+    badgeClass: 'bg-cyan-400 text-slate-950 border-cyan-100/95',
+    pillClass: 'bg-cyan-950/90 text-cyan-200 border-cyan-400/80',
+    stripBorder: 'border-cyan-400/85',
+    textClass: 'text-cyan-300'
+  },
+  {
+    id: 'magenta',
+    label: 'Magenta',
+    hex: '#e879f9',
+    glowRgba: 'rgba(232, 121, 249, 0.85)',
+    dotClass: 'bg-fuchsia-400',
+    badgeClass: 'bg-fuchsia-500 text-white border-fuchsia-200/95',
+    pillClass: 'bg-fuchsia-950/90 text-fuchsia-200 border-fuchsia-400/80',
+    stripBorder: 'border-fuchsia-400/85',
+    textClass: 'text-fuchsia-300'
+  }
+];
+
 export const SCREENS = [
   'screen-start', 'screen-intro', 'screen-hq', 'screen-roster',
   'screen-upgrades', 'screen-agencies', 'screen-dispatch',
-  'screen-search', 'screen-debrief', 'screen-gameover'
+  'screen-search', 'screen-debrief', 'screen-gameover', 'screen-victory'
 ];
 
 // Cause-Aware Agency Administrator Review Message Pools (Phase 1)
@@ -971,12 +1009,17 @@ export const AGENCY_ADMIN_REVIEWS = {
     ({ townName, location }) => `Because this is your first failed operation at ${location}, County Oversight is applying a one-time grace warning instead of a formal strike. Your SAR Agency Standing still dropped -1—tighten your dispatch plan before the next call in ${townName}, because full strikes apply from here on out.`
   ],
   termination_standing_zero: [
-    ({ commanderName, townName }) => `Effective immediately, the County SAR Oversight Board has revoked the commission of Incident Commander ${commanderName} for ${townName}. Your SAR Agency Standing has fallen to 0/10, leaving the county with zero operational confidence in your command.`,
-    ({ commanderName, townName }) => `Order of Removal — ${townName} SAR Unit: With SAR Agency Standing collapsing to 0/10, County Oversight can no longer authorize Incident Commander ${commanderName} to lead emergency field operations. Your contract is terminated effective immediately.`
+    ({ commanderName, townName }) => `Effective immediately, the County SAR Oversight Board has revoked the commission of Incident Commander ${commanderName} for ${townName}. Your SAR Agency Standing has fallen to 0/15, leaving the county with zero operational confidence in your command.`,
+    ({ commanderName, townName }) => `Order of Removal — ${townName} SAR Unit: With SAR Agency Standing collapsing to 0/15, County Oversight can no longer authorize Incident Commander ${commanderName} to lead emergency field operations. Your contract is terminated effective immediately.`
   ],
   termination_both: [
-    ({ commanderName, townName }) => `Effective immediately, the County SAR Oversight Board has permanently revoked the commission of Incident Commander ${commanderName} for ${townName}. Reaching both 4 consecutive mission failures and 0/10 SAR Agency Standing leaves this office no choice but to relieve you of command.`,
-    ({ commanderName, townName }) => `Order of Removal — ${townName} SAR Unit: Four consecutive failed operations and a complete collapse to 0/10 SAR Agency Standing have forced the Agency Administrator to terminate Commander ${commanderName}'s appointment effective immediately.`
+    ({ commanderName, townName }) => `Effective immediately, the County SAR Oversight Board has permanently revoked the commission of Incident Commander ${commanderName} for ${townName}. Reaching both 4 consecutive mission failures and 0/15 SAR Agency Standing leaves this office no choice but to relieve you of command.`,
+    ({ commanderName, townName }) => `Order of Removal — ${townName} SAR Unit: Four consecutive failed operations and a complete collapse to 0/15 SAR Agency Standing have forced the Agency Administrator to terminate Commander ${commanderName}'s appointment effective immediately.`
+  ],
+  victory: [
+    ({ commanderName, townName, difficultyLabel }) => `Commander ${commanderName}, you took a leaking shack with zero funding and built ${townName} into the premier Search & Rescue command in the region. Achieving 15/15 SAR Agency Standing on ${difficultyLabel} earns you the County Board's highest commendation—the mountain is in the best hands it has ever known.`,
+    ({ commanderName, townName }) => `Official Commendation — ${townName} SAR Command: Reaching 15/15 SAR Agency Standing is a landmark achievement. Under Incident Commander ${commanderName}'s leadership, families across ${townName} sleep safer knowing your crews will bring them home. The radio is yours for as long as you choose to serve.`,
+    ({ commanderName, townName, difficultyLabel }) => `Remarkable work, Commander ${commanderName}. Every rescue, night push, and tough call on the radio brought ${townName} to 15/15 Agency Standing (${difficultyLabel}). County leadership grants you full permanent charter—continue commanding in Endless Mode whenever the dispatch board lights up.`
   ],
   termination: [
     ({ commanderName, townName, outcomeReason }) => outcomeReason === 'crew_sidelined'

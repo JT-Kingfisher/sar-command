@@ -1,3 +1,4 @@
+import { PATIENT_INTEL_COLORS } from '../config.js';
 import { state, hasEquipment } from '../state.js';
 
 /* =======================================================
@@ -327,9 +328,11 @@ export function renderNightLightingOverlay() {
 }
 
 /**
- * Draws Phase 4.7 Patient Extraction visual overlays onto #search-extract-canvas:
- * 1. Emerald/teal dashed carry routes + directional chevrons (visible over cleared tiles & Night Ops)
- * 2. High-contrast medical cross (+) / PT badge on any quadrant holding a 'located' or 'extracting' patient
+ * Draws Phase 4.7 Patient Extraction visual overlays AND Phase 4.8 per-patient
+ * color-coded Assumed Sector Intel frame accents onto #search-extract-canvas:
+ * 1. Per-patient Amber/Cyan/Magenta corner brackets & overlap dots for 'missing' leads
+ * 2. Emerald/teal dashed carry routes + directional chevrons (visible over cleared tiles & Night Ops)
+ * 3. High-contrast medical cross (+) / PT badge on any quadrant holding a 'located' or 'extracting' patient
  */
 export function renderExtractionOverlay() {
   const canvas = document.getElementById('search-extract-canvas');
@@ -337,11 +340,23 @@ export function renderExtractionOverlay() {
 
   const patients = Array.isArray(state.missionState.patients) ? state.missionState.patients : [];
   const activePts = patients.filter((p) => p && (p.status === 'located' || p.status === 'extracting'));
+  const intelVal = Number(state.missionState.intel) || 0;
+  const assumedByTile = new Map();
+  if (intelVal > 0) {
+    patients.forEach((p, idx) => {
+      if (!p || p.status !== 'missing' || !p.assumedTileId) return;
+      const tObj = state.missionState.tiles.find((t) => t.id === p.assumedTileId);
+      if (!tObj || tObj.cleared || tObj.found) return;
+      if (!assumedByTile.has(p.assumedTileId)) assumedByTile.set(p.assumedTileId, []);
+      const cIdx = Number.isInteger(p.colorIndex) ? p.colorIndex % PATIENT_INTEL_COLORS.length : idx % PATIENT_INTEL_COLORS.length;
+      assumedByTile.get(p.assumedTileId).push(PATIENT_INTEL_COLORS[cIdx] || PATIENT_INTEL_COLORS[0]);
+    });
+  }
   const previewExtract = state.pendingAssignment?.isExtractionOrder && Array.isArray(state.pendingAssignment.extractRouteWaypoints)
     ? state.pendingAssignment.extractRouteWaypoints
     : null;
 
-  if (activePts.length === 0 && !previewExtract) {
+  if (activePts.length === 0 && assumedByTile.size === 0 && !previewExtract) {
     canvas.classList.add('hidden');
     return;
   }
@@ -355,6 +370,43 @@ export function renderExtractionOverlay() {
   const tileById = new Map(state.missionState.tiles.map((t) => [t.id, t]));
 
   ctx.clearRect(0, 0, W, H);
+
+  // 1. Per-patient color-coded Assumed Sector corner brackets (crisp in Day & Night Ops)
+  assumedByTile.forEach((colors, tileId) => {
+    const t = tileById.get(tileId);
+    if (!t || colors.length === 0) return;
+    const x0 = t.col * cell + 3;
+    const y0 = t.row * cell + 3;
+    const cw = cell - 6;
+    const ch = cell - 6;
+    const cornerLen = Math.max(7, Math.min(13, cell * 0.2));
+
+    const drawCorners = (hex, offset) => {
+      const ix = x0 + offset;
+      const iy = y0 + offset;
+      const iw = cw - offset * 2;
+      const ih = ch - offset * 2;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(2, 6, 23, 0.85)';
+      ctx.lineWidth = 4.2;
+      ctx.lineCap = 'square';
+      ctx.beginPath();
+      // Top-right, bottom-left, bottom-right brackets (leave top-left clean for coord badge)
+      ctx.moveTo(ix + iw - cornerLen, iy); ctx.lineTo(ix + iw, iy); ctx.lineTo(ix + iw, iy + cornerLen);
+      ctx.moveTo(ix, iy + ih - cornerLen); ctx.lineTo(ix, iy + ih); ctx.lineTo(ix + cornerLen, iy + ih);
+      ctx.moveTo(ix + iw - cornerLen, iy + ih); ctx.lineTo(ix + iw, iy + ih); ctx.lineTo(ix + iw, iy + ih - cornerLen);
+      ctx.stroke();
+
+      ctx.strokeStyle = hex;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    colors.slice(0, 3).forEach((colObj, layerIdx) => {
+      drawCorners(colObj.hex, layerIdx * 3.5);
+    });
+  });
 
   const pointForId = (nodeId) => {
     if (nodeId === 'TH') return { x: W * 0.5, y: H - 2 };

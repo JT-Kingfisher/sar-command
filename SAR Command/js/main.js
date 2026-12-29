@@ -31,7 +31,8 @@ import {
   closeDispatchReport,
   renderSearchScreen,
   renderRadioModal,
-  renderGameOverScreen
+  renderGameOverScreen,
+  renderVictoryScreen
 } from './ui.js';
 import {
   startMission,
@@ -394,8 +395,42 @@ function initEventListeners() {
       showScreen('screen-gameover');
       return;
     }
+    if (state.lastDebrief?.victoryJustAchieved) {
+      renderVictoryScreen();
+      showScreen('screen-victory');
+      return;
+    }
     renderHqHub();
     showScreen('screen-hq');
+  });
+
+  // Campaign Victory Screen (Continue Endless Mode / Try Hard Mode / Start New Campaign)
+  document.getElementById('btn-victory-endless').addEventListener('click', () => {
+    renderHqHub();
+    showScreen('screen-hq');
+    showToast('Endless Mode active — command continues indefinitely!', 'emerald');
+  });
+
+  document.getElementById('btn-victory-hard').addEventListener('click', () => {
+    state.pendingTownName = generateTownName();
+    state.pendingDifficulty = 'hard';
+    document.getElementById('intro-town-name').textContent = state.pendingTownName;
+    document.getElementById('story-town-name').textContent = state.pendingTownName;
+    document.getElementById('input-commander-name').value = '';
+    document.getElementById('intro-name-error').classList.add('hidden');
+    renderIntroDifficulty();
+    showScreen('screen-intro');
+  });
+
+  document.getElementById('btn-victory-new').addEventListener('click', () => {
+    state.pendingTownName = generateTownName();
+    state.pendingDifficulty = 'easy';
+    document.getElementById('intro-town-name').textContent = state.pendingTownName;
+    document.getElementById('story-town-name').textContent = state.pendingTownName;
+    document.getElementById('input-commander-name').value = '';
+    document.getElementById('intro-name-error').classList.add('hidden');
+    renderIntroDifficulty();
+    showScreen('screen-intro');
   });
 
   // Game Over Screen (Command Termination Notice)

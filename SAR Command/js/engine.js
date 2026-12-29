@@ -587,6 +587,35 @@ export function stabilizeAndPauseExtraction(patientId) {
 }
 
 /**
+ * Recomputes individual assumedTileId leads for every currently 'missing' patient
+ * (clearing located/extracting/rescued/lost patients to null) and syncs missionState.assumedTileId.
+ */
+function recalculateAllPatientAssumedTiles(excludeTileId = null) {
+  if (!state.missionState) return;
+  const intel = Math.max(0, Math.min(10, Number(state.missionState.intel) || 0));
+  const tiles = state.missionState.tiles || [];
+  const patients = state.missionState.patients || [];
+  let firstAssumed = null;
+
+  patients.forEach((p) => {
+    if (!p) return;
+    if (p.status !== 'missing' || intel <= 0) {
+      p.assumedTileId = null;
+      return;
+    }
+    const targetTile = tiles.find((t) => t.id === p.tileId) || null;
+    p.assumedTileId = targetTile
+      ? computeAssumedQuadrant(intel, tiles, excludeTileId, targetTile)
+      : null;
+    if (!firstAssumed && p.assumedTileId) {
+      firstAssumed = p.assumedTileId;
+    }
+  });
+
+  state.missionState.assumedTileId = firstAssumed;
+}
+
+/**
  * Transitions a 'missing' patient to 'located', locks in their mathematically fair Extraction Window,
  * recalculates assumed quadrant toward any remaining 'missing' patient, and builds the
  * VHF CH 16 // PATIENT LOCATED radio alert payload (also reused by Dev Tools Instant Locate).
@@ -618,19 +647,8 @@ export function triggerPatientLocated(vol, tile, patient) {
   patient.extractionMinutesRemaining = win.totalMinutes;
 
   const patients = state.missionState.patients || [];
-  const remainingMissing = patients.filter((p) => p.status === 'missing');
-  if (remainingMissing.length > 0) {
-    const nextUrgent = getMostUrgentMissingPatient(patients);
-    const nextTile = nextUrgent ? state.missionState.tiles.find((t) => t.id === nextUrgent.tileId) : null;
-    state.missionState.assumedTileId = computeAssumedQuadrant(
-      state.missionState.intel,
-      state.missionState.tiles,
-      tile.id,
-      nextTile
-    );
-  } else {
-    state.missionState.assumedTileId = null;
-  }
+  patient.assumedTileId = null;
+  recalculateAllPatientAssumedTiles(tile.id);
 
   const urgentActive = getMostUrgentActivePatient(patients);
   if (urgentActive) {
@@ -731,24 +749,25 @@ export function triggerPatientLocated(vol, tile, patient) {
  * Generates a procedural field radio clue story + structured radio alert payload
  * after searching a suspected quadrant or uncovering a fresh lead at Intel 0.
  */
-export function generateClueStory(volName, tile, targetTile, newIntel, newAssumedId, dropped) {
+export function generateClueStory(volName, tile, targetTile, newIntel, newAssumedId, dropped, patientName = null) {
   const leadBadge = `Intel ${newIntel}/10 → ${newAssumedId || '?'}`;
+  const patNote = patientName ? ` (${patientName.split(' ')[0]})` : '';
   let story = '';
 
   if (dropped) {
     const coldLines = [
-      `Searched ${tile.id}, trail went cold and tracks washed out. Re-evaluating leads now.`,
-      `Nothing in ${tile.id}—wind scattered whatever sign was here. That lead didn't pan out.`,
-      `Cleared ${tile.id} with no sign; earlier report may have been a false sighting.`
+      `Searched ${tile.id}${patNote}, trail went cold and tracks washed out. Re-evaluating leads now.`,
+      `Nothing in ${tile.id}${patNote}—wind scattered whatever sign was here. That lead didn't pan out.`,
+      `Cleared ${tile.id}${patNote} with no sign; earlier report may have been a false sighting.`
     ];
     story = pick(coldLines);
   } else {
     const { dir, prox } = getDirectionAndProximity(tile, targetTile);
     const clueLines = [
-      `Searched ${tile.id} and heard shouting coming from the ${dir}—${prox}!`,
-      `Found fresh boot prints leaving ${tile.id} heading ${dir} (${prox}).`,
-      `Spotted a torn jacket snag in ${tile.id} and heard a whistle to the ${dir}—${prox}!`,
-      `Cleared ${tile.id}; picked up a faint SOS call echoing from the ${dir}, ${prox}.`
+      `Searched ${tile.id}${patNote} and heard shouting coming from the ${dir}—${prox}!`,
+      `Found fresh boot prints leaving ${tile.id}${patNote} heading ${dir} (${prox}).`,
+      `Spotted a torn jacket snag in ${tile.id}${patNote} and heard a whistle to the ${dir}—${prox}!`,
+      `Cleared ${tile.id}${patNote}; picked up a faint SOS call echoing from the ${dir}, ${prox}.`
     ];
     story = pick(clueLines);
   }
@@ -1629,7 +1648,7 @@ export function startMission(report) {
         tileId: null
       }];
 
-  const missionPatients = sourcePatients.map((p) => {
+  const missionPatients = sourcePatients.map((p, idx) => {
     const matchedTile = tiles.find((t) => t.patientId === p.id) || tiles.find((t) => t.hasTarget);
     const pMax = p.maxMinutes ?? maxMinutes;
     const spawnTileId = matchedTile ? matchedTile.id : null;
@@ -1637,6 +1656,8 @@ export function startMission(report) {
       id: p.id,
       name: p.name,
       severity: p.severity,
+      colorIndex: idx % 3,
+      assumedTileId: null,
       carryTier: getCarryTierForCondition(p.severity),
       maxMinutes: pMax,
       minutesRemaining: pMax,
@@ -1655,13 +1676,21 @@ export function startMission(report) {
   });
 
   const urgentPat = getMostUrgentMissingPatient(missionPatients);
-  const urgentTile = urgentPat ? tiles.find((t) => t.id === urgentPat.tileId) : null;
-
   const initialIntel = Math.max(0, Math.min(10, Number(report.intel) || 0));
-  const initialAssumedTileId = computeAssumedQuadrant(initialIntel, tiles, null, urgentTile);
+  if (initialIntel > 0) {
+    missionPatients.forEach((p) => {
+      const pTile = tiles.find((t) => t.id === p.tileId) || null;
+      p.assumedTileId = pTile ? computeAssumedQuadrant(initialIntel, tiles, null, pTile) : null;
+    });
+  }
+  const initialAssumedTileId = missionPatients.find((p) => p.assumedTileId)?.assumedTileId || null;
+  const leadSummary = missionPatients
+    .filter((p) => p.assumedTileId)
+    .map((p) => missionPatients.length > 1 ? `${p.name.split(' ')[0]}→${p.assumedTileId}` : p.assumedTileId)
+    .join(', ');
   const intelLog = initialIntel <= 0 || !initialAssumedTileId
     ? `Intel 0/10: No location lead (?). Search grid to gather clues.`
-    : `Intel ${initialIntel}/10: Initial lead points to quadrant ${initialAssumedTileId}.`;
+    : `Intel ${initialIntel}/10: Initial lead points to ${leadSummary}.`;
 
   const currentWeather = (report.currentWeather && WEATHER_TYPES.find((w) => w.id === report.currentWeather.id))
     || pick(WEATHER_TYPES);
@@ -1752,7 +1781,7 @@ export function deployAgencySupport(agencyKey) {
 
   if (agencyKey === 'police') {
     state.missionState.intel = Math.min(10, (state.missionState.intel || 0) + 3);
-    state.missionState.assumedTileId = computeAssumedQuadrant(state.missionState.intel, state.missionState.tiles, null, urgentTile);
+    recalculateAllPatientAssumedTiles();
     let spedUpCount = 0;
     state.commanderState.roster.forEach((v) => {
       if (v.status === 'assigned' && v.assignedTileId === 'TH' && v.transitRemaining > 0) {
@@ -1821,7 +1850,7 @@ export function deployAgencySupport(agencyKey) {
     }
 
     state.missionState.intel = Math.min(10, (state.missionState.intel || 0) + 2);
-    state.missionState.assumedTileId = computeAssumedQuadrant(state.missionState.intel, state.missionState.tiles, null, urgentTile);
+    recalculateAllPatientAssumedTiles();
     const clearedText = clearedIds.length > 0 ? `cleared ${clearedIds.join(', ')}` : 'scanned remaining terrain';
     logMsg = `National Guard: Thermal heli sweep ${clearedText}! Sector narrowed (Intel ${state.missionState.intel}/10 → ${state.missionState.assumedTileId || '?'}).`;
   }
@@ -1978,6 +2007,7 @@ export function resolveOneMinute() {
       if (pat.minutesRemaining <= 0) {
         pat.status = 'lost';
         pat.lossStage = 'search';
+        pat.assumedTileId = null;
         eventOccurred = true;
         const lostTile = state.missionState.tiles.find((t) => t.id === pat.tileId);
         if (lostTile) lostTile.hasTarget = false;
@@ -2181,22 +2211,13 @@ export function resolveOneMinute() {
 
       if (outcomeDelta === 1) {
         state.missionState.intel = Math.min(10, (state.missionState.intel || 0) + 1);
-        if (targetTile) {
-          state.missionState.assumedTileId = computeAssumedQuadrant(
-            state.missionState.intel,
-            state.missionState.tiles,
-            null,
-            targetTile
-          );
-        }
+        recalculateAllPatientAssumedTiles();
         outcomeKind = 'plus';
         const quad = state.missionState.assumedTileId || '?';
         story = pick(TH_INTEL_STORIES.plus)({ name: vol.name, quad });
       } else if (outcomeDelta === -1 && (state.missionState.intel || 0) > 0) {
         state.missionState.intel = Math.max(0, (state.missionState.intel || 0) - 1);
-        state.missionState.assumedTileId = state.missionState.intel > 0 && targetTile
-          ? computeAssumedQuadrant(state.missionState.intel, state.missionState.tiles, null, targetTile)
-          : null;
+        recalculateAllPatientAssumedTiles();
         outcomeKind = 'minus';
         const quad = state.missionState.assumedTileId || '?';
         story = pick(TH_INTEL_STORIES.minus)({ name: vol.name, quad });
@@ -2580,20 +2601,40 @@ export function resolveOneMinute() {
         // Skip simultaneous search-injury roll on discovery tick so PATIENT LOCATED resolves cleanly
         return;
       } else {
+        const matchedAssumedPat = patients.find((p) => p.status === 'missing' && p.assumedTileId === tile.id);
         const urgentPat = getMostUrgentMissingPatient(patients);
-        const targetTile = urgentPat ? state.missionState.tiles.find((t) => t.id === urgentPat.tileId) : null;
-        if (tile.id === state.missionState.assumedTileId && targetTile) {
+        const cluePat = matchedAssumedPat || urgentPat;
+        const targetTile = cluePat ? state.missionState.tiles.find((t) => t.id === cluePat.tileId) : null;
+        if ((matchedAssumedPat || tile.id === state.missionState.assumedTileId) && targetTile) {
           const improved = Math.random() < 0.7;
           const delta = improved ? randInt(1, 2) : -1;
           state.missionState.intel = Math.max(0, Math.min(10, (state.missionState.intel || 0) + delta));
-          state.missionState.assumedTileId = computeAssumedQuadrant(state.missionState.intel, state.missionState.tiles, tile.id, targetTile);
-          const clueRes = generateClueStory(vol.name, tile, targetTile, state.missionState.intel, state.missionState.assumedTileId, !improved);
+          recalculateAllPatientAssumedTiles(tile.id);
+          const patLead = cluePat.assumedTileId || state.missionState.assumedTileId;
+          const clueRes = generateClueStory(
+            vol.name,
+            tile,
+            targetTile,
+            state.missionState.intel,
+            patLead,
+            !improved,
+            patients.length > 1 ? cluePat.name : null
+          );
           eventLogs.push(clueRes.logLine);
           radioAlerts.push(clueRes.alert);
         } else if ((state.missionState.intel || 0) === 0 && targetTile && Math.random() < 0.4) {
           state.missionState.intel = 1;
-          state.missionState.assumedTileId = computeAssumedQuadrant(state.missionState.intel, state.missionState.tiles, tile.id, targetTile);
-          const clueRes = generateClueStory(vol.name, tile, targetTile, state.missionState.intel, state.missionState.assumedTileId, false);
+          recalculateAllPatientAssumedTiles(tile.id);
+          const patLead = cluePat.assumedTileId || state.missionState.assumedTileId;
+          const clueRes = generateClueStory(
+            vol.name,
+            tile,
+            targetTile,
+            state.missionState.intel,
+            patLead,
+            false,
+            patients.length > 1 ? cluePat.name : null
+          );
           eventLogs.push(clueRes.logLine);
           radioAlerts.push(clueRes.alert);
         } else {
@@ -2623,9 +2664,9 @@ export function resolveOneMinute() {
     const nextMissing = getMostUrgentMissingPatient(patients);
     if (!nextMissing) {
       state.missionState.assumedTileId = null;
+      patients.forEach((p) => { p.assumedTileId = null; });
     } else if (state.missionState.intel > 0 && !state.missionState.assumedTileId) {
-      const nextTile = state.missionState.tiles.find((t) => t.id === nextMissing.tileId);
-      state.missionState.assumedTileId = computeAssumedQuadrant(state.missionState.intel, state.missionState.tiles, null, nextTile);
+      recalculateAllPatientAssumedTiles();
     }
   } else {
     state.missionState.minutesRemaining = 0;
@@ -2813,8 +2854,9 @@ export function endMission(outcomeOrBool, reason) {
   const standingStep = isNight ? 2 : 1;
   const wasFirstMission = !cmd.firstMissionDone;
   const previousStreak = cmd.consecutiveFailures || 0;
+  const maxStanding = CONFIG.AGENCY_STANDING_MAX ?? 15;
   const previousStanding = Number.isFinite(Number(cmd.agencyStanding))
-    ? Math.max(CONFIG.AGENCY_STANDING_MIN ?? 0, Math.min(CONFIG.AGENCY_STANDING_MAX ?? 10, Math.round(Number(cmd.agencyStanding))))
+    ? Math.max(CONFIG.AGENCY_STANDING_MIN ?? 0, Math.min(maxStanding, Math.round(Number(cmd.agencyStanding))))
     : (CONFIG.AGENCY_STANDING_START ?? 3);
   const maxStrikes = CONFIG.MAX_CONSECUTIVE_FAILURES || 4;
   const stationLvl = cmd.station?.level || 1;
@@ -2834,9 +2876,9 @@ export function endMission(outcomeOrBool, reason) {
     inf = rep.influenceReward;
     cmd.missionsCompleted = (cmd.missionsCompleted || 0) + 1;
     cmd.consecutiveFailures = 0;
-    const nextStanding = Math.min(CONFIG.AGENCY_STANDING_MAX ?? 10, previousStanding + standingStep);
+    const nextStanding = Math.min(maxStanding, previousStanding + standingStep);
     standingDelta = nextStanding - previousStanding;
-    standingAtMax = previousStanding >= (CONFIG.AGENCY_STANDING_MAX ?? 10);
+    standingAtMax = previousStanding >= maxStanding;
     cmd.agencyStanding = nextStanding;
   } else if (outcome === 'partial' && rescuedCount > 0) {
     const ratio = rescuedCount / totalPatients;
@@ -3009,8 +3051,15 @@ export function endMission(outcomeOrBool, reason) {
         ? 'standing_zero'
         : 'consecutive_failures';
     if (hitZeroStanding) {
-      penaltyNotes.push('SAR Agency Standing reached 0/10: County SAR Oversight Board has permanently revoked your command.');
+      penaltyNotes.push('SAR Agency Standing reached 0/15: County SAR Oversight Board has permanently revoked your command.');
     }
+  }
+
+  // First-Time Campaign Victory Check (SAR Agency Standing >= 15, non-repeating for Endless Mode)
+  const victoryMin = CONFIG.AGENCY_STANDING_VICTORY_MIN ?? 15;
+  const victoryJustAchieved = !terminated && cmd.agencyStanding >= victoryMin && !cmd.victoryAchieved;
+  if (victoryJustAchieved) {
+    cmd.victoryAchieved = true;
   }
 
   cmd.rank = getCommanderRank(cmd.influence).title;
@@ -3041,9 +3090,11 @@ export function endMission(outcomeOrBool, reason) {
   }
 
   const brokeStreak = outcomeReason === 'full_success' && previousStreak > 0;
+  const difficultyLabel = cmd.difficulty === 'hard' ? 'Hard Mode' : 'Easy Mode';
   const reviewContext = {
     townName: cmd.townName,
     commanderName: cmd.commanderName,
+    difficultyLabel,
     rescuedCount,
     totalPatients,
     repType: rep.type,
@@ -3058,7 +3109,9 @@ export function endMission(outcomeOrBool, reason) {
   };
 
   let reviewPool;
-  if (graceTriggered && !terminated) {
+  if (victoryJustAchieved) {
+    reviewPool = AGENCY_ADMIN_REVIEWS.victory;
+  } else if (graceTriggered && !terminated) {
     reviewPool = AGENCY_ADMIN_REVIEWS.first_failure_grace;
   } else if (wasFirstMission) {
     reviewPool = (outcome === 'full' || (outcome === 'partial' && rescuedCount > 0))
@@ -3070,6 +3123,9 @@ export function endMission(outcomeOrBool, reason) {
     reviewPool = AGENCY_ADMIN_REVIEWS[outcomeReason] || AGENCY_ADMIN_REVIEWS.timer_expired;
   }
   const adminQuote = pick(reviewPool)(reviewContext);
+  const victoryCommendation = victoryJustAchieved
+    ? pick(AGENCY_ADMIN_REVIEWS.victory)(reviewContext)
+    : null;
 
   let terminationNotice = null;
   if (terminated) {
@@ -3086,6 +3142,9 @@ export function endMission(outcomeOrBool, reason) {
   if (terminated) {
     adminBadge = 'TERMINATION NOTICE';
     adminTone = 'rose';
+  } else if (victoryJustAchieved) {
+    adminBadge = 'CAMPAIGN VICTORY';
+    adminTone = 'emerald';
   } else if (graceTriggered) {
     adminBadge = 'FIRST-FAILURE GRACE';
     adminTone = 'amber';
@@ -3115,6 +3174,8 @@ export function endMission(outcomeOrBool, reason) {
     agencyStanding: cmd.agencyStanding,
     standingDelta,
     standingAtMax,
+    victoryJustAchieved,
+    victoryCommendation,
     graceTriggered,
     adminBadge,
     adminTone,

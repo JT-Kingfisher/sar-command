@@ -83,6 +83,7 @@ export function createNewCommanderState(commanderName, townName, difficulty = 'e
     money: 0,
     influence: startInfluence,
     agencyStanding: CONFIG.AGENCY_STANDING_START ?? 3,
+    victoryAchieved: false,
     consecutiveFailures: 0,
     firstFailureGraceUsed: isHard,
     missionsCompleted: 0,
@@ -602,8 +603,9 @@ export function loadSavedGame() {
     parsed.money = Number.isFinite(Number(parsed.money)) ? Math.round(Number(parsed.money)) : 0;
     parsed.influence = Number.isFinite(Number(parsed.influence)) ? Math.max(0, Math.round(Number(parsed.influence))) : 0;
     parsed.agencyStanding = Number.isFinite(Number(parsed.agencyStanding))
-      ? Math.max(CONFIG.AGENCY_STANDING_MIN ?? 0, Math.min(CONFIG.AGENCY_STANDING_MAX ?? 10, Math.round(Number(parsed.agencyStanding))))
+      ? Math.max(CONFIG.AGENCY_STANDING_MIN ?? 0, Math.min(CONFIG.AGENCY_STANDING_MAX ?? 15, Math.round(Number(parsed.agencyStanding))))
       : (CONFIG.AGENCY_STANDING_START ?? 3);
+    parsed.victoryAchieved = Boolean(parsed.victoryAchieved);
     parsed.consecutiveFailures = Number.isFinite(Number(parsed.consecutiveFailures))
       ? Math.max(0, Math.min(CONFIG.MAX_CONSECUTIVE_FAILURES, Math.floor(Number(parsed.consecutiveFailures))))
       : 0;

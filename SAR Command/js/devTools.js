@@ -152,9 +152,10 @@ function renderDevDrawerState() {
       summaryEl.textContent = 'No active command loaded (Preset buttons auto-start sandbox).';
     } else {
       const diff = cmd.difficulty === 'hard' ? 'HARD' : 'EASY';
+      const maxStand = CONFIG.AGENCY_STANDING_MAX ?? 15;
       const moneyStr = cmd.money < 0 ? `-$${Math.abs(cmd.money).toLocaleString()}` : `$${cmd.money.toLocaleString()}`;
       summaryEl.textContent =
-        `HQ Lvl ${cmd.station?.level || 1} • ${moneyStr} • ${cmd.influence} Inf • Stand ${cmd.agencyStanding ?? 3}/10 • Strikes ${cmd.consecutiveFailures || 0}/4 • ${diff}${missionLive ? ' • IN MISSION' : ''}`;
+        `HQ Lvl ${cmd.station?.level || 1} • ${moneyStr} • ${cmd.influence} Inf • Stand ${cmd.agencyStanding ?? 3}/${maxStand} • Strikes ${cmd.consecutiveFailures || 0}/4 • ${diff}${missionLive ? ' • IN MISSION' : ''}`;
     }
   }
 
@@ -233,6 +234,7 @@ function applyCareerPreset(level) {
     cmd.money = 10000;
     cmd.influence = 30;
     cmd.agencyStanding = 10;
+    cmd.victoryAchieved = false;
     grantEquipmentIds(cmd, EQUIPMENT_CATALOG.map((e) => e.id));
     let specIdx = 0;
     while (cmd.roster.length < tier.maxVolunteers) {
@@ -391,14 +393,17 @@ export function initDevTools() {
 
   const setStanding = (val) => {
     const cmd = ensureCommanderForDev();
-    cmd.agencyStanding = Math.max(0, Math.min(10, val));
+    const maxStand = CONFIG.AGENCY_STANDING_MAX ?? 15;
+    cmd.agencyStanding = Math.max(0, Math.min(maxStand, val));
     saveGame(false);
     refreshVisibleGameUI();
-    showToast(`DEV: Agency Standing set to ${cmd.agencyStanding}/10.`);
+    showToast(`DEV: Agency Standing set to ${cmd.agencyStanding}/${maxStand}.`);
   };
   document.getElementById('dev-stand-set1').addEventListener('click', () => setStanding(1));
   document.getElementById('dev-stand-set8').addEventListener('click', () => setStanding(8));
   document.getElementById('dev-stand-set10').addEventListener('click', () => setStanding(10));
+  document.getElementById('dev-stand-set14').addEventListener('click', () => setStanding(14));
+  document.getElementById('dev-stand-set15').addEventListener('click', () => setStanding(15));
   document.getElementById('dev-stand-sub').addEventListener('click', () => {
     const cmd = ensureCommanderForDev();
     setStanding((cmd.agencyStanding ?? 3) - 1);
