@@ -240,11 +240,13 @@ export function renderWorldMapCanvas() {
     const ringPhase = (worldMapTick + idx * 3) % 10;
     const radius = 5 + ringPhase * 1.1;
     const alpha = Math.max(0.06, 0.55 - ringPhase * 0.05);
-    const ringRgb = (rep.urgency === 'high' || rep.isRegional)
-      ? '244, 63, 94'
-      : rep.urgency === 'medium'
-        ? '245, 158, 11'
-        : '52, 211, 153';
+    const ringRgb = rep.isNight
+      ? '129, 140, 248'
+      : (rep.urgency === 'high' || rep.isRegional)
+        ? '244, 63, 94'
+        : rep.urgency === 'medium'
+          ? '245, 158, 11'
+          : '52, 211, 153';
 
     ctx.strokeStyle = `rgba(${ringRgb}, ${isSelected ? Math.min(0.9, alpha + 0.3) : alpha})`;
     ctx.lineWidth = isSelected ? 1.5 : 1;

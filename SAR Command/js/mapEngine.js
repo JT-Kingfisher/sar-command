@@ -313,6 +313,13 @@ export function hasHighStandingBonus() {
 }
 
 /**
+ * Returns true when the active mission is a Night Operation.
+ */
+export function isNightMission() {
+  return Boolean(state.missionState?.isNight);
+}
+
+/**
  * Effective transit minutes adjusted by volunteer Travel Speed (1-5), Stamina fatigue,
  * and High SAR Agency Standing (8-10: -10% travel time).
  */
@@ -347,11 +354,13 @@ export function getTerrainStepCostMinutes(tile) {
     mins *= 0.75;
   }
   const wxTravelMult = state.missionState?.currentWeather?.travelMult ?? 1.0;
-  return mins * wxTravelMult;
+  const nightTravelMult = isNightMission() && !hasEquipment('headlamps') ? 1.15 : 1.0;
+  return mins * wxTravelMult * nightTravelMult;
 }
 
 /**
- * Search progress gained per minute (% of 100), modified by Search Speed, gear/vehicles, and weather.
+ * Search progress gained per minute (% of 100), modified by Search Speed, gear/vehicles, weather,
+ * Stamina fatigue, High Standing, and Night Operation darkness (mitigated by Advanced Headlamps).
  */
 export function getSearchGainPerMinute(volunteer, tile) {
   const baseHourlyMap = { 1: 100, 2: 68, 3: 52, 4: 42, 5: 34 };
@@ -365,13 +374,16 @@ export function getSearchGainPerMinute(volunteer, tile) {
   const wxSearchMult = state.missionState?.currentWeather?.searchMult ?? 1.0;
   const stmSearchMult = getStaminaModifiers(volunteer).searchMult;
   const standingSearchMult = hasHighStandingBonus() ? 1.10 : 1.0;
-  mult *= wxSearchMult * stmSearchMult * standingSearchMult;
+  const nightSearchMult = isNightMission()
+    ? (hasEquipment('headlamps') ? 0.90 : 0.65)
+    : 1.0;
+  mult *= wxSearchMult * stmSearchMult * standingSearchMult * nightSearchMult;
   return (basePerHour * mult) / 60;
 }
 
 /**
  * Effective hourly injury probability, modified by Capability, gear, Fire Support, weather,
- * Stamina fatigue, and High SAR Agency Standing (8-10: -10% risk).
+ * Stamina fatigue, High Standing, and Night Operation darkness (mitigated by Advanced Headlamps).
  */
 export function getEffectiveHourlyRisk(volunteer, tile) {
   const riskChanceMap = { 1: 0.02, 2: 0.06, 3: 0.12, 4: 0.20, 5: 0.28 };
@@ -395,7 +407,10 @@ export function getEffectiveHourlyRisk(volunteer, tile) {
   const wxRiskMult = state.missionState?.currentWeather?.riskMult ?? 1.0;
   const stmRiskMult = getStaminaModifiers(volunteer).riskMult;
   const standingRiskMult = hasHighStandingBonus() ? 0.90 : 1.0;
-  eff *= wxRiskMult * stmRiskMult * standingRiskMult;
+  const nightRiskMult = isNightMission()
+    ? (hasEquipment('headlamps') ? 1.15 : 1.50)
+    : 1.0;
+  eff *= wxRiskMult * stmRiskMult * standingRiskMult * nightRiskMult;
   return Math.max(0.005, eff);
 }
 
@@ -536,6 +551,14 @@ export function buildAssignmentPreview(vol, tileId) {
   if (hasHighStandingBonus()) {
     activeBonuses.push('Standing 8+: +10% Stats');
   }
+  if (isNightMission()) {
+    if (hasEquipment('headlamps')) {
+      activeBonuses.push('🌙 Night Ops (-10% Search, +15% Risk)');
+      activeBonuses.push('🔦 Advanced Headlamps');
+    } else {
+      activeBonuses.push('🌙 Night Ops (-35% Search, +50% Risk, +15% Travel)');
+    }
+  }
 
   const stmMod = getStaminaModifiers(vol);
   if (stmMod.state === 'exhausted') {
@@ -666,6 +689,14 @@ export function getSectorModifiers(tile) {
   }
   if (hasHighStandingBonus()) {
     mods.push({ label: 'Standing 8+: +10% Stats', tone: 'sky' });
+  }
+  if (isNightMission()) {
+    if (hasEquipment('headlamps')) {
+      mods.push({ label: '🌙 Night Ops (-10% Search, +15% Risk)', tone: 'indigo' });
+      mods.push({ label: '🔦 Advanced Headlamps (Darkness Mitigated)', tone: 'emerald' });
+    } else {
+      mods.push({ label: '🌙 Night Ops (-35% Search, +50% Risk, +15% Travel)', tone: 'indigo' });
+    }
   }
 
   return mods;

@@ -1,4 +1,4 @@
-import { state } from '../state.js';
+import { state, hasEquipment } from '../state.js';
 
 /* =======================================================
    16-BIT ACTIVE SEARCH MAP & TRAILHEAD CANVAS RENDERERS
@@ -226,6 +226,106 @@ export function renderSearchMapCanvas() {
   state.missionState.mapRendered = true;
 }
 
+/**
+ * Draws a lightweight midnight-blue night overlay and soft warm radial light pools
+ * around active searchers on #search-night-canvas (layered below #search-grid so labels stay crisp).
+ * Designed to stay decoupled from square tile art for Phase 5 Hex Grid transfer.
+ */
+export function renderNightLightingOverlay() {
+  const canvas = document.getElementById('search-night-canvas');
+  if (!canvas || !state.missionState) return;
+
+  const isNight = Boolean(state.missionState.isNight);
+  const revealPatients = Boolean(state.devRevealPatients);
+
+  if (!isNight && !revealPatients) {
+    canvas.classList.add('hidden');
+    return;
+  }
+
+  canvas.classList.remove('hidden');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width;
+  const H = canvas.height;
+  const size = state.missionState.gridSize;
+  const cell = W / size;
+
+  ctx.clearRect(0, 0, W, H);
+
+  if (isNight) {
+    const hasHeadlamps = hasEquipment('headlamps');
+
+    // 1. Translucent midnight-blue darkness tint
+    ctx.fillStyle = 'rgba(7, 14, 38, 0.56)';
+    ctx.fillRect(0, 0, W, H);
+
+    const tileById = new Map(state.missionState.tiles.map((t) => [t.id, t]));
+    const activeFieldCrew = (state.commanderState?.roster || []).filter(
+      (v) => v.status !== 'injured' && v.location && tileById.has(v.location)
+    );
+
+    // 2. Softly cut back darkness around each active searcher (wider with Advanced Headlamps)
+    const cutoutRadius = hasHeadlamps ? cell * 1.05 : cell * 0.68;
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    activeFieldCrew.forEach((v) => {
+      const t = tileById.get(v.location);
+      const cx = (t.col + 0.5) * cell;
+      const cy = (t.row + 0.5) * cell;
+      const grad = ctx.createRadialGradient(cx, cy, cell * 0.08, cx, cy, cutoutRadius);
+      grad.addColorStop(0, hasHeadlamps ? 'rgba(0,0,0,0.88)' : 'rgba(0,0,0,0.68)');
+      grad.addColorStop(0.55, hasHeadlamps ? 'rgba(0,0,0,0.42)' : 'rgba(0,0,0,0.24)');
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(cx, cy, cutoutRadius, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.restore();
+
+    // 3. Subtle warm headlamp / flashlight glow pools
+    const glowRadius = hasHeadlamps ? cell * 0.92 : cell * 0.58;
+    activeFieldCrew.forEach((v) => {
+      const t = tileById.get(v.location);
+      const cx = (t.col + 0.5) * cell;
+      const cy = (t.row + 0.5) * cell;
+      const glow = ctx.createRadialGradient(cx, cy, 1, cx, cy, glowRadius);
+      glow.addColorStop(0, hasHeadlamps ? 'rgba(254, 249, 195, 0.28)' : 'rgba(253, 224, 71, 0.18)');
+      glow.addColorStop(0.6, hasHeadlamps ? 'rgba(253, 224, 71, 0.10)' : 'rgba(251, 191, 36, 0.05)');
+      glow.addColorStop(1, 'rgba(253, 224, 71, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(cx, cy, glowRadius, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  // Optional Dev Mode Reveal Patient(s) debug outline (dashed magenta border around unrescued patient tiles)
+  if (revealPatients) {
+    const patients = Array.isArray(state.missionState.patients) ? state.missionState.patients : [];
+    const tileById = new Map(state.missionState.tiles.map((t) => [t.id, t]));
+    ctx.save();
+    ctx.strokeStyle = '#e879f9';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 3]);
+    patients.forEach((p) => {
+      if (!p || p.status !== 'missing' || !p.tileId) return;
+      const t = tileById.get(p.tileId);
+      if (!t) return;
+      const x0 = Math.floor(t.col * cell) + 2;
+      const y0 = Math.floor(t.row * cell) + 2;
+      const cw = Math.ceil(cell) - 4;
+      const ch = Math.ceil(cell) - 4;
+      ctx.fillStyle = 'rgba(232, 121, 249, 0.16)';
+      ctx.fillRect(x0, y0, cw, ch);
+      ctx.strokeRect(x0, y0, cw, ch);
+      ctx.fillStyle = '#e879f9';
+      ctx.fillRect(x0 + cw - 5, y0 + 1, 4, 4);
+    });
+    ctx.restore();
+  }
+}
+
 export function renderTrailheadCanvas() {
   if (!state.missionState) return;
   const canvas = document.getElementById('trailhead-canvas');
@@ -274,4 +374,18 @@ export function renderTrailheadCanvas() {
   ctx.fillRect(28, 8, 5, 3);
 
   drawPixelPine(ctx, 7, 9, isSnow, false);
+
+  if (state.missionState.isNight) {
+    ctx.fillStyle = 'rgba(7, 14, 38, 0.48)';
+    ctx.fillRect(0, 0, W, H);
+    // Warm parked-truck headlights & trailhead kiosk lantern glow
+    const lantern = ctx.createRadialGradient(30, 10, 1, 30, 10, 11);
+    lantern.addColorStop(0, 'rgba(254, 240, 138, 0.45)');
+    lantern.addColorStop(1, 'rgba(254, 240, 138, 0)');
+    ctx.fillStyle = lantern;
+    ctx.fillRect(19, 0, 21, 21);
+    ctx.fillStyle = 'rgba(254, 249, 195, 0.55)';
+    ctx.fillRect(7, 23, 2, 2);
+    ctx.fillRect(23, 23, 3, 2);
+  }
 }

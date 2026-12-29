@@ -177,7 +177,7 @@ function appendMissionRadioLog(msg) {
  * Generates a risk-weighted failed risk check transmission (Field Injury vs. Funny Pull-Out)
  * along with its log line and structured Influence-override radio alert payload.
  */
-export function generatePullOutTransmission(vol, tile, wasTileCleared = false) {
+export function generatePullOutTransmission(vol, tile, wasTileCleared = false, forceType = null) {
   const volId = typeof vol === 'object' && vol ? vol.id : null;
   const volName = typeof vol === 'object' && vol ? vol.name : String(vol || 'Searcher');
   const volGender = (typeof vol === 'object' && vol && (vol.gender === 'male' || vol.gender === 'female'))
@@ -185,7 +185,11 @@ export function generatePullOutTransmission(vol, tile, wasTileCleared = false) {
     : inferGenderFromName(volName);
   const risk = Math.max(1, Math.min(5, Number(tile.risk) || 1));
   const funnyChance = PULLOUT_FUNNY_CHANCE_BY_RISK[risk] ?? 0.25;
-  const isFunny = Math.random() < funnyChance;
+  const isFunny = forceType === 'funny'
+    ? true
+    : forceType === 'injury'
+      ? false
+      : Math.random() < funnyChance;
 
   let story = '';
   let tier = 'funny';
@@ -691,8 +695,15 @@ export function startMission(report) {
   const weatherShiftMinute = randInt(120, 240);
   state.selectedReportId = null;
 
+  const isNight = Boolean(report.isNight);
   const truckNote = hasEquipment('command_truck') ? ' (4WD Truck -35%)' : '';
+  const nightLog = isNight
+    ? (hasEquipment('headlamps')
+        ? 'NIGHT OPERATION: Advanced Headlamps active (-10% Search, +15% Risk, normal travel).'
+        : 'NIGHT OPERATION: Darkness active (-35% Search, +50% Risk, +15% Travel).')
+    : null;
   const openingLogs = [
+    ...(nightLog ? [nightLog] : []),
     `Weather: ${currentWeather.name} (${currentWeather.effectText}). Forecast: ${forecastWeather.name}.`,
     `Mobilizing crew HQ → Trailhead (${formatDuration(baseHqTransit)}${truckNote}).`,
     ...(missionPatients.length > 1 ? [`REGIONAL MULTI-CASUALTY: ${missionPatients.length} patients require rescue across the ${size}x${size} grid.`] : []),
@@ -701,6 +712,7 @@ export function startMission(report) {
 
   state.missionState = {
     report,
+    isNight,
     gridSize: size,
     tiles,
     patients: missionPatients,
@@ -1288,6 +1300,8 @@ export function endMission(outcomeOrBool, reason) {
         : 'timer_expired';
 
   const cmd = state.commanderState;
+  const isNight = Boolean(state.missionState?.isNight || rep.isNight);
+  const standingStep = isNight ? 2 : 1;
   const wasFirstMission = !cmd.firstMissionDone;
   const previousStreak = cmd.consecutiveFailures || 0;
   const previousStanding = Number.isFinite(Number(cmd.agencyStanding))
@@ -1311,7 +1325,7 @@ export function endMission(outcomeOrBool, reason) {
     inf = rep.influenceReward;
     cmd.missionsCompleted = (cmd.missionsCompleted || 0) + 1;
     cmd.consecutiveFailures = 0;
-    const nextStanding = Math.min(CONFIG.AGENCY_STANDING_MAX ?? 10, previousStanding + 1);
+    const nextStanding = Math.min(CONFIG.AGENCY_STANDING_MAX ?? 10, previousStanding + standingStep);
     standingDelta = nextStanding - previousStanding;
     standingAtMax = previousStanding >= (CONFIG.AGENCY_STANDING_MAX ?? 10);
     cmd.agencyStanding = nextStanding;
@@ -1325,7 +1339,7 @@ export function endMission(outcomeOrBool, reason) {
     standingDelta = 0;
   } else {
     cmd.missionsFailed = (cmd.missionsFailed || 0) + 1;
-    const nextStanding = Math.max(CONFIG.AGENCY_STANDING_MIN ?? 0, previousStanding - 1);
+    const nextStanding = Math.max(CONFIG.AGENCY_STANDING_MIN ?? 0, previousStanding - standingStep);
     standingDelta = nextStanding - previousStanding;
     cmd.agencyStanding = nextStanding;
 
@@ -1406,27 +1420,30 @@ export function endMission(outcomeOrBool, reason) {
   } else if (graceTriggered) {
     infDelta = 0;
     penaltyNotes.push(
-      'First-Failure Grace (Easy Mode): SAR Agency Standing -1 as a warning. No strike, fine, or Influence loss applied — future failures carry full strikes and penalties.'
+      `First-Failure Grace (Easy Mode): SAR Agency Standing ${standingDelta} as a warning. No strike, fine, or Influence loss applied — future failures carry full strikes and penalties.`
     );
   } else {
-    // Escalating 4-strike consecutive failure consequences
+    const extraNightInf = isNight ? 1 : 0;
+    const fineMult = isNight ? 1.5 : 1.0;
+
+    // Escalating 4-strike consecutive failure consequences (with Night Ops +50% fines & -1 extra Inf)
     if (strikes === 1) {
-      const infLoss = Math.min(cmd.influence || 0, 1);
+      const infLoss = Math.min(cmd.influence || 0, 1 + extraNightInf);
       cmd.influence = Math.max(0, (cmd.influence || 0) - infLoss);
       infDelta = -infLoss;
       penaltyNotes.push('Strike 1 of 4: Formal Agency warning placed on your command file.');
-      if (infLoss > 0) penaltyNotes.push(`-${infLoss} Influence (Agency confidence dip).`);
+      if (infLoss > 0) penaltyNotes.push(`-${infLoss} Influence (${isNight ? 'Agency dip + Night Ops penalty' : 'Agency confidence dip'}).`);
     } else if (strikes === 2) {
-      const rawFine = 150 + (stationLvl - 1) * 100;
+      const rawFine = Math.round((150 + (stationLvl - 1) * 100) * fineMult);
       fineAmount = rawFine;
       cmd.money -= fineAmount;
-      const infLoss = Math.min(cmd.influence || 0, 2);
+      const infLoss = Math.min(cmd.influence || 0, 2 + extraNightInf);
       cmd.influence = Math.max(0, (cmd.influence || 0) - infLoss);
       infDelta = -infLoss;
       penaltyNotes.push(
-        `Strike 2 of 4: Agency Oversight Fine (-$${fineAmount.toLocaleString()}) deducted from unit funds${cmd.money < 0 ? ' (account now in debt)' : ''}.`
+        `Strike 2 of 4: Agency Oversight Fine (-$${fineAmount.toLocaleString()}${isNight ? ', +50% Night Ops' : ''}) deducted from unit funds${cmd.money < 0 ? ' (account now in debt)' : ''}.`
       );
-      if (infLoss > 0) penaltyNotes.push(`-${infLoss} Influence (oversight penalty).`);
+      if (infLoss > 0) penaltyNotes.push(`-${infLoss} Influence (${isNight ? 'oversight + Night Ops penalty' : 'oversight penalty'}).`);
     } else if (strikes === 3) {
       if (cmd.roster.length > 1) {
         const volPool = cmd.roster.filter((m) => m.type !== 'employee');
@@ -1436,30 +1453,34 @@ export function endMission(outcomeOrBool, reason) {
           name: quitter.name,
           role: quitter.type === 'employee' ? (quitter.role || 'SAR Specialist') : 'Local Volunteer'
         };
-        const infLoss = Math.min(cmd.influence || 0, 2);
+        const infLoss = Math.min(cmd.influence || 0, 2 + extraNightInf);
         cmd.influence = Math.max(0, (cmd.influence || 0) - infLoss);
         infDelta = -infLoss;
         penaltyNotes.push(`Strike 3 of 4 (Morale Crisis): ${departedCrew.name} (${departedCrew.role}) resigned and walked off the roster.`);
-        if (infLoss > 0) penaltyNotes.push(`-${infLoss} Influence (roster morale breakdown).`);
+        if (infLoss > 0) penaltyNotes.push(`-${infLoss} Influence (${isNight ? 'morale + Night Ops penalty' : 'roster morale breakdown'}).`);
       } else {
         // Soft-lock safeguard: never drop roster to 0
         nearWalkoutCrew = cmd.roster[0]?.name || 'Your last volunteer';
-        const rawFine = 200 + (stationLvl - 1) * 100;
+        const rawFine = Math.round((200 + (stationLvl - 1) * 100) * fineMult);
         fineAmount = rawFine;
         cmd.money -= fineAmount;
-        const infLoss = Math.min(cmd.influence || 0, 3);
+        const infLoss = Math.min(cmd.influence || 0, 3 + extraNightInf);
         cmd.influence = Math.max(0, (cmd.influence || 0) - infLoss);
         infDelta = -infLoss;
         penaltyNotes.push(
-          `Strike 3 of 4 (Final Warning): ${nearWalkoutCrew} nearly walked out over safety concerns. Agency Probation Fine (-$${fineAmount.toLocaleString()}) deducted${cmd.money < 0 ? ' (account now in debt)' : ''}.`
+          `Strike 3 of 4 (Final Warning): ${nearWalkoutCrew} nearly walked out over safety concerns. Agency Probation Fine (-$${fineAmount.toLocaleString()}${isNight ? ', +50% Night Ops' : ''}) deducted${cmd.money < 0 ? ' (account now in debt)' : ''}.`
         );
-        if (infLoss > 0) penaltyNotes.push(`-${infLoss} Influence (probation penalty).`);
+        if (infLoss > 0) penaltyNotes.push(`-${infLoss} Influence (${isNight ? 'probation + Night Ops penalty' : 'probation penalty'}).`);
       }
     } else if (strikes >= maxStrikes) {
-      const infLoss = Math.min(cmd.influence || 0, 4);
+      const infLoss = Math.min(cmd.influence || 0, 4 + extraNightInf);
       cmd.influence = Math.max(0, (cmd.influence || 0) - infLoss);
       infDelta = -infLoss;
       penaltyNotes.push(`Strike ${maxStrikes} of ${maxStrikes}: County SAR Oversight Board has permanently revoked your command.`);
+    }
+
+    if (isNight) {
+      penaltyNotes.push('Night Operations Failure Stakes: -50% fail stipend, -2 SAR Agency Standing, -1 extra Influence, and +50% Strike 2+ oversight fines.');
     }
   }
 
@@ -1563,6 +1584,7 @@ export function endMission(outcomeOrBool, reason) {
     outcome,
     reason,
     outcomeReason,
+    isNight,
     pay,
     standingPayBonus,
     fineAmount,

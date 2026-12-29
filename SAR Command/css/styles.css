@@ -259,6 +259,9 @@ html, body {
 .world-pin-dot {
   animation: worldPinPulse 1.5s ease-in-out infinite;
 }
+.world-pin-night {
+  box-shadow: 0 0 14px rgba(129, 140, 248, 0.9), 0 0 0 2px rgba(99, 102, 241, 0.55);
+}
 
 /* SAR Agency Standing (0-10) Sliding Scale */
 .standing-track {

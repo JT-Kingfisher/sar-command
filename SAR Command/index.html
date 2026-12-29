@@ -552,8 +552,9 @@
       <header class="bg-[#161e27] border-b border-slate-800 px-3.5 py-2.5 shrink-0">
         <div class="flex items-center justify-between gap-2">
           <div class="min-w-0">
-            <div class="flex items-center gap-1.5">
+            <div class="flex items-center gap-1.5 min-w-0">
               <span id="search-event-title" class="text-sm font-extrabold text-white truncate">Lost Hiker</span>
+              <span id="search-night-badge" class="hidden text-[9px] font-mono-tac font-extrabold uppercase px-1.5 py-0.5 rounded bg-indigo-950/90 text-indigo-200 border border-indigo-400/70 shrink-0 whitespace-nowrap">&#127769; NIGHT OPS</span>
             </div>
             <p id="search-patient-status" class="text-[11px] font-mono-tac text-amber-300 truncate">Status: Dislocated Shoulder</p>
           </div>
@@ -595,6 +596,8 @@
           <div id="search-map-wrapper" class="relative w-full aspect-square rounded-xl overflow-hidden border-2 border-slate-700/90 shadow-lg bg-[#1a2e1a]">
             <!-- 16-Bit Pixel Art Backcountry Map Underlay -->
             <canvas id="search-map-canvas" width="160" height="160" class="pixel-canvas absolute inset-0 w-full h-full pointer-events-none"></canvas>
+            <!-- Lightweight Night Ops Darkness + Searcher Light Pools Overlay (Hex-Ready) -->
+            <canvas id="search-night-canvas" width="160" height="160" class="hidden absolute inset-0 z-[5] w-full h-full pointer-events-none"></canvas>
             <!-- Interactive Tactical Grid Overlay -->
             <div id="search-grid" class="relative z-10 w-full h-full grid">
               <!-- Tiles injected by JS -->
@@ -744,6 +747,9 @@
           <p id="debrief-narrative" class="text-sm text-slate-300 mt-2 leading-relaxed">
             Your volunteers located the subject and escorted them safely to the trailhead.
           </p>
+          <div id="debrief-night-banner" class="hidden mt-3 text-[11px] font-mono-tac font-bold px-2.5 py-1.5 rounded-xl border bg-indigo-950/85 border-indigo-400/60 text-indigo-200 leading-snug">
+            <!-- Populated on Night Operations -->
+          </div>
         </div>
 
         <!-- Agency Administrator Review Card -->
@@ -994,7 +1000,8 @@
             <p>Spend earned funds at the <strong>Main Operations Building</strong> and <strong>Crew Garage / Lounge</strong> to grow your operation:</p>
             <ul class="list-disc pl-4 mt-1.5 space-y-1 text-slate-300">
               <li><strong>HQ Tiers (Lvl 1–4):</strong> Raise crew cap (2 &rarr; 4 &rarr; 6 &rarr; 10), unlock <strong>Vehicle Bays</strong> (0 &rarr; 1 &rarr; 2 &rarr; 4), boost starting Intel, and upgrade HQ visuals.</li>
-              <li><strong>Field Gear &amp; Vehicles:</strong> Buy <em>VHF Radios</em>, <em>Trauma Med Kits</em>, <em>Climbing Rig</em>, <em>4x4 Trail ATV</em>, <em>Thermal Drone</em>, and <em>4WD Command Truck</em> for real minute-by-minute field buffs.</li>
+              <li><strong>Field Gear &amp; Vehicles:</strong> Buy <em>VHF Radios</em>, <em>Trauma Med Kits</em>, <em>Advanced Headlamps ($500)</em>, <em>Climbing Rig</em>, <em>4x4 Trail ATV</em>, <em>Thermal Drone</em>, and <em>4WD Command Truck</em> for real minute-by-minute field buffs.</li>
+              <li><strong>Night Operations (HQ Level 2+):</strong> Once you upgrade to Level 2, calls can roll as high-stakes <strong>Night Operations</strong> (darkness causes -35% Search Speed, +50% Crew Risk, and +15% Travel Slowdown — sharply reduced by owning <strong>Advanced Headlamps</strong>). Full Success awards <strong>+40% Hazard Pay</strong>, <strong>+1 extra Influence</strong>, and <strong>+2 Agency Standing</strong>; Full Failure imposes a <strong>-50% fail stipend</strong>, <strong>-2 Standing</strong>, <strong>-1 extra Influence</strong>, and <strong>+50% Strike 2+ fines</strong>.</li>
               <li><strong>Paid Employees:</strong> Hire <em>Trail Trackers</em>, <em>Swiftwater Specialists</em>, and <em>Alpine Medics</em> (3–5 stats) to safely handle high-risk terrain.</li>
             </ul>
           </div>
@@ -1027,6 +1034,7 @@
         </div>
         <button id="btn-menu-save" class="btn-secondary w-full py-2.5 rounded-xl text-sm">Save Game</button>
         <button id="btn-menu-help" class="btn-secondary w-full py-2.5 rounded-xl text-sm">How to Play</button>
+        <button id="btn-menu-dev" type="button" class="hidden w-full py-2.5 rounded-xl text-xs font-mono-tac font-bold uppercase tracking-wider text-fuchsia-200 bg-fuchsia-950/60 border border-fuchsia-500/60 active:scale-95">Dev Playtest Menu (Shift+D)</button>
         <button id="btn-menu-title" class="w-full py-2.5 rounded-xl text-sm font-semibold text-rose-400 bg-rose-950/30 border border-rose-900/60 active:scale-95">Return to Title Screen</button>
       </div>
     </div>
@@ -1223,6 +1231,111 @@
           <!-- Tactical Response Buttons -->
           <div id="radio-alert-actions" class="grid grid-cols-3 gap-2 pt-0.5">
             <!-- Populated dynamically by showNextRadioAlert() -->
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Discreet Floating DEV Trigger Pill (Shown ONLY when DEV_MODE === true) -->
+    <button id="btn-dev-pill" type="button" title="Open Developer Playtest Menu (Shift+D)" class="hidden absolute top-1 left-1/2 -translate-x-1/2 z-40 px-2 py-0.5 rounded-full bg-fuchsia-950/85 hover:bg-fuchsia-900 border border-fuchsia-500/70 text-[9px] font-mono-tac font-extrabold uppercase tracking-widest text-fuchsia-200 shadow-lg opacity-75 hover:opacity-100 active:scale-95 transition">
+      DEV
+    </button>
+
+    <!-- =========================================================
+         MODAL: DEVELOPER PLAYTEST / SANDBOX DRAWER (DEV_MODE ONLY)
+         ========================================================= -->
+    <div id="modal-dev-tools" class="hidden absolute inset-0 z-[58] bg-black/80 backdrop-blur-xs flex items-center justify-center p-3.5">
+      <div class="bg-[#131a22] border border-fuchsia-500/60 rounded-2xl w-full max-h-[88dvh] flex flex-col overflow-hidden shadow-2xl">
+        <div class="px-4 py-3 bg-[#10151c] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-fuchsia-400 animate-pulse shrink-0"></span>
+              <h3 class="text-sm font-extrabold text-white truncate">Dev Playtest Sandbox</h3>
+            </div>
+            <p id="dev-status-summary" class="text-[9px] font-mono-tac text-fuchsia-200/80 truncate mt-0.5">
+              Sandbox Ready
+            </p>
+          </div>
+          <button id="btn-close-dev-tools" type="button" class="text-slate-300 hover:text-white px-2.5 py-1 rounded-lg bg-slate-800 border border-slate-700 text-xs font-bold active:scale-95 shrink-0">
+            Close
+          </button>
+        </div>
+
+        <div class="p-3.5 scroll-area space-y-4">
+          <!-- Section A: 1-Click Career Presets -->
+          <div class="space-y-2">
+            <div class="text-[10px] font-mono-tac uppercase tracking-wider text-amber-400 font-bold">
+              A. 1-Click Career Presets
+            </div>
+            <div class="space-y-1.5">
+              <button id="dev-preset-lvl2" type="button" class="w-full text-left px-3 py-2 rounded-xl border border-indigo-500/55 bg-indigo-950/45 hover:bg-indigo-950/70 active:scale-[0.98] transition">
+                <div class="text-xs font-extrabold text-white">Lvl 2 &mdash; Night Ops Ready</div>
+                <div class="text-[10px] font-mono-tac text-indigo-200/85">$1,200 &bull; 8 Inf &bull; Stand 5/10 &bull; 4 Crew &bull; Night Op</div>
+              </button>
+              <button id="dev-preset-lvl3" type="button" class="w-full text-left px-3 py-2 rounded-xl border border-emerald-500/55 bg-emerald-950/40 hover:bg-emerald-950/65 active:scale-[0.98] transition">
+                <div class="text-xs font-extrabold text-white">Lvl 3 &mdash; County Outpost</div>
+                <div class="text-[10px] font-mono-tac text-emerald-200/85">$3,500 &bull; 16 Inf &bull; Stand 8/10 &bull; Gear + ATV &bull; 6 Crew</div>
+              </button>
+              <button id="dev-preset-lvl4" type="button" class="w-full text-left px-3 py-2 rounded-xl border border-amber-500/60 bg-amber-950/40 hover:bg-amber-950/65 active:scale-[0.98] transition">
+                <div class="text-xs font-extrabold text-white">Lvl 4 &mdash; Max Regional Director</div>
+                <div class="text-[10px] font-mono-tac text-amber-200/85">$10,000 &bull; 30 Inf &bull; Stand 10/10 &bull; All Gear &bull; 10 Crew</div>
+              </button>
+            </div>
+          </div>
+
+          <!-- Section B: Resources, Standing & Dispatch Controls -->
+          <div class="space-y-2 pt-2 border-t border-slate-800">
+            <div class="text-[10px] font-mono-tac uppercase tracking-wider text-sky-400 font-bold">
+              B. Resources, Standing &amp; Dispatch
+            </div>
+
+            <div class="grid grid-cols-2 gap-1.5">
+              <button id="dev-money-add" type="button" class="btn-secondary py-2 px-2 rounded-xl text-[10px] font-mono-tac uppercase text-emerald-300">+$1,000 Funds</button>
+              <button id="dev-money-sub" type="button" class="btn-secondary py-2 px-2 rounded-xl text-[10px] font-mono-tac uppercase text-rose-300">-$500 (Debt)</button>
+              <button id="dev-inf-add" type="button" class="btn-secondary py-2 px-2 rounded-xl text-[10px] font-mono-tac uppercase text-amber-300">+5 Influence</button>
+              <button id="dev-inf-sub" type="button" class="btn-secondary py-2 px-2 rounded-xl text-[10px] font-mono-tac uppercase text-slate-300">-5 Influence</button>
+            </div>
+
+            <div class="grid grid-cols-5 gap-1">
+              <button id="dev-stand-set1" type="button" class="btn-secondary py-1.5 px-1 rounded-lg text-[9px] font-mono-tac text-rose-300">Set 1</button>
+              <button id="dev-stand-set8" type="button" class="btn-secondary py-1.5 px-1 rounded-lg text-[9px] font-mono-tac text-emerald-300">Set 8</button>
+              <button id="dev-stand-set10" type="button" class="btn-secondary py-1.5 px-1 rounded-lg text-[9px] font-mono-tac text-amber-300">Set 10</button>
+              <button id="dev-stand-sub" type="button" class="btn-secondary py-1.5 px-1 rounded-lg text-[9px] font-mono-tac text-slate-300">St -1</button>
+              <button id="dev-stand-add" type="button" class="btn-secondary py-1.5 px-1 rounded-lg text-[9px] font-mono-tac text-sky-300">St +1</button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-1.5">
+              <button id="dev-strike-add" type="button" class="btn-secondary py-2 px-2 rounded-xl text-[10px] font-mono-tac uppercase text-rose-300">+1 Strike</button>
+              <button id="dev-strike-reset" type="button" class="btn-secondary py-2 px-2 rounded-xl text-[10px] font-mono-tac uppercase text-emerald-300">Reset Strikes (0)</button>
+              <button id="dev-dispatch-night" type="button" class="btn-secondary py-2 px-2 rounded-xl text-[10px] font-mono-tac uppercase text-indigo-200 border-indigo-500/50">Spawn Night Ops</button>
+              <button id="dev-dispatch-regional" type="button" class="btn-secondary py-2 px-2 rounded-xl text-[10px] font-mono-tac uppercase text-purple-200 border-purple-500/50">Spawn 6x6 Multi</button>
+              <button id="dev-dispatch-refresh" type="button" class="btn-secondary py-2 px-2 rounded-xl text-[10px] font-mono-tac uppercase text-amber-200">Unlock Free Refresh</button>
+              <button id="dev-unlock-all-gear" type="button" class="btn-secondary py-2 px-2 rounded-xl text-[10px] font-mono-tac uppercase text-emerald-200">Unlock All Gear</button>
+              <button id="dev-toggle-difficulty" type="button" class="btn-secondary py-2 px-2 rounded-xl text-[10px] font-mono-tac uppercase text-slate-200 col-span-2">Toggle Easy / Hard Mode</button>
+            </div>
+          </div>
+
+          <!-- Section C: Active Mission Shortcuts (Disabled when no mission active) -->
+          <div id="dev-mission-section" class="space-y-2 pt-2 border-t border-slate-800">
+            <div class="flex items-center justify-between">
+              <span class="text-[10px] font-mono-tac uppercase tracking-wider text-fuchsia-400 font-bold">
+                C. Active Mission Shortcuts
+              </span>
+              <span class="text-[9px] font-mono-tac text-slate-500">In-Mission Only</span>
+            </div>
+
+            <div class="grid grid-cols-2 gap-1.5">
+              <button id="dev-toggle-reveal" type="button" class="btn-secondary py-2 px-2.5 rounded-xl text-[10px] font-mono-tac uppercase tracking-wide col-span-2">Reveal Patient(s): OFF</button>
+              <button id="dev-instant-th" type="button" class="btn-secondary py-2 px-2 rounded-xl text-[10px] font-mono-tac uppercase text-emerald-300 col-span-2">Instant Arrive at Trailhead</button>
+              <button id="dev-stamina-drain" type="button" class="btn-secondary py-2 px-2 rounded-xl text-[10px] font-mono-tac uppercase text-amber-300">Drain Stamina (Low)</button>
+              <button id="dev-stamina-full" type="button" class="btn-secondary py-2 px-2 rounded-xl text-[10px] font-mono-tac uppercase text-emerald-300">Full Crew Stamina</button>
+              <button id="dev-trigger-weather" type="button" class="btn-secondary py-2 px-2 rounded-xl text-[10px] font-mono-tac uppercase text-sky-300 col-span-2">Trigger NOAA Weather Shift</button>
+              <button id="dev-trigger-pullout-injury" type="button" class="btn-secondary py-2 px-2 rounded-xl text-[10px] font-mono-tac uppercase text-rose-300">Pull-Out (Injury)</button>
+              <button id="dev-trigger-pullout-funny" type="button" class="btn-secondary py-2 px-2 rounded-xl text-[10px] font-mono-tac uppercase text-amber-300">Pull-Out (Funny)</button>
+              <button id="dev-instant-win" type="button" class="py-2 px-2 rounded-xl text-[10px] font-mono-tac font-bold uppercase bg-emerald-950/75 border border-emerald-500/60 text-emerald-200 active:scale-95 col-span-2">Instant Win</button>
+              <button id="dev-instant-fail-timer" type="button" class="py-2 px-2 rounded-xl text-[10px] font-mono-tac font-bold uppercase bg-rose-950/75 border border-rose-500/60 text-rose-200 active:scale-95">Fail (Timer)</button>
+              <button id="dev-instant-fail-sidelined" type="button" class="py-2 px-2 rounded-xl text-[10px] font-mono-tac font-bold uppercase bg-rose-950/75 border border-rose-500/60 text-rose-200 active:scale-95">Fail (Sidelined)</button>
+            </div>
           </div>
         </div>
       </div>

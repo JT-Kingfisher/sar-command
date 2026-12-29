@@ -130,6 +130,17 @@ export function renderStagingCanvas() {
     if (pulledOutRtbVols.length > 0) parts.push(`${pulledOutRtbVols.length} OUT-RTB`);
     volLabel.textContent = parts.join(' • ');
   }
+
+  // Lightweight midnight-blue tint + warm HQ floodlight pools during Night Operations
+  if (state.missionState?.isNight) {
+    ctx.fillStyle = 'rgba(7, 14, 38, 0.45)';
+    ctx.fillRect(0, 0, W, H);
+    const flood = ctx.createRadialGradient(42, 24, 2, 42, 24, 30);
+    flood.addColorStop(0, 'rgba(254, 240, 138, 0.28)');
+    flood.addColorStop(1, 'rgba(254, 240, 138, 0)');
+    ctx.fillStyle = flood;
+    ctx.fillRect(12, 0, 60, H);
+  }
 }
 
 /* 16-Bit Exterior Operations HQ Compound Renderer & Lightweight Ambient Loop */

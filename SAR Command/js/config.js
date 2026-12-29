@@ -1,6 +1,8 @@
 /* =======================================================
    1. CONFIGURATION & CONSTANTS
    ======================================================= */
+export const DEV_MODE = true;
+
 export const CONFIG = {
   MINUTES_PER_TICK: 1,
   TICK_INTERVAL_MS: 48,
@@ -15,6 +17,8 @@ export const CONFIG = {
   AGENCY_STANDING_MAX: 10,
   AGENCY_STANDING_STAT_BONUS_MIN: 8,
   AGENCY_STANDING_PAY_BONUS_MIN: 10,
+  NIGHT_UNLOCK_HQ_LEVEL: 2,
+  NIGHT_MISSION_CHANCE: 0.38,
   REST_QUICK_MINUTES: 20,
   REST_QUICK_GAIN: 1.0,
   REST_FULL_MINUTES: 90,
@@ -109,6 +113,16 @@ export const EQUIPMENT_CATALOG = [
     cost: 450,
     effectTag: '-25% Injury Risk (All Terrain)',
     description: 'Field trauma kits and stabilization gear that reduce crew injury risk on all quadrants.'
+  },
+  {
+    id: 'headlamps',
+    name: 'Advanced Headlamps',
+    category: 'gear',
+    storageKey: 'gear',
+    usesBay: false,
+    cost: 500,
+    effectTag: 'Cuts Night Ops Difficulty, Travel & Risk',
+    description: 'High-lumen SAR headlamps that cut Night Operation search difficulty, travel slowdown, and crew injury risk.'
   },
   {
     id: 'climbing_rig',

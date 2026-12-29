@@ -37,6 +37,7 @@ import {
 } from './mapEngine.js';
 import {
   renderSearchMapCanvas,
+  renderNightLightingOverlay,
   renderTrailheadCanvas
 } from './renderers/searchMapCanvas.js';
 import {
@@ -256,6 +257,7 @@ export function renderLoadoutStrip(containerId, hideWhenEmpty = false) {
   const badgeMeta = {
     vhf_radios:      { icon: '📻', label: 'VHF Radios' },
     trauma_med_kits: { icon: '🩹', label: 'Med Kits' },
+    headlamps:       { icon: '🔦', label: 'Headlamps' },
     climbing_rig:    { icon: '🧗', label: 'Climbing Rig' },
     trail_atv:       { icon: '🛻', label: '4x4 ATV' },
     thermal_drone:   { icon: '🛸', label: 'Thermal Drone' },
@@ -1092,12 +1094,34 @@ export function renderDispatchReportOverlay(rep) {
       </div>
     `;
 
+  const hasHeadlamps = hasEquipment('headlamps');
+  const nightStakesHtml = rep.isNight
+    ? `
+      <div class="bg-indigo-950/60 border border-indigo-400/60 rounded-xl p-2.5 space-y-1">
+        <div class="flex items-center justify-between gap-2 text-[9px] font-mono-tac uppercase font-extrabold">
+          <span class="text-indigo-200">&#127769; Night Ops Stakes</span>
+          <span class="${hasHeadlamps ? 'text-emerald-300' : 'text-amber-300'}">${hasHeadlamps ? '🔦 Headlamps Active' : 'No Headlamps'}</span>
+        </div>
+        <div class="text-[10px] font-mono-tac text-indigo-100/90 leading-snug">
+          ${hasHeadlamps
+            ? 'Darkness Mitigated: -10% Search, +15% Risk, Normal Travel.'
+            : 'Darkness: -35% Search (+1 Diff), +50% Risk, +15% Travel.'}
+        </div>
+        <div class="text-[10px] font-mono-tac leading-snug flex flex-wrap gap-x-2 gap-y-0.5">
+          <span class="text-emerald-300 font-bold">Win: +40% Pay, +1 Inf, +2 Standing</span>
+          <span class="text-rose-300 font-bold">Fail: -50% Pay, -2 Standing, -1 Inf, +50% Fines</span>
+        </div>
+      </div>
+    `
+    : '';
+
   contentEl.innerHTML = `
     <div class="space-y-1.5">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
           <div class="flex items-center gap-1.5 flex-wrap">
             <h3 class="text-base font-extrabold text-white leading-tight">${rep.type}</h3>
+            ${rep.isNight ? '<span class="text-[9px] font-mono-tac font-extrabold uppercase px-1.5 py-0.5 rounded bg-indigo-950/95 text-indigo-200 border border-indigo-400/80">&#127769; NIGHT OPS</span>' : ''}
             ${rep.isRegional ? '<span class="text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-purple-950/90 text-purple-300 border border-purple-500/70">REGIONAL</span>' : ''}
             ${patCount > 1 ? '<span class="text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-rose-950/90 text-rose-300 border border-rose-500/70">MULTI</span>' : ''}
             ${rep.isTutorial ? '<span class="text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-950/90 text-emerald-300 border border-emerald-600/70">STARTER CALL</span>' : ''}
@@ -1109,6 +1133,8 @@ export function renderDispatchReportOverlay(rep) {
         </span>
       </div>
     </div>
+
+    ${nightStakesHtml}
 
     <div class="bg-[#11161c] border border-slate-800 rounded-xl p-2.5 space-y-2 text-xs">
       ${patientsHtml}
@@ -1224,28 +1250,37 @@ export function renderDispatchBoard() {
 
       const pillBorder = isSelected
         ? 'border-sky-400 text-sky-200'
-        : isHigh
-          ? 'border-rose-500/80 text-rose-100'
-          : isMed
-            ? 'border-amber-500/80 text-amber-100'
-            : 'border-emerald-500/80 text-emerald-100';
+        : rep.isNight
+          ? 'border-indigo-400/90 text-indigo-100'
+          : isHigh
+            ? 'border-rose-500/80 text-rose-100'
+            : isMed
+              ? 'border-amber-500/80 text-amber-100'
+              : 'border-emerald-500/80 text-emerald-100';
 
-      const miniTag = rep.isRegional
-        ? '<span class="px-1 py-0.2 rounded bg-purple-950/95 border border-purple-400/80 text-[8px] font-mono-tac font-extrabold text-purple-200 leading-tight mb-0.5 shadow">REGIONAL</span>'
-        : patCount > 1
-          ? '<span class="px-1 py-0.2 rounded bg-rose-950/95 border border-rose-400/80 text-[8px] font-mono-tac font-extrabold text-rose-200 leading-tight mb-0.5 shadow">MULTI</span>'
-          : '';
+      const miniTags = [];
+      if (rep.isNight) {
+        miniTags.push('<span class="px-1 py-0.2 rounded bg-indigo-950/95 border border-indigo-400/90 text-[8px] font-mono-tac font-extrabold text-indigo-200 leading-tight shadow">&#127769; NIGHT</span>');
+      }
+      if (rep.isRegional) {
+        miniTags.push('<span class="px-1 py-0.2 rounded bg-purple-950/95 border border-purple-400/80 text-[8px] font-mono-tac font-extrabold text-purple-200 leading-tight shadow">REGIONAL</span>');
+      } else if (patCount > 1) {
+        miniTags.push('<span class="px-1 py-0.2 rounded bg-rose-950/95 border border-rose-400/80 text-[8px] font-mono-tac font-extrabold text-rose-200 leading-tight shadow">MULTI</span>');
+      }
+      const miniTag = miniTags.length > 0
+        ? `<span class="flex items-center gap-0.5 mb-0.5">${miniTags.join('')}</span>`
+        : '';
 
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.dataset.reportId = rep.id;
-      btn.setAttribute('aria-label', `Inspect ${rep.type} at ${rep.location}`);
+      btn.setAttribute('aria-label', `Inspect ${rep.isNight ? 'Night Operation ' : ''}${rep.type} at ${rep.location}`);
       btn.className = `world-pin-btn pointer-events-auto ${isSelected ? 'world-pin-selected' : ''}`;
       btn.style.left = `${(rep.mapPos.x * 100).toFixed(1)}%`;
       btn.style.top = `${(rep.mapPos.y * 100).toFixed(1)}%`;
       btn.innerHTML = `
         ${miniTag}
-        <span class="world-pin-dot w-7 h-7 rounded-full border-2 flex items-center justify-center font-mono-tac font-black text-sm leading-none ${dotCls} ${isSelected ? 'ring-2 ring-sky-300 ring-offset-1 ring-offset-slate-950' : ''}">!</span>
+        <span class="world-pin-dot w-7 h-7 rounded-full border-2 flex items-center justify-center font-mono-tac font-black text-sm leading-none ${dotCls} ${rep.isNight ? 'world-pin-night' : ''} ${isSelected ? 'ring-2 ring-sky-300 ring-offset-1 ring-offset-slate-950' : ''}">!</span>
         <span class="mt-0.5 px-1.5 py-0.5 rounded bg-slate-950/90 border ${pillBorder} text-[9px] font-mono-tac font-bold leading-none max-w-[104px] truncate shadow-md">${rep.type}</span>
       `;
       pinsContainer.appendChild(btn);
@@ -1311,6 +1346,11 @@ export function renderSearchScreen() {
     }
   }
 
+  const nightBadge = document.getElementById('search-night-badge');
+  if (nightBadge) {
+    nightBadge.classList.toggle('hidden', !state.missionState.isNight);
+  }
+
   renderLoadoutStrip('search-loadout-strip', true);
 
   // Render 16-bit map once per mission (deterministic seed)
@@ -1318,6 +1358,8 @@ export function renderSearchScreen() {
     renderSearchMapCanvas();
     renderTrailheadCanvas();
   }
+  // Update lightweight Night Ops darkness tint & moving searcher light pools
+  renderNightLightingOverlay();
   // Size the external centered Trailhead quadrant to match 1 grid tile width
   const thWrap = document.getElementById('trailhead-quad-wrapper');
   if (thWrap) {
@@ -1556,8 +1598,11 @@ export function renderSearchScreen() {
       const riskLabel = getSectorRatingLabel(inspectedTile.risk);
       const diffCls = inspectedTile.difficulty >= 4 ? 'text-amber-300' : 'text-slate-100';
       const riskCls = inspectedTile.risk >= 4 ? 'text-rose-400' : inspectedTile.risk === 3 ? 'text-amber-300' : 'text-emerald-400';
+      const nightDiffNote = state.missionState.isNight && !hasEquipment('headlamps')
+        ? ' <span class="text-indigo-300">(+1 Night)</span>'
+        : '';
       document.getElementById('sector-info-metrics').innerHTML = `
-        <span>Difficulty: <strong class="${diffCls}">${inspectedTile.difficulty}/5 ${diffLabel}</strong></span>
+        <span>Difficulty: <strong class="${diffCls}">${inspectedTile.difficulty}/5 ${diffLabel}</strong>${nightDiffNote}</span>
         <span class="text-slate-600">&bull;</span>
         <span>Crew Risk: <strong class="${riskCls}">${inspectedTile.risk}/5 ${riskLabel}</strong></span>
       `;
@@ -1569,7 +1614,8 @@ export function renderSearchScreen() {
           emerald: 'bg-emerald-950/80 text-emerald-300 border-emerald-700/60',
           sky: 'bg-sky-950/80 text-sky-300 border-sky-700/60',
           amber: 'bg-amber-950/80 text-amber-300 border-amber-600/60',
-          rose: 'bg-rose-950/80 text-rose-300 border-rose-600/60'
+          rose: 'bg-rose-950/80 text-rose-300 border-rose-600/60',
+          indigo: 'bg-indigo-950/90 text-indigo-200 border-indigo-400/70'
         };
         if (mods.length > 0) {
           modsEl.innerHTML = mods
@@ -1920,6 +1966,7 @@ export function renderDebriefScreen(summary) {
   const {
     outcome,
     reason,
+    isNight = false,
     pay,
     standingPayBonus = 0,
     fineAmount = 0,
@@ -2000,6 +2047,26 @@ export function renderDebriefScreen(summary) {
           : reason === 'aborted'
             ? `You called off the search at ${rep.location} before locating any patients.`
             : `The ${windowStr} survival window at ${rep.location} expired before anyone could be rescued.`;
+  }
+
+  const nightBannerEl = document.getElementById('debrief-night-banner');
+  if (nightBannerEl) {
+    if (isNight) {
+      nightBannerEl.classList.remove('hidden');
+      if (outcome === 'full') {
+        nightBannerEl.className = 'mt-3 text-[11px] font-mono-tac font-bold px-2.5 py-1.5 rounded-xl border bg-indigo-950/85 border-indigo-400/70 text-indigo-200 leading-snug';
+        nightBannerEl.textContent = '🌙 NIGHT OPS HAZARD PAY — +40% Pay • +1 Bonus Influence • +2 SAR Agency Standing';
+      } else if (outcome === 'partial') {
+        nightBannerEl.className = 'mt-3 text-[11px] font-mono-tac font-bold px-2.5 py-1.5 rounded-xl border bg-indigo-950/85 border-indigo-400/60 text-indigo-200 leading-snug';
+        nightBannerEl.textContent = '🌙 NIGHT OPS PARTIAL EXTRACTION — Proportional Night Hazard Pay Awarded';
+      } else {
+        nightBannerEl.className = 'mt-3 text-[11px] font-mono-tac font-bold px-2.5 py-1.5 rounded-xl border bg-rose-950/75 border-indigo-400/60 text-rose-200 leading-snug';
+        nightBannerEl.textContent = '🌙 NIGHT OPS FAILURE STAKES — -50% Fail Stipend • -2 Standing • -1 Extra Inf • +50% Strike Fines';
+      }
+    } else {
+      nightBannerEl.classList.add('hidden');
+      nightBannerEl.textContent = '';
+    }
   }
 
   // Agency Administrator Review Card

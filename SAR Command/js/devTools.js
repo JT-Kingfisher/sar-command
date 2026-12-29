@@ -1,0 +1,573 @@
+import {
+  CONFIG,
+  HQ_TIERS,
+  EQUIPMENT_CATALOG,
+  SPECIALIST_TEMPLATES,
+  COUNTY_AGENCIES,
+  EVENT_TEMPLATES,
+  WEATHER_TYPES,
+  getCommanderRank,
+  getStaminaTier,
+  generateTownName,
+  pick
+} from './config.js';
+import {
+  state,
+  createNewCommanderState,
+  createVolunteer,
+  createSpecialistCandidate,
+  generateIncidentReport,
+  populateDispatchBoard,
+  saveGame
+} from './state.js';
+import {
+  showScreen,
+  showToast,
+  refreshStartScreen,
+  renderHqHub,
+  renderCrewRoster,
+  renderUpgradesScreen,
+  renderAgenciesScreen,
+  renderDispatchBoard,
+  renderSearchScreen
+} from './ui.js';
+import {
+  stopExecutionLoop,
+  generatePullOutTransmission,
+  generateWeatherAlert,
+  enqueueRadioAlerts,
+  endMission
+} from './engine.js';
+
+/* =======================================================
+   ISOLATED DEVELOPER PLAYTEST / SANDBOX MENU (DEV_MODE)
+   ======================================================= */
+
+function isMissionScreenActive() {
+  const searchEl = document.getElementById('screen-search');
+  return Boolean(state.missionState && searchEl && !searchEl.classList.contains('hidden'));
+}
+
+function ensureCommanderForDev() {
+  if (state.commanderState) return state.commanderState;
+  const town = state.pendingTownName || generateTownName();
+  state.commanderState = createNewCommanderState('Playtester', town, 'easy');
+  populateDispatchBoard();
+  saveGame(false);
+  renderHqHub();
+  showScreen('screen-hq');
+  return state.commanderState;
+}
+
+function syncAgenciesAndRank(cmd) {
+  if (!cmd) return;
+  cmd.rank = getCommanderRank(cmd.influence).title;
+  if (!cmd.agencies || typeof cmd.agencies !== 'object') {
+    cmd.agencies = {};
+  }
+  COUNTY_AGENCIES.forEach((def) => {
+    const unlocked = (cmd.influence || 0) >= def.threshold;
+    cmd.agencies[def.key] = {
+      influence: cmd.influence || 0,
+      priority: unlocked
+    };
+  });
+}
+
+function buildSpecialistRosterMember(tpl) {
+  const cand = createSpecialistCandidate(tpl);
+  const maxStm = Math.max(5, Math.min(8, cand.maxStamina || 6));
+  return {
+    id: 'emp-' + Math.random().toString(36).slice(2, 9),
+    name: cand.name,
+    gender: cand.gender,
+    type: 'employee',
+    role: cand.role,
+    specialty: cand.specialty,
+    status: 'ready',
+    rtbReason: null,
+    assignedTileId: null,
+    location: 'HQ',
+    transitRemaining: 0,
+    transitTotal: 0,
+    transitStaminaCost: 0,
+    hqLegHours: 0,
+    routeWaypoints: [],
+    maxStamina: maxStm,
+    staminaTier: getStaminaTier(maxStm),
+    currentStamina: maxStm,
+    restMinutesRemaining: 0,
+    restType: null,
+    restResumeTileId: null,
+    stats: { ...cand.stats }
+  };
+}
+
+function grantEquipmentIds(cmd, ids) {
+  if (!cmd.equipment || typeof cmd.equipment !== 'object') {
+    cmd.equipment = { atvs: [], drones: [], trucks: [], gear: [] };
+  }
+  ids.forEach((id) => {
+    const item = EQUIPMENT_CATALOG.find((e) => e.id === id);
+    if (!item) return;
+    const key = item.storageKey || 'gear';
+    if (!Array.isArray(cmd.equipment[key])) cmd.equipment[key] = [];
+    if (!cmd.equipment[key].includes(item.id)) {
+      cmd.equipment[key].push(item.id);
+    }
+  });
+}
+
+function refreshVisibleGameUI() {
+  refreshStartScreen();
+  if (!state.commanderState) {
+    renderDevDrawerState();
+    return;
+  }
+
+  const isVisible = (id) => {
+    const el = document.getElementById(id);
+    return Boolean(el && !el.classList.contains('hidden'));
+  };
+
+  if (isVisible('screen-hq')) renderHqHub();
+  if (isVisible('screen-dispatch')) renderDispatchBoard();
+  if (isVisible('screen-roster')) renderCrewRoster();
+  if (isVisible('screen-upgrades')) renderUpgradesScreen();
+  if (isVisible('screen-agencies')) renderAgenciesScreen();
+  if (isVisible('screen-search') && state.missionState) renderSearchScreen();
+
+  renderDevDrawerState();
+}
+
+function renderDevDrawerState() {
+  const summaryEl = document.getElementById('dev-status-summary');
+  const cmd = state.commanderState;
+  const missionLive = isMissionScreenActive();
+
+  if (summaryEl) {
+    if (!cmd) {
+      summaryEl.textContent = 'No active command loaded (Preset buttons auto-start sandbox).';
+    } else {
+      const diff = cmd.difficulty === 'hard' ? 'HARD' : 'EASY';
+      const moneyStr = cmd.money < 0 ? `-$${Math.abs(cmd.money).toLocaleString()}` : `$${cmd.money.toLocaleString()}`;
+      summaryEl.textContent =
+        `HQ Lvl ${cmd.station?.level || 1} • ${moneyStr} • ${cmd.influence} Inf • Stand ${cmd.agencyStanding ?? 3}/10 • Strikes ${cmd.consecutiveFailures || 0}/4 • ${diff}${missionLive ? ' • IN MISSION' : ''}`;
+    }
+  }
+
+  const revealBtn = document.getElementById('dev-toggle-reveal');
+  if (revealBtn) {
+    revealBtn.textContent = state.devRevealPatients ? 'Reveal Patient(s): ON' : 'Reveal Patient(s): OFF';
+    revealBtn.className = state.devRevealPatients
+      ? 'py-2 px-2.5 rounded-xl text-[10px] font-mono-tac font-extrabold uppercase tracking-wide border bg-fuchsia-950/90 border-fuchsia-400 text-fuchsia-200 active:scale-95 transition col-span-2'
+      : 'btn-secondary py-2 px-2.5 rounded-xl text-[10px] font-mono-tac uppercase tracking-wide col-span-2';
+  }
+
+  const missionSection = document.getElementById('dev-mission-section');
+  if (missionSection) {
+    missionSection.classList.toggle('opacity-45', !missionLive);
+    missionSection.querySelectorAll('button').forEach((btn) => {
+      btn.disabled = !missionLive;
+    });
+  }
+}
+
+function openDevDrawer() {
+  const menuModal = document.getElementById('modal-menu');
+  if (menuModal) menuModal.classList.add('hidden');
+  renderDevDrawerState();
+  const drawer = document.getElementById('modal-dev-tools');
+  if (drawer) drawer.classList.remove('hidden');
+}
+
+function closeDevDrawer() {
+  const drawer = document.getElementById('modal-dev-tools');
+  if (drawer) drawer.classList.add('hidden');
+}
+
+function toggleDevDrawer() {
+  const drawer = document.getElementById('modal-dev-tools');
+  if (!drawer) return;
+  if (drawer.classList.contains('hidden')) openDevDrawer();
+  else closeDevDrawer();
+}
+
+function applyCareerPreset(level) {
+  const cmd = ensureCommanderForDev();
+  const tier = HQ_TIERS.find((t) => t.level === level) || HQ_TIERS[1];
+
+  cmd.station = {
+    name: tier.name,
+    level: tier.level,
+    maxVolunteers: tier.maxVolunteers,
+    vehicleBays: tier.vehicleBays,
+    intelBonus: tier.intelBonus,
+    upgrades: HQ_TIERS.filter((t) => t.level <= tier.level).map((t) => t.name)
+  };
+  cmd.firstMissionDone = true;
+  cmd.consecutiveFailures = 0;
+  cmd.dispatchRefreshedThisCycle = false;
+
+  if (level === 2) {
+    cmd.money = 1200;
+    cmd.influence = 8;
+    cmd.agencyStanding = 5;
+    while (cmd.roster.length < 4) {
+      cmd.roster.push(createVolunteer('vol-dev-' + Math.random().toString(36).slice(2, 7)));
+    }
+    if (cmd.roster.length > tier.maxVolunteers) cmd.roster = cmd.roster.slice(0, tier.maxVolunteers);
+  } else if (level === 3) {
+    cmd.money = 3500;
+    cmd.influence = 16;
+    cmd.agencyStanding = 8;
+    grantEquipmentIds(cmd, ['vhf_radios', 'trauma_med_kits', 'headlamps', 'climbing_rig', 'trail_atv']);
+    let specIdx = 0;
+    while (cmd.roster.length < tier.maxVolunteers) {
+      cmd.roster.push(buildSpecialistRosterMember(SPECIALIST_TEMPLATES[specIdx % SPECIALIST_TEMPLATES.length]));
+      specIdx++;
+    }
+  } else if (level === 4) {
+    cmd.money = 10000;
+    cmd.influence = 30;
+    cmd.agencyStanding = 10;
+    grantEquipmentIds(cmd, EQUIPMENT_CATALOG.map((e) => e.id));
+    let specIdx = 0;
+    while (cmd.roster.length < tier.maxVolunteers) {
+      cmd.roster.push(buildSpecialistRosterMember(SPECIALIST_TEMPLATES[specIdx % SPECIALIST_TEMPLATES.length]));
+      specIdx++;
+    }
+  }
+
+  syncAgenciesAndRank(cmd);
+
+  // Regenerate Dispatch Board tailored to preset
+  state.dispatchReports = [];
+  state.selectedReportId = null;
+  if (level === 4) {
+    const regional6x6 = EVENT_TEMPLATES.filter((t) => t.isRegional && t.gridSize === 6);
+    const regTpl = regional6x6.length > 0 ? pick(regional6x6) : null;
+    state.dispatchReports.push(generateIncidentReport(regTpl, state.dispatchReports, { forceNight: true }));
+    state.dispatchReports.push(generateIncidentReport(null, state.dispatchReports, { forceNight: true }));
+    state.dispatchReports.push(generateIncidentReport(null, state.dispatchReports, { forceDay: true }));
+  } else {
+    state.dispatchReports.push(generateIncidentReport(null, state.dispatchReports, { forceNight: true }));
+    state.dispatchReports.push(generateIncidentReport(null, state.dispatchReports));
+    state.dispatchReports.push(generateIncidentReport(null, state.dispatchReports, { forceDay: true }));
+  }
+
+  saveGame(false);
+  refreshVisibleGameUI();
+  showToast(`DEV Preset applied: Lvl ${level} (${tier.name}).`);
+}
+
+function appendMissionLogEntry(msg) {
+  if (!state.missionState || !msg) return;
+  if (!Array.isArray(state.missionState.fullRadioLog)) {
+    state.missionState.fullRadioLog = [];
+  }
+  state.missionState.fullRadioLog.push(msg);
+  state.missionState.radioLog = [...(state.missionState.radioLog || []), msg].slice(-2);
+}
+
+function triggerDevWeatherShift() {
+  if (!isMissionScreenActive()) return;
+  stopExecutionLoop();
+
+  const curWx = state.missionState.currentWeather || WEATHER_TYPES[0];
+  let nextWx = state.missionState.forecastWeather;
+  if (!nextWx || nextWx.id === curWx.id) {
+    const pool = WEATHER_TYPES.filter((w) => w.id !== curWx.id);
+    nextWx = pick(pool.length ? pool : WEATHER_TYPES);
+  }
+  state.missionState.currentWeather = nextWx;
+  state.missionState.weatherShifted = true;
+  const followPool = WEATHER_TYPES.filter((w) => w.id !== nextWx.id);
+  state.missionState.forecastWeather = pick(followPool.length ? followPool : WEATHER_TYPES);
+
+  const logMsg = `WEATHER SHIFT: ${nextWx.name} moved in (${nextWx.effectText}).`;
+  appendMissionLogEntry(logMsg);
+  const wxAlert = generateWeatherAlert(nextWx, state.missionState.report?.location);
+
+  closeDevDrawer();
+  renderSearchScreen();
+  enqueueRadioAlerts([wxAlert]);
+}
+
+function triggerDevPullOut(forceType) {
+  if (!isMissionScreenActive() || !state.commanderState) return;
+  const activePool = state.commanderState.roster.filter((v) => v.status !== 'injured');
+  if (activePool.length === 0) {
+    showToast('No active non-injured crew available.');
+    return;
+  }
+
+  stopExecutionLoop();
+  const vol = pick(activePool);
+  const targetTile =
+    state.missionState.tiles.find((t) => t.id === vol.assignedTileId) ||
+    state.missionState.tiles.find((t) => t.id === vol.location) ||
+    pick(state.missionState.tiles);
+
+  const res = generatePullOutTransmission(vol, targetTile, Boolean(targetTile.cleared), forceType);
+  appendMissionLogEntry(res.logLine);
+
+  closeDevDrawer();
+  renderSearchScreen();
+  enqueueRadioAlerts([res.alert]);
+}
+
+/**
+ * Initializes the isolated Developer Playtest / Sandbox Menu.
+ * Called ONLY from main.js when DEV_MODE === true.
+ */
+export function initDevTools() {
+  const pillBtn = document.getElementById('btn-dev-pill');
+  const menuDevBtn = document.getElementById('btn-menu-dev');
+  if (pillBtn) {
+    pillBtn.classList.remove('hidden');
+    pillBtn.addEventListener('click', openDevDrawer);
+  }
+  if (menuDevBtn) {
+    menuDevBtn.classList.remove('hidden');
+    menuDevBtn.addEventListener('click', openDevDrawer);
+  }
+
+  const closeBtn = document.getElementById('btn-close-dev-tools');
+  if (closeBtn) closeBtn.addEventListener('click', closeDevDrawer);
+
+  // Desktop shortcut: Shift + D toggles the Dev Playtest Drawer
+  document.addEventListener('keydown', (e) => {
+    const tag = e.target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey && (e.key === 'D' || e.key === 'd')) {
+      e.preventDefault();
+      toggleDevDrawer();
+    }
+  });
+
+  // Section A: 1-Click Career Presets
+  document.getElementById('dev-preset-lvl2').addEventListener('click', () => applyCareerPreset(2));
+  document.getElementById('dev-preset-lvl3').addEventListener('click', () => applyCareerPreset(3));
+  document.getElementById('dev-preset-lvl4').addEventListener('click', () => applyCareerPreset(4));
+
+  // Section B: Resources, Standing & Dispatch Controls
+  document.getElementById('dev-money-add').addEventListener('click', () => {
+    const cmd = ensureCommanderForDev();
+    cmd.money = (cmd.money || 0) + 1000;
+    saveGame(false);
+    refreshVisibleGameUI();
+    showToast('DEV: +$1,000 Funds.');
+  });
+  document.getElementById('dev-money-sub').addEventListener('click', () => {
+    const cmd = ensureCommanderForDev();
+    cmd.money = (cmd.money || 0) - 500;
+    saveGame(false);
+    refreshVisibleGameUI();
+    showToast('DEV: -$500 Funds.');
+  });
+
+  document.getElementById('dev-inf-add').addEventListener('click', () => {
+    const cmd = ensureCommanderForDev();
+    cmd.influence = (cmd.influence || 0) + 5;
+    syncAgenciesAndRank(cmd);
+    saveGame(false);
+    refreshVisibleGameUI();
+    showToast(`DEV: +5 Influence (now ${cmd.influence}).`);
+  });
+  document.getElementById('dev-inf-sub').addEventListener('click', () => {
+    const cmd = ensureCommanderForDev();
+    cmd.influence = Math.max(0, (cmd.influence || 0) - 5);
+    syncAgenciesAndRank(cmd);
+    saveGame(false);
+    refreshVisibleGameUI();
+    showToast(`DEV: -5 Influence (now ${cmd.influence}).`);
+  });
+
+  const setStanding = (val) => {
+    const cmd = ensureCommanderForDev();
+    cmd.agencyStanding = Math.max(0, Math.min(10, val));
+    saveGame(false);
+    refreshVisibleGameUI();
+    showToast(`DEV: Agency Standing set to ${cmd.agencyStanding}/10.`);
+  };
+  document.getElementById('dev-stand-set1').addEventListener('click', () => setStanding(1));
+  document.getElementById('dev-stand-set8').addEventListener('click', () => setStanding(8));
+  document.getElementById('dev-stand-set10').addEventListener('click', () => setStanding(10));
+  document.getElementById('dev-stand-sub').addEventListener('click', () => {
+    const cmd = ensureCommanderForDev();
+    setStanding((cmd.agencyStanding ?? 3) - 1);
+  });
+  document.getElementById('dev-stand-add').addEventListener('click', () => {
+    const cmd = ensureCommanderForDev();
+    setStanding((cmd.agencyStanding ?? 3) + 1);
+  });
+
+  document.getElementById('dev-strike-add').addEventListener('click', () => {
+    const cmd = ensureCommanderForDev();
+    cmd.consecutiveFailures = Math.min(CONFIG.MAX_CONSECUTIVE_FAILURES || 4, (cmd.consecutiveFailures || 0) + 1);
+    saveGame(false);
+    refreshVisibleGameUI();
+    showToast(`DEV: Strikes set to ${cmd.consecutiveFailures}/4.`);
+  });
+  document.getElementById('dev-strike-reset').addEventListener('click', () => {
+    const cmd = ensureCommanderForDev();
+    cmd.consecutiveFailures = 0;
+    saveGame(false);
+    refreshVisibleGameUI();
+    showToast('DEV: Strikes reset to 0/4.');
+  });
+
+  document.getElementById('dev-dispatch-night').addEventListener('click', () => {
+    const cmd = ensureCommanderForDev();
+    cmd.firstMissionDone = true;
+    state.dispatchReports = [];
+    state.selectedReportId = null;
+    state.dispatchReports.push(generateIncidentReport(null, state.dispatchReports, { forceNight: true }));
+    state.dispatchReports.push(generateIncidentReport(null, state.dispatchReports, { forceNight: true }));
+    state.dispatchReports.push(generateIncidentReport(null, state.dispatchReports, { forceDay: true }));
+    saveGame(false);
+    refreshVisibleGameUI();
+    showToast('DEV: Spawned Night Ops onto World Map.');
+  });
+
+  document.getElementById('dev-dispatch-regional').addEventListener('click', () => {
+    const cmd = ensureCommanderForDev();
+    cmd.firstMissionDone = true;
+    const sixBySix = EVENT_TEMPLATES.filter((t) => t.isRegional && t.gridSize === 6);
+    const tpl1 = sixBySix[0] || EVENT_TEMPLATES.find((t) => t.isRegional);
+    const tpl2 = sixBySix[1] || tpl1;
+    state.dispatchReports = [];
+    state.selectedReportId = null;
+    state.dispatchReports.push(generateIncidentReport(tpl1, state.dispatchReports, { forceDay: true }));
+    state.dispatchReports.push(generateIncidentReport(tpl2, state.dispatchReports, { forceNight: true }));
+    state.dispatchReports.push(generateIncidentReport(null, state.dispatchReports, { forceDay: true }));
+    saveGame(false);
+    refreshVisibleGameUI();
+    showToast('DEV: Spawned 6x6 Regional Multi-Casualty calls.');
+  });
+
+  document.getElementById('dev-dispatch-refresh').addEventListener('click', () => {
+    const cmd = ensureCommanderForDev();
+    cmd.dispatchRefreshedThisCycle = false;
+    saveGame(false);
+    refreshVisibleGameUI();
+    showToast('DEV: Dispatch refresh unlocked for this cycle.');
+  });
+
+  document.getElementById('dev-unlock-all-gear').addEventListener('click', () => {
+    const cmd = ensureCommanderForDev();
+    grantEquipmentIds(cmd, EQUIPMENT_CATALOG.map((e) => e.id));
+    saveGame(false);
+    refreshVisibleGameUI();
+    showToast('DEV: Unlocked all Field Gear & Vehicles.');
+  });
+
+  document.getElementById('dev-toggle-difficulty').addEventListener('click', () => {
+    const cmd = ensureCommanderForDev();
+    const nextDiff = cmd.difficulty === 'hard' ? 'easy' : 'hard';
+    cmd.difficulty = nextDiff;
+    cmd.firstFailureGraceUsed = nextDiff === 'hard';
+    saveGame(false);
+    refreshVisibleGameUI();
+    showToast(`DEV: Difficulty switched to ${nextDiff.toUpperCase()}.`);
+  });
+
+  // Section C: Active Mission Shortcuts
+  document.getElementById('dev-toggle-reveal').addEventListener('click', () => {
+    if (!isMissionScreenActive()) return;
+    state.devRevealPatients = !state.devRevealPatients;
+    renderSearchScreen();
+    renderDevDrawerState();
+    showToast(`DEV: Reveal Patient(s) ${state.devRevealPatients ? 'ON' : 'OFF'}.`);
+  });
+
+  document.getElementById('dev-instant-th').addEventListener('click', () => {
+    if (!isMissionScreenActive() || !state.commanderState) return;
+    stopExecutionLoop();
+    let moved = 0;
+    state.commanderState.roster.forEach((v) => {
+      if (v.status === 'assigned' && v.assignedTileId === 'TH') {
+        v.location = 'TH';
+        v.status = 'ready';
+        v.assignedTileId = null;
+        v.transitRemaining = 0;
+        v.transitTotal = 0;
+        v.hqLegHours = 0;
+        v.routeWaypoints = [];
+        moved++;
+      }
+    });
+    const firstReady = state.commanderState.roster.find((v) => v.status === 'ready');
+    state.selectedVolunteerId = firstReady ? firstReady.id : null;
+    if (moved > 0) appendMissionLogEntry(`DEV: ${moved} searcher(s) arrived instantly at Trailhead.`);
+    renderSearchScreen();
+    renderDevDrawerState();
+    showToast(moved > 0 ? `DEV: ${moved} crew arrived at Trailhead.` : 'No crew currently mobilizing to TH.');
+  });
+
+  document.getElementById('dev-stamina-drain').addEventListener('click', () => {
+    if (!isMissionScreenActive() || !state.commanderState) return;
+    state.commanderState.roster.forEach((v) => {
+      if (v.status !== 'injured') v.currentStamina = 0.6;
+    });
+    renderSearchScreen();
+    renderDevDrawerState();
+    showToast('DEV: Drained active crew stamina to 0.6 (Fatigued).');
+  });
+
+  document.getElementById('dev-stamina-full').addEventListener('click', () => {
+    if (!isMissionScreenActive() || !state.commanderState) return;
+    state.commanderState.roster.forEach((v) => {
+      const ms = v.maxStamina || 4;
+      v.currentStamina = ms;
+    });
+    renderSearchScreen();
+    renderDevDrawerState();
+    showToast('DEV: Restored all crew to full stamina.');
+  });
+
+  document.getElementById('dev-trigger-weather').addEventListener('click', triggerDevWeatherShift);
+  document.getElementById('dev-trigger-pullout-injury').addEventListener('click', () => triggerDevPullOut('injury'));
+  document.getElementById('dev-trigger-pullout-funny').addEventListener('click', () => triggerDevPullOut('funny'));
+
+  document.getElementById('dev-instant-win').addEventListener('click', () => {
+    if (!isMissionScreenActive()) return;
+    (state.missionState.patients || []).forEach((p) => {
+      p.status = 'rescued';
+      const t = state.missionState.tiles.find((tile) => tile.id === p.tileId);
+      if (t) {
+        t.cleared = true;
+        t.found = true;
+        t.progress = 100;
+      }
+    });
+    closeDevDrawer();
+    endMission('full', 'rescued');
+  });
+
+  document.getElementById('dev-instant-fail-timer').addEventListener('click', () => {
+    if (!isMissionScreenActive()) return;
+    state.missionState.minutesRemaining = 0;
+    (state.missionState.patients || []).forEach((p) => {
+      if (p.status === 'missing') {
+        p.minutesRemaining = 0;
+        p.status = 'lost';
+      }
+    });
+    closeDevDrawer();
+    endMission('fail', 'timeout');
+  });
+
+  document.getElementById('dev-instant-fail-sidelined').addEventListener('click', () => {
+    if (!isMissionScreenActive() || !state.commanderState) return;
+    state.commanderState.roster.forEach((v) => {
+      v.status = 'injured';
+      v.rtbReason = 'injured';
+      v.assignedTileId = null;
+      v.location = 'HQ';
+    });
+    closeDevDrawer();
+    endMission('fail', 'injured');
+  });
+}

@@ -41,7 +41,8 @@ export const state = {
   lastDebrief: null,
   holdRequestedInBatch: false,
   selectedReportId: null,
-  inspectedTileId: null
+  inspectedTileId: null,
+  devRevealPatients: false
 };
 
 let toastNotifier = null;
@@ -329,6 +330,7 @@ export function ensureDispatchMapPositions() {
       const others = WEATHER_TYPES.filter((w) => w.id !== rep.currentWeather.id);
       rep.forecastWeather = pick(others.length ? others : WEATHER_TYPES);
     }
+    rep.isNight = Boolean(rep.isNight);
     placed.push(rep);
   });
 }
@@ -336,9 +338,10 @@ export function ensureDispatchMapPositions() {
 /**
  * Generates an incident report with 30-min intervals, HQ->Trailhead transit, Intel,
  * map coordinates matched to regional terrain, weather forecast preview,
+ * HQ Level 2+ Night Operations (higher rewards & steeper penalties),
  * and Regional Multi-Casualty scaling unlocked by Influence.
  */
-export function generateIncidentReport(templateOverride = null, existingReports = null) {
+export function generateIncidentReport(templateOverride = null, existingReports = null, options = {}) {
   const isTutorialMode = Boolean(templateOverride?.isTutorial || (!templateOverride && isFirstMissionTutorialActive()));
   let tpl = templateOverride;
 
@@ -356,8 +359,31 @@ export function generateIncidentReport(templateOverride = null, existingReports 
     }
   }
 
-  const successPay = Math.round(randInt(tpl.successPay[0], tpl.successPay[1]) / 10) * 10;
-  const failPay = Math.round(randInt(tpl.failPay[0], tpl.failPay[1]) / 10) * 10;
+  const hqLevel = state.commanderState?.station?.level || 1;
+  const hqTier = HQ_TIERS.find((t) => t.level === hqLevel) || HQ_TIERS[0];
+
+  // Night Operations unlock at HQ Level 2+ (never during starter tutorial calls; keep >= 1 daytime call)
+  const peerReports = Array.isArray(existingReports) ? existingReports : state.dispatchReports;
+  const existingNightCount = peerReports.filter((r) => r && r.isNight).length;
+  const existingDayCount = peerReports.filter((r) => r && !r.isNight).length;
+  const mustStayDay = Boolean(options.forceDay) || (
+    existingDayCount === 0 && existingNightCount >= Math.max(1, (CONFIG.DISPATCH_COUNT || 3) - 1)
+  );
+  const nightEligible = Boolean(options.forceNight) || (
+    !mustStayDay && !isTutorialMode && !tpl.isTutorial && hqLevel >= (CONFIG.NIGHT_UNLOCK_HQ_LEVEL ?? 2)
+  );
+  const isNight = nightEligible && (Boolean(options.forceNight) || Math.random() < (CONFIG.NIGHT_MISSION_CHANCE ?? 0.38));
+
+  const baseSuccessPay = Math.round(randInt(tpl.successPay[0], tpl.successPay[1]) / 10) * 10;
+  const baseFailPay = Math.round(randInt(tpl.failPay[0], tpl.failPay[1]) / 10) * 10;
+  const successPay = isNight
+    ? Math.round((baseSuccessPay * 1.40) / 10) * 10
+    : baseSuccessPay;
+  const failPay = isNight
+    ? Math.round((baseFailPay * 0.50) / 10) * 10
+    : baseFailPay;
+  const influenceReward = isNight ? (tpl.influence + 1) : tpl.influence;
+
   const hqToTrailheadMinutes = tpl.isTutorial
     ? randInt(2, 3) * 15
     : tpl.urgency === 'high'
@@ -367,8 +393,6 @@ export function generateIncidentReport(templateOverride = null, existingReports 
   const baseIntel = Array.isArray(tpl.intelRange)
     ? randInt(tpl.intelRange[0], tpl.intelRange[1])
     : randInt(0, 2);
-  const hqLevel = state.commanderState?.station?.level || 1;
-  const hqTier = HQ_TIERS.find((t) => t.level === hqLevel) || HQ_TIERS[0];
   const hqIntelBonus = typeof state.commanderState?.station?.intelBonus === 'number'
     ? state.commanderState.station.intelBonus
     : (hqTier.intelBonus || 0);
@@ -432,6 +456,7 @@ export function generateIncidentReport(templateOverride = null, existingReports 
     type: tpl.type,
     isRegional: Boolean(tpl.isRegional),
     isTutorial: Boolean(tpl.isTutorial),
+    isNight,
     location: pick(LOCATION_NAMES),
     victimName: numPatients > 1 ? `${numPatients} Casualties` : patients[0].name,
     severity: numPatients > 1 ? tpl.severity : patients[0].severity,
@@ -448,7 +473,7 @@ export function generateIncidentReport(templateOverride = null, existingReports 
     riskRange: tpl.riskRange,
     successPay,
     failPay,
-    influenceReward: tpl.influence,
+    influenceReward,
     mapPos,
     currentWeather,
     forecastWeather

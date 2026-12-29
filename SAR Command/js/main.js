@@ -1,4 +1,4 @@
-import { generateTownName } from './config.js';
+import { DEV_MODE, generateTownName } from './config.js';
 import {
   state,
   setToastNotifier,
@@ -50,6 +50,7 @@ import {
 } from './engine.js';
 
 import { stopWorldMapAnimation } from './renderers/worldMapCanvas.js';
+import { initDevTools } from './devTools.js';
 
 /* =======================================================
    EVENT LISTENERS & MODULE ENTRY POINT
@@ -385,6 +386,7 @@ function initEventListeners() {
 function boot() {
   setToastNotifier(showToast);
   initEventListeners();
+  if (DEV_MODE) initDevTools();
   refreshStartScreen();
 
   // Fast ~0.65s tactical boot sequence
