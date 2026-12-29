@@ -61,7 +61,8 @@ export function createDefaultSettings() {
   return {
     missionPace: 1,
     weatherAlerts: true,
-    defaultOperationMode: 'check_in'
+    defaultOperationMode: 'check_in',
+    matureContent: false
   };
 }
 
@@ -86,6 +87,13 @@ export function getDefaultOperationMode() {
   return state.commanderState?.settings?.defaultOperationMode === 'auto_search'
     ? 'auto_search'
     : 'check_in';
+}
+
+/**
+ * Returns true when occasional Mature Content radio variants are enabled (default: false).
+ */
+export function getMatureContentEnabled() {
+  return state.commanderState?.settings?.matureContent === true;
 }
 
 /**
@@ -663,7 +671,8 @@ export function loadSavedGame() {
       ...rawSettings,
       missionPace: rawSettings.missionPace === 2 ? 2 : 1,
       weatherAlerts: rawSettings.weatherAlerts === false ? false : true,
-      defaultOperationMode: rawSettings.defaultOperationMode === 'auto_search' ? 'auto_search' : 'check_in'
+      defaultOperationMode: rawSettings.defaultOperationMode === 'auto_search' ? 'auto_search' : 'check_in',
+      matureContent: rawSettings.matureContent === true
     };
     parsed.rank = getCommanderRank(parsed.influence).title;
 

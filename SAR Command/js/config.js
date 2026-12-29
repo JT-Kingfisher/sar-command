@@ -29,7 +29,8 @@ export const CONFIG = {
   STAMINA_LOW_THRESHOLD: 1.5,
   STAMINA_FATIGUED_THRESHOLD: 1.0,
   MED_KIT_EXTRACTION_BONUS_MINUTES: 35,
-  MAX_LITTER_TEAM_SIZE: 3
+  MAX_LITTER_TEAM_SIZE: 3,
+  MATURE_VARIANT_CHANCE: 0.42
 };
 
 // Phase 4.7: Condition-to-Carry Tier extraction modifiers & timer cushions
@@ -682,21 +683,69 @@ export const RADIO_PULLOUT_STORIES = {
       (q) => `Stepped right into a yellowjacket nest in ${q} and took a nasty bee sting. Swelling up fast—heading back to base.`,
       (q) => `Tweaked my knee stepping off a wet log in ${q}. Can't put real weight on it—pulling out for the rest of this mission.`,
       (q) => `Took a bad cut on my leg from jagged brush in ${q}. Got gauze wrapped around it, but I'm hobbling back out now.`,
-      (q) => `Heat exhaustion is hitting me hard in ${q}—feeling dizzy. Pulling myself from the field before I become a second patient.`
+      (q) => `Heat exhaustion is hitting me hard in ${q}—feeling dizzy. Pulling myself from the field before I become a second patient.`,
+      {
+        standard: `Hey IC, I stepped right into a ground yellowjacket nest in the deadfall and took at least six stings. My hand is swelling up fast—pulling out.`,
+        mature: `Oh, SHIT—yellowjackets! I stepped straight into a ground nest and they lit me up! Swelling up fast, IC, I'm bailing out.`
+      },
+      {
+        standard: `IC, a dead pine branch snapped back and caught me right above the eyebrow. Bleeding pretty good—wrapping gauze on it and heading out.`,
+        mature: `SON OF A BITCH! Took a dead branch right across the forehead and I'm bleeding into my fucking eyes. Wrapping it up and pulling out, IC.`
+      },
+      {
+        standard: `Hey IC, both calves just locked up solid on this climb and my head is pounding. Burned through my water too fast—headed down to TH.`,
+        mature: `Ugh, screw this hill—both calves just seized up like bricks and my head is splitting. I'm cooked, IC, heading down.`
+      },
+      {
+        standard: `Hey IC, the sole just tore clean off my left boot and my heel is torn up raw. I'm barely making half speed—limping back to the trucks.`,
+        mature: `You've gotta be shitting me—the sole just ripped clean off my boot and my heel is hamburger. Limping back to the trailhead, IC.`
+      }
     ],
     medium: [
       (q) => `Slipped on loose scree in ${q} and twisted my ankle pretty bad. I can barely limp—sorry IC, I'm out for this search.`,
       (q) => `Nasty bee sting reaction out here in ${q}—popped my antihistamine, but medical protocol says I have to pull out right now.`,
       (q) => `Took a hard spill over wet deadfall in ${q} and wrenched my shoulder. Can't safely keep searching—heading back to base.`,
       (q) => `Bad cut on my leg from a sharp rock shelf in ${q}. Pressure bandage is holding, but I need stitches—leaving the field now.`,
-      (q) => `Heat exhaustion caught up to me climbing through ${q}. Cramping up bad and lightheaded—RTB to recover.`
+      (q) => `Heat exhaustion caught up to me climbing through ${q}. Cramping up bad and lightheaded—RTB to recover.`,
+      {
+        standard: `IC, I lost my footing on wet moss crossing the creek and slammed my knee on a boulder. I'm soaked and limping—heading back to TH.`,
+        mature: `GODDAMMIT! Slipped on wet river rock and smashed my knee straight into a boulder. Freezing my ass off and limping—RTB.`
+      },
+      {
+        standard: `Hey IC, my foot punched through a rotten log and twisted my knee sideways. It's locking up every time I step—gotta call my search here.`,
+        mature: `AH, FUCK—my boot went straight through a rotten log and wrecked my knee. It's locking up on me, IC, I'm done for the day.`
+      },
+      {
+        standard: `IC, caught an old rusted fence line hidden in the blackberries and sliced my forearm open. Putting pressure on it and walking out for stitches.`,
+        mature: `WHAT THE HELL—there's rusted barbed wire buried in these brush piles and it sliced my arm open. Wrapping it and heading for stitches. Fucking inbred rednecks.`
+      },
+      {
+        standard: `IC, caught my toe on a hidden root and broke my fall with my right hand. Wrist is already throbbing and bruising—can't scramble safely anymore.`,
+        mature: `CRAP—tripped on a damn root and jammed my wrist catching myself. It's already turning purple, IC, I'm heading back.`
+      },
+      {
+        standard: `IC, a wind shift pushed heavy smoke straight into my gully and I can't stop coughing. Eyes are watering too bad to see—backing out to TH.`,
+        mature: `Coughing my damn lungs out over here—wind dumped thick smoke right on top of me and I can't see shit. Pulling out, IC.`
+      }
     ],
     high: [
       (q) => `Broke my ankle coming down a steep drop in ${q}—sorry IC, I can't continue searching on this mission. Self-evacuating to trailhead.`,
       (q) => `Lost footing on the slope in ${q} and took a bad tumble—pretty sure I cracked a rib. I'm sidelined, heading out slow.`,
       (q) => `Slipped on slick rock in ${q} and dislocated my shoulder. Can't scramble safely like this—RTB immediately.`,
       (q) => `Rockslide clipped my shin in ${q}, pretty sure it's fractured. Sorry IC, I'm out for the rest of the search.`,
-      (q) => `Slammed my head on a low overhang in ${q}—seeing stars, definitely a mild concussion. Pulling out per safety protocol.`
+      (q) => `Slammed my head on a low overhang in ${q}—seeing stars, definitely a mild concussion. Pulling out per safety protocol.`,
+      {
+        standard: `IC, my boot rolled hard on loose scree and I heard a loud pop in my ankle. I can't put weight on it—need to limp back to the trailhead.`,
+        mature: `FUCK! IC, I just snapped my ankle on this loose scree! Zero chance I'm walking this ridge—calling it and hobbling out.`
+      },
+      {
+        standard: `IC, the slope gave way under me and I slid twenty feet down shale. Palms and elbows are chewed up raw—need to patch up back at TH.`,
+        mature: `SHIT, IC—the whole damn slope gave out and I cheese-grated twenty feet down shale. Hands are shredded, heading back.`
+      },
+      {
+        standard: `IC, stood up too fast under a low rock ledge and rang my bell pretty hard. Feeling dizzy and seeing spots—pulling out to play it safe.`,
+        mature: `DAMMIT, just cracked my skull on a low rock overhang. Seeing stars over here, IC—no way I'm staying out like this.`
+      }
     ]
   },
   funny: [
@@ -739,6 +788,114 @@ export const RADIO_PULLOUT_STORIES = {
     {
       gender: 'neutral',
       build: (q) => `Sorry IC, my roommate just texted that the dog swallowed my spare truck keys—I have to head back from ${q} before dark.`
+    },
+    {
+      gender: 'neutral',
+      build: () => `Hey IC, my neighbor just texted that my goats broke the fence and are eating the mayor's prize hydrangeas. I gotta go wrangle them before I get fined!`,
+      matureBuild: () => `Hey IC, my damn goats broke the fence again and they're tearing up the mayor's yard. If I don't go grab them right now, he's gonna rip me a new one!`
+    },
+    {
+      gender: 'neutral',
+      build: () => `IC, I just realized I left a pot roast on high and forgot to turn the burner down before dispatch. Gotta run home before the fire department gets a second call.`,
+      matureBuild: () => `I forgot my damn roast! I'm over this mission anyways. Peace out loser!`
+    },
+    {
+      gender: 'male',
+      build: () => `Hey IC, my wife just called—our golden retriever ate an entire loaf of bread, plastic bag and all. I gotta meet her at the vet clinic.`,
+      matureBuild: () => `IC, my damn dog just swallowed a whole loaf of bread—plastic bag and all. Wife's freaking out, I gotta get to the vet.`
+    },
+    {
+      gender: 'neutral',
+      build: () => `Uh, IC? My manager at the hardware store just reminded me I'm the only one with the keys to lock up tonight. Gotta head back or I'm out of a job.`,
+      matureBuild: () => `Fuck you, fuck my boss, fuck my life, I hope everyone gets fucked in the ass.`
+    },
+    {
+      gender: 'female',
+      build: () => `IC, my husband stepped onto the porch in his bathrobe to grab the mail and locked himself out in the cold. I'm the only one with a spare key—sorry!`,
+      matureBuild: () => `IC, my dumbass husband locked himself on the porch in a bathrobe and I've got the only spare key. Gotta go rescue him before he freezes.`
+    },
+    {
+      gender: 'neutral',
+      build: () => `Hey IC, the babysitter just sent a photo—my three-year-old found a permanent marker and redecorated the dog and the drywall. Gotta go handle containment at home.`
+    },
+    {
+      gender: 'neutral',
+      build: () => `IC, I think I left my headlights on in the trailhead lot and my battery is already hanging on by a thread. Gonna hustle back before I'm stranded out here.`
+    },
+    {
+      gender: 'neutral',
+      build: () => `Hey IC, remember that breakfast burrito I grabbed at the Exxon on the way to HQ? Yeah, bad tactical decision—I need a real restroom immediately.`,
+      matureBuild: () => `IC, that gas station burrito I ate before roll call is staging a full-scale mutiny. I need a real toilet RIGHT NOW—I'm out!`
+    },
+    {
+      gender: 'neutral',
+      build: () => `IC, my buddy at the diner says the tow truck is eyeing my pickup because I parked in the loading zone when the pager went off. Gotta go move it!`
+    },
+    {
+      gender: 'neutral',
+      build: () => `Hey IC, my phone just pinged a water-leak alarm from the basement sump pump. If I don't go bail it out now, my garage is turning into a trout pond.`,
+      matureBuild: () => `Shit, IC—my basement water alarm is blowing up my phone. If I don't get home and kick the sump pump, I'm losing my whole workshop.`
+    },
+    {
+      gender: 'neutral',
+      build: () => `IC, my mother-in-law just pulled into my driveway two hours early and the house looks like a tornado hit it. If I don't go help my spouse, I'm sleeping in the shed.`
+    },
+    {
+      gender: 'neutral',
+      build: () => `Hey IC, coach just called—apparently I was on carpool duty today and my kid is still standing by the bleachers. Gotta sprint back to town!`
+    }
+  ]
+};
+
+// IC Pull-Out Response Lines (Standard + Mature Variants with 430px-safe Pause / Resume button labels)
+export const RADIO_IC_PULLOUT_RESPONSES = {
+  standard: [
+    {
+      pauseLabel: 'Copy (Pause)',
+      resumeLabel: 'Copy — Resume',
+      fullLine: 'Copy. Head back safely.'
+    },
+    {
+      pauseLabel: 'Copy — RTB',
+      resumeLabel: 'RTB — Resume',
+      fullLine: 'Understood — mark yourself RTB.'
+    },
+    {
+      pauseLabel: 'Roger (Pause)',
+      resumeLabel: 'Roger — Resume',
+      fullLine: 'Roger that. Keep your radio on until you hit pavement.'
+    },
+    {
+      pauseLabel: 'Copy (Pause)',
+      resumeLabel: 'Copy — Resume',
+      fullLine: "Copy, we'll adjust the grid."
+    }
+  ],
+  mature: [
+    {
+      pauseLabel: 'DAMMIT! (Pause)',
+      resumeLabel: 'DAMMIT! — Resume',
+      fullLine: 'DAMMIT! Fine — head back.'
+    },
+    {
+      pauseLabel: 'COME ON! (Pause)',
+      resumeLabel: 'COME ON! — Resume',
+      fullLine: 'COME ON! Are you kidding me right now? Copy, RTB.'
+    },
+    {
+      pauseLabel: 'SERIOUSLY? (Pause)',
+      resumeLabel: 'SERIOUSLY? — Resume',
+      fullLine: 'SERIOUSLY?! Alright, go handle it.'
+    },
+    {
+      pauseLabel: 'UGH, COPY (Pause)',
+      resumeLabel: 'UGH — Resume',
+      fullLine: 'FOR CRYING OUT LOUD... Copy, watch your step heading out.'
+    },
+    {
+      pauseLabel: 'UNBELIEVABLE (Hold)',
+      resumeLabel: 'RTB! — Resume',
+      fullLine: 'UNBELIEVABLE. Copy that, get back to TH.'
     }
   ]
 };
@@ -854,23 +1011,39 @@ export const TH_INTEL_STORIES = {
     ({ quad }) => `IC, I just spoke with day hikers coming off the trail who gave a solid sighting near ${quad}.`,
     ({ quad }) => `Found a backcountry itinerary note on the subject's parked dashboard — narrowing our lead to ${quad}.`,
     ({ quad }) => `Cross-referenced parking permits with an outbound trail runner's report — pointing us toward ${quad}.`,
-    ({ quad }) => `Spoke with a camper at the Trailhead kiosk who saw them take the fork toward ${quad}.`
+    ({ quad }) => `Spoke with a camper at the Trailhead kiosk who saw them take the fork toward ${quad}.`,
+    () => `Talked to an early-morning jogger in the lot—they saw someone matching the subject's jacket heading up the fork about two hours ago.`,
+    () => `Checked the vehicle plates against the trail register and spotted a folded topo map on the dash with a circled ridge. Narrowing the search zone now.`
   ],
   zero: [
     () => `Checked the Trailhead register, IC, but rain smudged the latest pages — couldn't pull any new leads.`,
     () => `Waited by the Trailhead kiosk for the full check, but nobody came off the trail — no new intel to report.`,
     () => `Interviewed two passing hiking groups at the Trailhead, but neither saw anyone matching the subject's description.`,
     () => `Reviewed the sign-in logbook, IC, but the handwriting was too faded to confirm a direction.`,
-    () => `Swept the Trailhead parking permits and notice board — turned up no fresh leads out here.`
+    () => `Swept the Trailhead parking permits and notice board — turned up no fresh leads out here.`,
+    () => `Canvassed three hikers coming off the loop, IC—nobody saw a thing and the trail register hasn't been signed since Tuesday.`,
+    () => `Walked the parking area and checked the bulletin board notes, but the lot's empty and the rain washed out every track near the kiosk.`
   ],
   minus: [
     ({ quad }) => `Bad news, IC — a tourist's tip mixed up East and West, so our bearing just got muddied (new estimate: ${quad}).`,
     ({ quad }) => `Realized I misread an older date in the Trailhead sign-in log — that earlier lead isn't solid (shifting to ${quad}).`,
     ({ quad }) => `Turns out the witness sighting was a different hiker in a matching jacket — losing confidence on the sector (${quad}).`,
     ({ quad }) => `Double-checked a rushed hiker interview and caught a wrong trail-junction name — widening our search estimate (${quad}).`,
-    ({ quad }) => `A secondhand parking-lot rumor didn't hold up under verification — our intel picture just got blurrier (${quad}).`
+    ({ quad }) => `A secondhand parking-lot rumor didn't hold up under verification — our intel picture just got blurrier (${quad}).`,
+    () => `A camper swore they heard shouting near the creek, IC, but it turned out to be teenagers with a Bluetooth speaker. We were chasing a ghost—re-evaluating leads.`,
+    () => `Wait—the signature we were going off in the logbook is from last weekend's hike, not today. Bad starting intel, IC; widening the grid back out.`
   ]
 };
+
+// Appended Field Clue Discovery Lines (combined with existing clueLines in engine.js)
+export const RADIO_CLUE_EXTRA_FOUND = [
+  ({ tileLabel, dir }) => `Cleared ${tileLabel} — spotted a crushed energy bar wrapper and fresh boot tread pressing ${dir}.`,
+  ({ tileLabel, dir }) => `No subject in ${tileLabel}, IC, but I caught a faint whistle echo bouncing from the ${dir} side.`,
+  ({ tileLabel, dir }) => `Found a dropped beanie snagged on a low hemlock branch in ${tileLabel}; disturbed pine needles trail off ${dir}.`,
+  ({ tileLabel, dir }) => `Nothing in ${tileLabel}, though a fresh trekking pole scuff in the mud points straight ${dir}.`,
+  ({ tileLabel, dir }) => `Swept ${tileLabel} clean, IC — spotted a dog's paw prints next to hiking boots cutting ${dir} off the main path.`,
+  ({ tileLabel, dir }) => `No visual in ${tileLabel}, but I found a hastily stacked rock cairn on the outcrop facing ${dir}.`
+];
 
 // Arrival Radio Check-In Transmission Pools (Fresh vs. Tired/Fatigued)
 export const RADIO_ARRIVAL_STORIES = {
@@ -879,13 +1052,61 @@ export const RADIO_ARRIVAL_STORIES = {
     (q) => `Arrived at ${q}—good footing and clear sightlines. Standing by to start the grid search.`,
     (q) => `Copy IC, boots are on the ground in ${q}. Pack's secure—want me to start sweeping now?`,
     (q) => `Made it into ${q} ahead of schedule. Ready to comb the quadrant whenever you give the word.`,
-    (q) => `On position in ${q}, IC. Eyes sharp and radio clear—awaiting search orders.`
+    (q) => `On position in ${q}, IC. Eyes sharp and radio clear—awaiting search orders.`,
+    (q) => `On site at ${q}, IC — standing by for search clearance.`,
+    (q) => `Reached ${q} and caught my breath — ready to sweep on your word.`,
+    (q) => `Checking in from ${q}; visibility looks decent. Say when to start.`,
+    (q) => `Arrived at ${q} perimeter — awaiting green light to grid-search.`,
+    (q) => `Boots on the ground in ${q}, IC. Ready to begin sweep.`,
+    (q) => `Made it into ${q} — holding position for orders.`
   ],
   tired: [
     (q) => `Made it to ${q}, IC... legs are burning from that push. Could really use a quick breather before I sweep.`,
     (q) => `On sector at ${q}, catching my breath—stamina's getting pretty low. Want me to rest up or push right in?`,
     (q) => `Reached ${q}, IC. I'm dragging a bit after that hike—a 20-minute rest or full break would sharpen my sweep.`,
     (q) => `In position at ${q}, running low on gas. I can search now if it's urgent, or take a rest first—your call, IC.`
+  ]
+};
+
+// Sector Cleared — No Sign of Subject Radio Log Pool (existing baseline + appended variety)
+export const RADIO_SECTOR_CLEARED_LOGS = [
+  (q) => `Cleared ${q} — no sign of subject.`,
+  (q) => `Cleared ${q} — all quiet, no sign of subject.`,
+  (q) => `Finished sweeping ${q}; nothing turned up.`,
+  (q) => `${q} is clean, IC — zero tracks or gear.`,
+  (q) => `Grid search complete in ${q} — negative contact.`,
+  (q) => `Wrapped up ${q}; checked every hollow and rock pile, nothing.`,
+  (q) => `${q} cleared — moving on whenever you're ready.`,
+  (q) => `No luck in ${q}, IC. Marking sector clear.`,
+  (q) => `Completed sweep of ${q} — empty timber, no subject.`
+];
+
+// Weather & Night Ops Atmosphere Cues (paired alongside mechanical modifier tags)
+export const WEATHER_ATMOSPHERE_CUES = {
+  clear: [
+    'Skies are opening up over the valley — crisp air and long sightlines across the ridgeline.',
+    'Clear conditions holding steady; footing is dry and radio reception is loud and clear.'
+  ],
+  rain: [
+    'Steady drizzle rolling in across the pines — rocks and roots are starting to turn slick.',
+    "Light rain tapping through the canopy; visibility's still decent, just watch the wet slopes."
+  ],
+  fog: [
+    'Heavy fog bank just settled into the hollows — hard to see past twenty yards out here.',
+    'Low clouds swallowed the ridgeline; teams are relying on compasses and tight call-outs.'
+  ],
+  wind: [
+    'Strong gusts roaring through the ridge timber — watch for falling limbs and muffled calls.',
+    'Wind is howling across the exposed slopes, making it tough to hear whistles or shouts.'
+  ],
+  storm: [
+    'Squall line just slammed the valley — driving rain, slick rock, and brutal visibility.',
+    "Storm's picking up fast, IC — creeks are rising and the wind is cutting straight through rain gear."
+  ],
+  night: [
+    "Sun's down and temperatures are dropping — headlamp beams are cutting through the dark timber.",
+    'Pitch black under the canopy out here; keeping eyes on reflective markers and footing.',
+    "Night air's biting cold now, IC — sound carries farther, but every root is a trip hazard."
   ]
 };
 

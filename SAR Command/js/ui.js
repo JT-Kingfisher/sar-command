@@ -37,6 +37,7 @@ import {
   getMissionPace,
   getWeatherAlertsEnabled,
   getDefaultOperationMode,
+  getMatureContentEnabled,
   getUsedVehicleBays
 } from './state.js';
 import {
@@ -3254,6 +3255,30 @@ export function renderGameSettingsModal() {
       ? 'New missions start in Auto Search (low stamina still checks in).'
       : 'Default standing order when launching a new mission.';
   }
+
+  // Mature Content toggle
+  const matureOn = getMatureContentEnabled();
+  const matureBadge = document.getElementById('setting-mature-badge');
+  const btnMatureOff = document.getElementById('btn-setting-mature-off');
+  const btnMatureOn = document.getElementById('btn-setting-mature-on');
+  const matureDesc = document.getElementById('setting-mature-desc');
+  if (matureBadge) {
+    matureBadge.textContent = matureOn ? 'ON' : 'OFF';
+    matureBadge.className = matureOn
+      ? 'text-[10px] font-mono-tac font-bold uppercase px-2 py-0.5 rounded-md bg-rose-950/85 text-rose-300 border border-rose-500/60 shrink-0'
+      : 'text-[10px] font-mono-tac font-bold uppercase px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-600/60 shrink-0';
+  }
+  if (btnMatureOff && btnMatureOn) {
+    btnMatureOff.className = !matureOn
+      ? 'py-2 px-2 rounded-lg text-[11px] font-mono-tac font-extrabold uppercase tracking-wide bg-slate-600 text-white transition'
+      : 'py-2 px-2 rounded-lg text-[11px] font-mono-tac font-extrabold uppercase tracking-wide text-slate-400 hover:text-slate-200 transition';
+    btnMatureOn.className = matureOn
+      ? 'py-2 px-2 rounded-lg text-[11px] font-mono-tac font-extrabold uppercase tracking-wide bg-rose-500 text-white transition'
+      : 'py-2 px-2 rounded-lg text-[11px] font-mono-tac font-extrabold uppercase tracking-wide text-slate-400 hover:text-slate-200 transition';
+  }
+  if (matureDesc) {
+    matureDesc.textContent = 'Occasional stronger language in field radio alerts & IC pull-out replies.';
+  }
 }
 
 /**
@@ -3291,6 +3316,19 @@ export function setDefaultOperationModeSetting(mode) {
     state.commanderState.settings = createDefaultSettings();
   }
   state.commanderState.settings.defaultOperationMode = mode === 'auto_search' ? 'auto_search' : 'check_in';
+  saveGame(false);
+  renderGameSettingsModal();
+}
+
+/**
+ * Updates commanderState.settings.matureContent (true/false), refreshes the modal UI, and auto-saves.
+ */
+export function setMatureContentSetting(enabled) {
+  if (!state.commanderState) return;
+  if (!state.commanderState.settings || typeof state.commanderState.settings !== 'object') {
+    state.commanderState.settings = createDefaultSettings();
+  }
+  state.commanderState.settings.matureContent = Boolean(enabled);
   saveGame(false);
   renderGameSettingsModal();
 }

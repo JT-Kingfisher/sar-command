@@ -10,8 +10,12 @@ import {
   PATIENT_LOCATED_STORIES,
   PULLOUT_FUNNY_CHANCE_BY_RISK,
   RADIO_PULLOUT_STORIES,
+  RADIO_IC_PULLOUT_RESPONSES,
   RADIO_TRAILHEAD_PULLOUTS,
+  RADIO_CLUE_EXTRA_FOUND,
   RADIO_ARRIVAL_STORIES,
+  RADIO_SECTOR_CLEARED_LOGS,
+  WEATHER_ATMOSPHERE_CUES,
   TH_INTEL_ODDS_BY_CAP,
   TH_INTEL_STORIES,
   AGENCY_ADMIN_REVIEWS,
@@ -32,6 +36,7 @@ import {
   getMissionPace,
   getWeatherAlertsEnabled,
   getDefaultOperationMode,
+  getMatureContentEnabled,
   getMaxDispatchMissions,
   generateIncidentReport,
   populateDispatchBoard
@@ -894,12 +899,52 @@ export function triggerPatientLocated(vol, tile, patient) {
 }
 
 /**
+ * Lightweight per-mission anti-repeat selector so the exact same flavor entry
+ * is not picked back-to-back within the same mission whenever pool.length > 1.
+ */
+function pickNoRepeat(pool, poolKey) {
+  if (!Array.isArray(pool) || pool.length === 0) return null;
+  if (pool.length === 1) return pool[0];
+  const ms = state.missionState;
+  if (!ms) return pick(pool);
+  if (!ms.recentNarrativeMap || typeof ms.recentNarrativeMap !== 'object') {
+    ms.recentNarrativeMap = {};
+  }
+  const lastIdx = ms.recentNarrativeMap[poolKey];
+  let idx = Math.floor(Math.random() * pool.length);
+  if (idx === lastIdx) {
+    idx = (idx + 1 + Math.floor(Math.random() * (pool.length - 1))) % pool.length;
+  }
+  ms.recentNarrativeMap[poolKey] = idx;
+  return pool[idx];
+}
+
+/**
+ * Returns true on a ~42% random chance ONLY when Mature Content is enabled in Game Settings.
+ */
+function shouldUseMatureVariant() {
+  if (!getMatureContentEnabled()) return false;
+  return Math.random() < (CONFIG.MATURE_VARIANT_CHANCE ?? 0.42);
+}
+
+/**
+ * Selects a Standard or (when enabled, ~42% chance) Mature IC Pull-Out response pair
+ * carrying compact 430px-safe Pause/Resume button labels and the full radio reply line.
+ */
+function pickPullOutIcReply() {
+  const useMature = shouldUseMatureVariant();
+  const pool = useMature ? RADIO_IC_PULLOUT_RESPONSES.mature : RADIO_IC_PULLOUT_RESPONSES.standard;
+  return pickNoRepeat(pool, useMature ? 'ic_pullout_mature' : 'ic_pullout_std') || RADIO_IC_PULLOUT_RESPONSES.standard[0];
+}
+
+/**
  * Generates a procedural field radio clue story + structured radio alert payload
  * after searching a suspected quadrant or uncovering a fresh lead at Intel 0.
  */
 export function generateClueStory(volName, tile, targetTile, newIntel, newAssumedId, dropped, patientName = null) {
   const leadBadge = `Intel ${newIntel}/10 → ${newAssumedId || '?'}`;
   const patNote = patientName ? ` (${patientName.split(' ')[0]})` : '';
+  const tileLabel = `${tile.id}${patNote}`;
   let story = '';
 
   if (dropped) {
@@ -908,16 +953,17 @@ export function generateClueStory(volName, tile, targetTile, newIntel, newAssume
       `Nothing in ${tile.id}${patNote}—wind scattered whatever sign was here. That lead didn't pan out.`,
       `Cleared ${tile.id}${patNote} with no sign; earlier report may have been a false sighting.`
     ];
-    story = pick(coldLines);
+    story = pickNoRepeat(coldLines, 'clue_cold');
   } else {
     const { dir, prox } = getDirectionAndProximity(tile, targetTile);
     const clueLines = [
       `Searched ${tile.id}${patNote} and heard shouting coming from the ${dir}—${prox}!`,
       `Found fresh boot prints leaving ${tile.id}${patNote} heading ${dir} (${prox}).`,
       `Spotted a torn jacket snag in ${tile.id}${patNote} and heard a whistle to the ${dir}—${prox}!`,
-      `Cleared ${tile.id}${patNote}; picked up a faint SOS call echoing from the ${dir}, ${prox}.`
+      `Cleared ${tile.id}${patNote}; picked up a faint SOS call echoing from the ${dir}, ${prox}.`,
+      ...RADIO_CLUE_EXTRA_FOUND.map((fn) => fn({ tileLabel, dir }))
     ];
-    story = pick(clueLines);
+    story = pickNoRepeat(clueLines, 'clue_found');
   }
 
   const logLine = `${volName} — ${story} (${leadBadge})`;
@@ -1003,15 +1049,33 @@ export function generatePullOutTransmission(vol, tile, wasTileCleared = false, f
     ? 'No stat penalties • Continue route'
     : 'No stat penalties • Keep searching';
 
+  let icReply = null;
+
   if (isFunny) {
     const eligibleFunny = RADIO_PULLOUT_STORIES.funny.filter(
       (entry) => entry.gender === 'neutral' || (volGender && entry.gender === volGender)
     );
-    const chosenEntry = pick(eligibleFunny.length > 0 ? eligibleFunny : RADIO_PULLOUT_STORIES.funny);
-    story = typeof chosenEntry === 'function' ? chosenEntry(tile.id) : chosenEntry.build(tile.id);
+    const activePool = eligibleFunny.length > 0 ? eligibleFunny : RADIO_PULLOUT_STORIES.funny;
+    const maturePool = activePool.filter((entry) => entry && typeof entry.matureBuild === 'function');
+    if (shouldUseMatureVariant() && maturePool.length > 0) {
+      const chosenMature = pickNoRepeat(maturePool, 'pullout_funny_mature');
+      story = chosenMature.matureBuild(tile.id);
+    } else {
+      const chosenEntry = pickNoRepeat(activePool, 'pullout_funny_std');
+      story = typeof chosenEntry === 'function' ? chosenEntry(tile.id) : chosenEntry.build(tile.id);
+    }
+    icReply = pickPullOutIcReply();
   } else {
     tier = risk <= 2 ? 'low' : risk === 3 ? 'medium' : 'high';
-    story = pick(RADIO_PULLOUT_STORIES.injuries[tier])(tile.id);
+    const tierPool = RADIO_PULLOUT_STORIES.injuries[tier] || [];
+    const matureTierPool = tierPool.filter((entry) => entry && typeof entry === 'object' && entry.mature);
+    if (shouldUseMatureVariant() && matureTierPool.length > 0) {
+      const chosenMature = pickNoRepeat(matureTierPool, `injury_mature_${tier}`);
+      story = chosenMature.mature;
+    } else {
+      const chosenEntry = pickNoRepeat(tierPool, `injury_std_${tier}`);
+      story = typeof chosenEntry === 'function' ? chosenEntry(tile.id) : chosenEntry.standard;
+    }
 
     if (tier === 'low') {
       overrideCost = 4;
@@ -1055,8 +1119,8 @@ export function generatePullOutTransmission(vol, tile, wasTileCleared = false, f
         style: 'override',
         resume: true
       },
-      { id: 'copy_rtb', label: 'Copy — RTB', style: 'secondary', resume: false },
-      { id: 'understood_rtb', label: 'Understood — RTB', style: 'primary', resume: true }
+      { id: 'copy_rtb', label: icReply ? icReply.pauseLabel : 'Copy — RTB', style: 'secondary', resume: false },
+      { id: 'understood_rtb', label: icReply ? icReply.resumeLabel : 'Understood — RTB', style: 'primary', resume: true }
     ],
     context: {
       volunteerId: volId,
@@ -1194,9 +1258,13 @@ export function generatePullOutTransmission(vol, tile, wasTileCleared = false, f
       targetVol.returningForThDuty = false;
       targetVol.thDutyRemaining = 0;
       updateSearchStatus(-12);
-      appendMissionRadioLog(
-        `IC → ${targetVol.name}: ${choiceId === 'understood_rtb' ? 'Understood' : 'Copy'}, ${isFunny ? 'Pulled Out - RTB' : 'Injured - RTB'}.`
-      );
+      if (isFunny && icReply) {
+        appendMissionRadioLog(`IC → ${targetVol.name}: ${icReply.fullLine}`);
+      } else {
+        appendMissionRadioLog(
+          `IC → ${targetVol.name}: ${choiceId === 'understood_rtb' ? 'Understood' : 'Copy'}, ${isFunny ? 'Pulled Out - RTB' : 'Injured - RTB'}.`
+        );
+      }
 
       let holdForDroppedPatient = false;
       if (droppedPatientId) {
@@ -1278,15 +1346,25 @@ function generateTrailheadPullOutTransmission(vol, resumeAsThDuty = false) {
   let overrideLabel = 'Stay in Field (-1 Inf)';
   let overrideSubtext = 'No stat penalties • Keep at Trailhead';
 
+  let icReply = null;
+
   if (isFunny) {
     const standardFunny = RADIO_PULLOUT_STORIES.funny.filter(
       (entry) => entry.gender === 'neutral' || (volGender && entry.gender === volGender)
     );
     const thPool = [...RADIO_TRAILHEAD_PULLOUTS.funny, ...standardFunny];
-    const chosenEntry = pick(thPool.length > 0 ? thPool : RADIO_TRAILHEAD_PULLOUTS.funny);
-    story = typeof chosenEntry === 'function' ? chosenEntry('the Trailhead') : chosenEntry.build('the Trailhead');
+    const activeThPool = thPool.length > 0 ? thPool : RADIO_TRAILHEAD_PULLOUTS.funny;
+    const matureThPool = activeThPool.filter((entry) => entry && typeof entry.matureBuild === 'function');
+    if (shouldUseMatureVariant() && matureThPool.length > 0) {
+      const chosenMature = pickNoRepeat(matureThPool, 'th_pullout_funny_mature');
+      story = chosenMature.matureBuild('the Trailhead');
+    } else {
+      const chosenEntry = pickNoRepeat(activeThPool, 'th_pullout_funny_std');
+      story = typeof chosenEntry === 'function' ? chosenEntry('the Trailhead') : chosenEntry.build('the Trailhead');
+    }
+    icReply = pickPullOutIcReply();
   } else {
-    story = pick(RADIO_TRAILHEAD_PULLOUTS.injuries)();
+    story = pickNoRepeat(RADIO_TRAILHEAD_PULLOUTS.injuries, 'th_pullout_injury')();
     overrideCost = 4;
     penalties = { travelSpeed: 1, searchSpeed: 1, capability: 0 };
     penaltyText = '-1 TRV, -1 SRC';
@@ -1319,8 +1397,8 @@ function generateTrailheadPullOutTransmission(vol, resumeAsThDuty = false) {
         style: 'override',
         resume: true
       },
-      { id: 'copy_rtb', label: 'Copy — RTB', style: 'secondary', resume: false },
-      { id: 'understood_rtb', label: 'Understood — RTB', style: 'primary', resume: true }
+      { id: 'copy_rtb', label: icReply ? icReply.pauseLabel : 'Copy — RTB', style: 'secondary', resume: false },
+      { id: 'understood_rtb', label: icReply ? icReply.resumeLabel : 'Understood — RTB', style: 'primary', resume: true }
     ],
     context: {
       volunteerId: volId,
@@ -1396,9 +1474,13 @@ function generateTrailheadPullOutTransmission(vol, resumeAsThDuty = false) {
       targetVol.returningForThDuty = false;
       targetVol.thDutyRemaining = 0;
       updateSearchStatus(-12);
-      appendMissionRadioLog(
-        `IC → ${targetVol.name}: ${choiceId === 'understood_rtb' ? 'Understood' : 'Copy'}, ${isFunny ? 'Pulled Out - RTB' : 'Injured - RTB'}.`
-      );
+      if (isFunny && icReply) {
+        appendMissionRadioLog(`IC → ${targetVol.name}: ${icReply.fullLine}`);
+      } else {
+        appendMissionRadioLog(
+          `IC → ${targetVol.name}: ${choiceId === 'understood_rtb' ? 'Understood' : 'Copy'}, ${isFunny ? 'Pulled Out - RTB' : 'Injured - RTB'}.`
+        );
+      }
 
       const firstReady = state.commanderState.roster.find((v) => v.status === 'ready');
       state.selectedVolunteerId = firstReady ? firstReady.id : null;
@@ -1516,7 +1598,10 @@ export function generateArrivalCheckIn(vol, tile) {
   const curStm = Number.isFinite(Number(vol.currentStamina)) ? Number(vol.currentStamina) : maxStm;
   const isTired = curStm <= (CONFIG.STAMINA_LOW_THRESHOLD ?? 1.5);
   const isFullStamina = curStm >= maxStm - 0.01;
-  const story = pick(isTired ? RADIO_ARRIVAL_STORIES.tired : RADIO_ARRIVAL_STORIES.fresh)(tile.id);
+  const story = pickNoRepeat(
+    isTired ? RADIO_ARRIVAL_STORIES.tired : RADIO_ARRIVAL_STORIES.fresh,
+    isTired ? 'arrival_tired' : 'arrival_fresh'
+  )(tile.id);
   const logLine = `${vol.name} arrived at ${tile.id} (STM ${curStm.toFixed(1)}/${maxStm}) — awaiting search order.`;
 
   const alert = {
@@ -1889,14 +1974,18 @@ export function startMission(report) {
 
   const isNight = Boolean(report.isNight);
   const truckNote = hasEquipment('command_truck') ? ' (4WD Truck -35%)' : '';
+  const openNightCue = isNight ? pick(WEATHER_ATMOSPHERE_CUES.night) : null;
+  const openWxCue = WEATHER_ATMOSPHERE_CUES[currentWeather.id]
+    ? pick(WEATHER_ATMOSPHERE_CUES[currentWeather.id])
+    : null;
   const nightLog = isNight
     ? (hasEquipment('headlamps')
-        ? 'NIGHT OPERATION: Advanced Headlamps active (-10% Search, +15% Risk, normal travel).'
-        : 'NIGHT OPERATION: Darkness active (-35% Search, +50% Risk, +15% Travel).')
+        ? `NIGHT OPERATION: Advanced Headlamps active (-10% Search, +15% Risk, normal travel). ${openNightCue || ''}`.trim()
+        : `NIGHT OPERATION: Darkness active (-35% Search, +50% Risk, +15% Travel). ${openNightCue || ''}`.trim())
     : null;
   const openingLogs = [
     ...(nightLog ? [nightLog] : []),
-    `Weather: ${currentWeather.name} (${currentWeather.effectText}). Forecast: ${forecastWeather.name}.`,
+    `Weather: ${currentWeather.name} (${currentWeather.effectText})${openWxCue ? ` — ${openWxCue}` : '.'} Forecast: ${forecastWeather.name}.`,
     `Mobilizing crew HQ → Trailhead (${formatDuration(baseHqTransit)}${truckNote}).`,
     ...(missionPatients.length > 1 ? [`REGIONAL MULTI-CASUALTY: ${missionPatients.length} patients require rescue across the ${size}x${size} grid.`] : []),
     intelLog
@@ -1907,6 +1996,7 @@ export function startMission(report) {
     isNight,
     hasTrailheadArrival: false,
     thDutyAttempts: 0,
+    recentNarrativeMap: {},
     gridSize: size,
     tiles,
     patients: missionPatients,
@@ -2260,8 +2350,10 @@ export function resolveOneMinute() {
     if (state.missionState.telemetry) {
       state.missionState.telemetry.weatherEnd = state.missionState.currentWeather.name;
     }
+    const wxCuePool = WEATHER_ATMOSPHERE_CUES[state.missionState.currentWeather.id];
+    const wxCue = wxCuePool ? pickNoRepeat(wxCuePool, `wx_cue_${state.missionState.currentWeather.id}`) : '';
     eventLogs.push(
-      `Weather shift: ${state.missionState.currentWeather.icon} ${state.missionState.currentWeather.name} (${state.missionState.currentWeather.effectText}).`
+      `Weather shift: ${state.missionState.currentWeather.icon} ${state.missionState.currentWeather.name} (${state.missionState.currentWeather.effectText})${wxCue ? ` — ${wxCue}` : '.'}`
     );
     if (getWeatherAlertsEnabled()) {
       eventOccurred = true;
@@ -2424,18 +2516,18 @@ export function resolveOneMinute() {
         recalculateAllPatientAssumedTiles();
         outcomeKind = 'plus';
         const quad = state.missionState.assumedTileId || '?';
-        story = pick(TH_INTEL_STORIES.plus)({ name: vol.name, quad });
+        story = pickNoRepeat(TH_INTEL_STORIES.plus, 'th_intel_plus')({ name: vol.name, quad });
       } else if (outcomeDelta === -1 && (state.missionState.intel || 0) > 0) {
         state.missionState.intel = Math.max(0, (state.missionState.intel || 0) - 1);
         recalculateAllPatientAssumedTiles();
         outcomeKind = 'minus';
         const quad = state.missionState.assumedTileId || '?';
-        story = pick(TH_INTEL_STORIES.minus)({ name: vol.name, quad });
+        story = pickNoRepeat(TH_INTEL_STORIES.minus, 'th_intel_minus')({ name: vol.name, quad });
       } else {
         // 0 Intel outcome (or -1 rolled while Intel was already 0 -> floored cleanly at 0 with dead-end story)
         outcomeKind = outcomeDelta === -1 ? 'floored_zero' : 'zero';
         const quad = state.missionState.assumedTileId || '?';
-        story = pick(TH_INTEL_STORIES.zero)({ name: vol.name, quad });
+        story = pickNoRepeat(TH_INTEL_STORIES.zero, 'th_intel_zero')({ name: vol.name, quad });
       }
 
       if (state.missionState.telemetry) {
@@ -2869,7 +2961,7 @@ export function resolveOneMinute() {
           eventLogs.push(clueRes.logLine);
           radioAlerts.push(clueRes.alert);
         } else {
-          eventLogs.push(`Cleared ${tile.id} — no sign of subject.`);
+          eventLogs.push(pickNoRepeat(RADIO_SECTOR_CLEARED_LOGS, 'sector_cleared')(tile.id));
         }
       }
     }

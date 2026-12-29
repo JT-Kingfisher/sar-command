@@ -37,6 +37,7 @@ import {
   setMissionPaceSetting,
   setWeatherAlertsSetting,
   setDefaultOperationModeSetting,
+  setMatureContentSetting,
   handleCopyPlaytestReport,
   handleDownloadPlaytestReport
 } from './ui.js';
@@ -290,6 +291,12 @@ function initEventListeners() {
   });
   document.getElementById('btn-setting-opmode-autosearch').addEventListener('click', () => {
     setDefaultOperationModeSetting('auto_search');
+  });
+  document.getElementById('btn-setting-mature-off').addEventListener('click', () => {
+    setMatureContentSetting(false);
+  });
+  document.getElementById('btn-setting-mature-on').addEventListener('click', () => {
+    setMatureContentSetting(true);
   });
   document.getElementById('btn-menu-help').addEventListener('click', () => {
     document.getElementById('modal-menu').classList.add('hidden');
