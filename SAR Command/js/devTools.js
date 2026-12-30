@@ -196,6 +196,16 @@ function renderDevDrawerState() {
       : 'btn-secondary py-2 px-2.5 rounded-xl text-[10px] font-mono-tac uppercase tracking-wide col-span-2';
   }
 
+  const b2bBtn = document.getElementById('dev-force-b2b');
+  if (b2bBtn) {
+    b2bBtn.textContent = state.devForceBackToBack
+      ? 'Force Back-to-Back (Next Debrief): ON'
+      : 'Force Back-to-Back (Next Debrief): OFF';
+    b2bBtn.className = state.devForceBackToBack
+      ? 'py-2 px-2 rounded-xl text-[10px] font-mono-tac font-extrabold uppercase border bg-amber-950/90 border-amber-400 text-amber-200 active:scale-95 transition col-span-2'
+      : 'btn-secondary py-2 px-2 rounded-xl text-[10px] font-mono-tac uppercase text-amber-300 border-amber-500/50 col-span-2';
+  }
+
   const missionSection = document.getElementById('dev-mission-section');
   if (missionSection) {
     missionSection.classList.toggle('opacity-45', !missionLive);
@@ -603,6 +613,16 @@ export function initDevTools() {
     renderAgencySupportModal();
     renderDevDrawerState();
     showToast('DEV: Mission agency support reset (1/1 callout available).');
+  });
+  document.getElementById('dev-force-b2b').addEventListener('click', () => {
+    if (!isMissionScreenActive() || !state.missionState) return;
+    state.devForceBackToBack = !state.devForceBackToBack;
+    renderDevDrawerState();
+    showToast(
+      state.devForceBackToBack
+        ? 'DEV: Next debrief will trigger Back-to-Back (requires HQ Lvl 4, non-chained mission & ≥1 active crew).'
+        : 'DEV: Force Back-to-Back turned OFF.'
+    );
   });
   document.getElementById('dev-trigger-pullout-injury').addEventListener('click', () => triggerDevPullOut('injury'));
   document.getElementById('dev-trigger-pullout-funny').addEventListener('click', () => triggerDevPullOut('funny'));

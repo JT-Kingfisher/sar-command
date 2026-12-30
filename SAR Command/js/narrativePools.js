@@ -517,3 +517,28 @@ export const AGENCY_ADMIN_REVIEWS = {
       : `Public trust in ${townName} Search & Rescue has reached a breaking point. Four straight failed calls have forced the Agency Administrator to terminate Commander ${commanderName}'s appointment effective immediately.`
   ]
 };
+
+// Phase 4.9.4: HQ Level 4 Back-to-Back Priority Callout Prompts & Refusal Lines (1-2 concise sentences)
+export const BACK_TO_BACK_PROMPTS = {
+  afterWin: [
+    ({ townName }) => `Great work bringing them out, Commander, but County Dispatch just lit up with a second live emergency near ${townName}. Your crew hasn't stood down yet—can you roll straight into a back-to-back callout with current stamina and injuries carrying over?`,
+    () => `No time to unpack the trucks—another urgent backcountry SOS just dropped on Channel 16. If your field team can handle an immediate back-to-back deployment as-is, County Oversight is authorizing priority hazard pay.`,
+    ({ townName }) => `Solid extraction, Commander, but dispatch has zero spare regional units available around ${townName}. Are you willing to push straight into a second live call before your squad rests?`
+  ],
+  afterLoss: [
+    () => `I know that last call was rough, Commander, and your crew is already worn down—but another live emergency just hit dispatch with nobody else in range. Can your team roll straight out with current stamina and injuries intact?`,
+    ({ townName }) => `We'll review that outcome later—right now ${townName} has another active distress call and you're the only regional command on frequency. Can your remaining field-ready crew take an immediate back-to-back deployment?`,
+    () => `Tough debrief, Commander, yet the mountain doesn't wait for a clean shift change. Another priority SOS just came across the wire—say the word if your team can respond immediately as-is.`
+  ]
+};
+
+export const BACK_TO_BACK_DENY_LINES = {
+  noFine: [
+    () => `Copy that—standing your unit down and routing the priority call to mutual aid. County Oversight is logging a -1 Agency Standing mark for declining an active regional callout.`,
+    () => `Understood, Commander. Your crew gets their rest, though declining a live priority callout costs -1 SAR Agency Standing on your regional record.`
+  ],
+  withFine: [
+    ({ fine }) => `Standing down noted, Commander—County Dispatch had to scramble emergency out-of-county mutual aid. You're taking -1 Agency Standing and a ${fine} administrative coverage fine.`,
+    ({ fine }) => `Declining a priority callout at Regional Command level carries real cost. County Oversight logged -1 SAR Agency Standing and billed a ${fine} mutual-aid dispatch fine to your unit.`
+  ]
+};

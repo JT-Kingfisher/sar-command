@@ -42,6 +42,7 @@ export {
 
 export {
   startMission,
+  acceptBackToBackCall,
   createDefaultSupportEffects,
   deployAgencySupport,
   handleTileTap,
@@ -51,5 +52,6 @@ export {
 } from './engine/simulation.js';
 
 export {
-  endMission
+  endMission,
+  denyBackToBackCall
 } from './engine/debrief.js';

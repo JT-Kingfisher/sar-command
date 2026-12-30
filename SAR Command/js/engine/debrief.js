@@ -1,7 +1,15 @@
 import {
   CONFIG,
+  BACK_TO_BACK_CALLOUT_CHANCE,
+  BACK_TO_BACK_SUCCESS_PAY_MULT,
+  BACK_TO_BACK_FAIL_PAY_MULT,
+  BACK_TO_BACK_FINE_MULT,
+  BACK_TO_BACK_REFUSAL_FINE_CHANCE,
+  BACK_TO_BACK_REFUSAL_FINE,
   COUNTY_AGENCIES,
   AGENCY_ADMIN_REVIEWS,
+  BACK_TO_BACK_PROMPTS,
+  BACK_TO_BACK_DENY_LINES,
   getCommanderRank,
   getStaminaTier,
   formatOwnedEquipmentNames,
@@ -19,6 +27,7 @@ import {
 } from '../state.js';
 import {
   showScreen,
+  showToast,
   renderDebriefScreen
 } from '../ui.js';
 import {
@@ -63,7 +72,8 @@ export function endMission(outcomeOrBool, reason) {
 
   const cmd = state.commanderState;
   const isNight = Boolean(state.missionState?.isNight || rep.isNight);
-  const standingStep = isNight ? 2 : 1;
+  const isChained = Boolean(state.missionState?.isChainedMission || rep.isBackToBackCallout);
+  const standingStep = (isNight ? 2 : 1) + (isChained ? 1 : 0);
   const wasFirstMission = !cmd.firstMissionDone;
   const previousStreak = cmd.consecutiveFailures || 0;
   const maxStanding = CONFIG.AGENCY_STANDING_MAX ?? 15;
@@ -73,6 +83,7 @@ export function endMission(outcomeOrBool, reason) {
   const maxStrikes = CONFIG.MAX_CONSECUTIVE_FAILURES || 4;
   const stationLvl = Number.isFinite(Number(cmd.station?.level)) ? Math.max(0, Math.floor(Number(cmd.station.level))) : 0;
 
+  state.pendingBackToBack = null;
   cmd.firstMissionDone = true;
   cmd.dispatchRefreshedThisCycle = false;
   cmd.patientsRescued = (cmd.patientsRescued || 0) + rescuedCount;
@@ -85,7 +96,7 @@ export function endMission(outcomeOrBool, reason) {
 
   if (outcome === 'full') {
     pay = rep.successPay;
-    inf = rep.influenceReward;
+    inf = rep.influenceReward + (isChained ? 1 : 0);
     cmd.missionsCompleted = (cmd.missionsCompleted || 0) + 1;
     cmd.consecutiveFailures = 0;
     const nextStanding = Math.min(maxStanding, previousStanding + standingStep);
@@ -115,12 +126,33 @@ export function endMission(outcomeOrBool, reason) {
     }
   }
 
-  // Capture pre-walkout crew composition for immutable Playtest Report snapshot
+  // Capture pre-walkout crew composition & exact stamina/injury carry-over snapshot BEFORE resetting roster
   const crewCountsSnapshot = {
     total: cmd.roster.length,
     paid: cmd.roster.filter((v) => v.type === 'employee').length,
     vol: cmd.roster.filter((v) => v.type !== 'employee').length
   };
+  const preResetCarryoverById = new Map();
+  cmd.roster.forEach((v) => {
+    const ms = Number.isFinite(Number(v.maxStamina))
+      ? Math.max(3, Math.min(8, Math.round(Number(v.maxStamina))))
+      : (v.type === 'employee' ? 6 : 4);
+    const curStm = Number.isFinite(Number(v.currentStamina))
+      ? Math.max(0, Math.min(ms, Number(v.currentStamina)))
+      : ms;
+    const isUnavailable = v.status === 'injured' || v.rtbReason === 'injured' || v.rtbReason === 'pulled_out';
+    preResetCarryoverById.set(v.id, {
+      id: v.id,
+      name: v.name,
+      role: v.type === 'employee' ? (v.role || 'SAR Specialist') : 'Local Volunteer',
+      maxStamina: ms,
+      currentStamina: Number(curStm.toFixed(2)),
+      injuredInField: Boolean(v.injuredInField),
+      injuryPenalties: v.tempPenalties ? { ...v.tempPenalties } : null,
+      rtbReason: isUnavailable ? (v.rtbReason === 'pulled_out' ? 'pulled_out' : 'injured') : null,
+      isUnavailable
+    });
+  });
 
   // Snapshot mission crew statuses before resetting roster for After-Action Debrief
   const crewSummary = cmd.roster.map((v) => {
@@ -200,9 +232,13 @@ export function endMission(outcomeOrBool, reason) {
     );
   } else {
     const extraNightInf = isNight ? 1 : 0;
-    const fineMult = isNight ? 1.5 : 1.0;
+    const fineMult = (isNight ? 1.5 : 1.0) * (isChained ? BACK_TO_BACK_FINE_MULT : 1.0);
+    const fineReasonTags = [];
+    if (isNight) fineReasonTags.push('+50% Night Ops');
+    if (isChained) fineReasonTags.push('+50% Back-to-Back');
+    const fineTagSuffix = fineReasonTags.length > 0 ? `, ${fineReasonTags.join(' & ')}` : '';
 
-    // Escalating 4-strike consecutive failure consequences (with Night Ops +50% fines & -1 extra Inf)
+    // Escalating 4-strike consecutive failure consequences (with Night Ops & Back-to-Back multipliers)
     if (strikes === 1) {
       const infLoss = Math.min(cmd.influence || 0, 1 + extraNightInf);
       cmd.influence = Math.max(0, (cmd.influence || 0) - infLoss);
@@ -217,7 +253,7 @@ export function endMission(outcomeOrBool, reason) {
       cmd.influence = Math.max(0, (cmd.influence || 0) - infLoss);
       infDelta = -infLoss;
       penaltyNotes.push(
-        `Strike 2 of 4: Agency Oversight Fine (${formatMoney(-fineAmount)}${isNight ? ', +50% Night Ops' : ''}) deducted from unit funds${cmd.money < 0 ? ' (account now in debt)' : ''}.`
+        `Strike 2 of 4: Agency Oversight Fine (${formatMoney(-fineAmount)}${fineTagSuffix}) deducted from unit funds${cmd.money < 0 ? ' (account now in debt)' : ''}.`
       );
       if (infLoss > 0) penaltyNotes.push(`-${infLoss} Influence (${isNight ? 'oversight + Night Ops penalty' : 'oversight penalty'}).`);
     } else if (strikes === 3) {
@@ -244,7 +280,7 @@ export function endMission(outcomeOrBool, reason) {
         cmd.influence = Math.max(0, (cmd.influence || 0) - infLoss);
         infDelta = -infLoss;
         penaltyNotes.push(
-          `Strike 3 of 4 (Final Warning): ${nearWalkoutCrew} nearly walked out over safety concerns. Agency Probation Fine (${formatMoney(-fineAmount)}${isNight ? ', +50% Night Ops' : ''}) deducted${cmd.money < 0 ? ' (account now in debt)' : ''}.`
+          `Strike 3 of 4 (Final Warning): ${nearWalkoutCrew} nearly walked out over safety concerns. Agency Probation Fine (${formatMoney(-fineAmount)}${fineTagSuffix}) deducted${cmd.money < 0 ? ' (account now in debt)' : ''}.`
         );
         if (infLoss > 0) penaltyNotes.push(`-${infLoss} Influence (${isNight ? 'probation + Night Ops penalty' : 'probation penalty'}).`);
       }
@@ -257,6 +293,9 @@ export function endMission(outcomeOrBool, reason) {
 
     if (isNight) {
       penaltyNotes.push('Night Operations Failure Stakes: -50% fail stipend, -2 SAR Agency Standing, -1 extra Influence, and +50% Strike 2+ oversight fines.');
+    }
+    if (isChained) {
+      penaltyNotes.push('Back-to-Back Priority Failure Stakes: -50% fail stipend, -1 extra SAR Agency Standing, and +50% Strike 2+ oversight fines.');
     }
   }
 
@@ -403,6 +442,7 @@ export function endMission(outcomeOrBool, reason) {
       type: rep.type || 'Unknown Incident',
       gridSize: state.missionState.gridSize || rep.gridSize || 4,
       isNight,
+      isChainedMission: isChained,
       location: rep.location || 'Backcountry',
       maxMinutes: rep.maxMinutes ?? Math.round((rep.maxHours ?? 12) * 60)
     },
@@ -438,11 +478,52 @@ export function endMission(outcomeOrBool, reason) {
     fullRadioLog: Array.isArray(state.missionState.fullRadioLog) ? [...state.missionState.fullRadioLog] : []
   };
 
+  // HQ Level 4 Back-to-Back Priority Callout Eligibility (hard cap: 1 chain per mission, pass or fail)
+  const remainingCarryover = cmd.roster
+    .map((v) => preResetCarryoverById.get(v.id))
+    .filter(Boolean);
+  const hasFieldReadyCrew = remainingCarryover.some((c) => !c.isUnavailable);
+  const forcedByDev = Boolean(state.devForceBackToBack);
+  if (forcedByDev) state.devForceBackToBack = false;
+
+  const eligibleForBackToBack =
+    stationLvl >= 4 &&
+    !isChained &&
+    !terminated &&
+    !victoryJustAchieved &&
+    hasFieldReadyCrew;
+
+  if (eligibleForBackToBack && (forcedByDev || Math.random() < BACK_TO_BACK_CALLOUT_CHANCE)) {
+    const calloutReport = generateIncidentReport();
+    calloutReport.baseSuccessPay = calloutReport.successPay;
+    calloutReport.baseFailPay = calloutReport.failPay;
+    calloutReport.successPay = Math.round((calloutReport.baseSuccessPay * BACK_TO_BACK_SUCCESS_PAY_MULT) / 10) * 10;
+    calloutReport.failPay = Math.round((calloutReport.baseFailPay * BACK_TO_BACK_FAIL_PAY_MULT) / 10) * 10;
+    calloutReport.isBackToBackCallout = true;
+
+    const promptPool = (outcome === 'full' || outcome === 'partial')
+      ? BACK_TO_BACK_PROMPTS.afterWin
+      : BACK_TO_BACK_PROMPTS.afterLoss;
+    const adminPrompt = pick(promptPool)({
+      townName: cmd.townName,
+      commanderName: cmd.commanderName
+    });
+
+    state.pendingBackToBack = {
+      status: 'pending',
+      report: calloutReport,
+      crewCarryover: remainingCarryover,
+      adminPrompt,
+      refusalOutcome: null
+    };
+  }
+
   const debriefSummary = {
     outcome,
     reason,
     outcomeReason,
     isNight,
+    isChainedMission: isChained,
     pay,
     standingPayBonus,
     fineAmount,
@@ -473,6 +554,7 @@ export function endMission(outcomeOrBool, reason) {
     pulledOutRtbCount,
     extractionLosses,
     searchLosses,
+    backToBack: state.pendingBackToBack,
     missionSnapshot
   };
   state.lastDebrief = debriefSummary;
@@ -485,4 +567,88 @@ export function endMission(outcomeOrBool, reason) {
 
   renderDebriefScreen(debriefSummary);
   showScreen('screen-debrief');
+}
+
+/**
+ * Handles the player selecting "Deny Call" on an HQ Level 4 Back-to-Back Priority Callout:
+ * deducts -1 SAR Agency Standing, rolls 40% for a $350 administrative refusal fine (debt allowed),
+ * checks Standing 0 Game Over, saves (or clears on termination), and re-renders Debrief cleanly.
+ */
+export function denyBackToBackCall() {
+  if (
+    !state.pendingBackToBack ||
+    state.pendingBackToBack.status !== 'pending' ||
+    !state.commanderState ||
+    !state.lastDebrief
+  ) {
+    return false;
+  }
+
+  const cmd = state.commanderState;
+  const minStand = CONFIG.AGENCY_STANDING_MIN ?? 0;
+  const prevStand = Number.isFinite(Number(cmd.agencyStanding)) ? Math.round(Number(cmd.agencyStanding)) : 3;
+  const nextStand = Math.max(minStand, prevStand - 1);
+  const actualStandingDelta = nextStand - prevStand;
+  cmd.agencyStanding = nextStand;
+
+  const fined = Math.random() < BACK_TO_BACK_REFUSAL_FINE_CHANCE;
+  const refusalFine = fined ? BACK_TO_BACK_REFUSAL_FINE : 0;
+  if (refusalFine > 0) {
+    cmd.money = (cmd.money || 0) - refusalFine;
+  }
+
+  const linePool = refusalFine > 0 ? BACK_TO_BACK_DENY_LINES.withFine : BACK_TO_BACK_DENY_LINES.noFine;
+  const adminLine = pick(linePool)({
+    fine: formatMoney(refusalFine),
+    townName: cmd.townName,
+    commanderName: cmd.commanderName
+  });
+
+  state.pendingBackToBack.status = 'denied';
+  state.pendingBackToBack.refusalOutcome = {
+    standingDelta: actualStandingDelta,
+    fineAmount: refusalFine,
+    adminLine
+  };
+
+  const debrief = state.lastDebrief;
+  debrief.agencyStanding = cmd.agencyStanding;
+  debrief.standingDelta = (debrief.standingDelta || 0) + actualStandingDelta;
+  debrief.standingAtMax = false;
+  if (refusalFine > 0) {
+    debrief.fineAmount = (debrief.fineAmount || 0) + refusalFine;
+    debrief.netPay = (debrief.netPay || 0) - refusalFine;
+  }
+  debrief.backToBack = state.pendingBackToBack;
+
+  if (debrief.missionSnapshot?.commander) {
+    debrief.missionSnapshot.commander.agencyStanding = cmd.agencyStanding;
+    debrief.missionSnapshot.commander.standingDelta = debrief.standingDelta;
+    debrief.missionSnapshot.commander.money = cmd.money;
+  }
+
+  if (cmd.agencyStanding <= minStand) {
+    debrief.terminated = true;
+    debrief.terminationReason = 'standing_zero';
+    debrief.terminationNotice = pick(AGENCY_ADMIN_REVIEWS.termination_standing_zero)({
+      commanderName: cmd.commanderName,
+      townName: cmd.townName
+    });
+    debrief.adminBadge = 'TERMINATION NOTICE';
+    debrief.adminTone = 'rose';
+    clearSavedGame();
+  } else {
+    saveGame(false);
+  }
+
+  const modal = document.getElementById('modal-back-to-back');
+  if (modal) modal.classList.add('hidden');
+
+  renderDebriefScreen(debrief, { preserveNotes: true });
+  showToast(
+    refusalFine > 0
+      ? `Callout denied: -1 Standing & ${formatMoney(-refusalFine)} refusal fine.`
+      : 'Callout denied: -1 SAR Agency Standing (no fine issued).'
+  );
+  return true;
 }

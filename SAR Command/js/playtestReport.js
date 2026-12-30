@@ -107,6 +107,7 @@ function resolveReportData(mode = 'auto') {
         type: rep.type || 'Unknown Incident',
         gridSize: ms.gridSize || rep.gridSize || 4,
         isNight: Boolean(ms.isNight || rep.isNight),
+        isChainedMission: Boolean(ms.isChainedMission || rep.isBackToBackCallout),
         location: rep.location || 'Backcountry',
         maxMinutes: rep.maxMinutes ?? Math.round((rep.maxHours ?? 12) * 60)
       },
@@ -165,6 +166,7 @@ export function buildPlaytestReport(mode = 'auto') {
   const standMax = c.standingMax || (CONFIG.AGENCY_STANDING_MAX ?? 15);
   const deltaStr = formatSignedDelta(c.standingDelta);
   const dayNight = r.isNight ? 'Night' : 'Day';
+  const backToBackText = r.isChainedMission ? 'Yes' : 'No';
   const gearList = Array.isArray(c.ownedEquipmentNames) && c.ownedEquipmentNames.length > 0
     ? c.ownedEquipmentNames.join(', ')
     : 'None';
@@ -195,6 +197,7 @@ export function buildPlaytestReport(mode = 'auto') {
     `Commander: ${c.commanderName} | Town: ${c.townName} | Difficulty: ${c.difficulty} | HQ Lvl: ${c.hqLevel}`,
     `Standing: ${c.agencyStanding}/${standMax} (Delta: ${deltaStr}) | Strikes: ${c.strikes}/${c.maxStrikes} | Funds: ${formatMoney(c.money)} | Inf: ${c.influence}`,
     `Mission: ${r.type} (${r.gridSize}x${r.gridSize}, ${dayNight}) | Location: ${r.location}`,
+    `Back-to-Back Callout: ${backToBackText}`,
     `Weather: ${t.weatherStart} → ${t.weatherEnd} | Intel Start→End: ${t.intelStart}/10 → ${snap.intelEnd}/10`,
     `Outcome: ${snap.outcomeLabel} | Elapsed: ${formatDuration(snap.minutesElapsed)} | Search Limit: ${formatSearchLimitHours(r.maxMinutes)}`,
     'Patients:',

@@ -43,6 +43,7 @@ export {
 
 export {
   renderDebriefScreen,
+  renderBackToBackModal,
   renderVictoryScreen,
   renderGameOverScreen,
   updateRadioAlertQueuePill,

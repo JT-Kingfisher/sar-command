@@ -5,6 +5,14 @@ export const DEV_MODE = true;
 export const PLAYTEST_VERSION = 'v0.5.2';
 export const MATURE_CONTENT_CHANCE = 0.17; // ~1 in 6 eligible events
 
+// Phase 4.9.4: HQ Level 4 Back-to-Back Priority Callout Constants
+export const BACK_TO_BACK_CALLOUT_CHANCE = 0.45;
+export const BACK_TO_BACK_SUCCESS_PAY_MULT = 1.5;
+export const BACK_TO_BACK_FAIL_PAY_MULT = 0.5;
+export const BACK_TO_BACK_FINE_MULT = 1.5;
+export const BACK_TO_BACK_REFUSAL_FINE_CHANCE = 0.40;
+export const BACK_TO_BACK_REFUSAL_FINE = 350;
+
 export const CONFIG = {
   MINUTES_PER_TICK: 1,
   TICK_INTERVAL_MS: 44,
@@ -21,6 +29,7 @@ export const CONFIG = {
   AGENCY_STANDING_PAY_BONUS_MIN: 10,
   AGENCY_STANDING_VICTORY_MIN: 15,
   NIGHT_UNLOCK_HQ_LEVEL: 2,
+  REGIONAL_UNLOCK_HQ_LEVEL: 3,
   NIGHT_MISSION_CHANCE: 0.38,
   REST_QUICK_MINUTES: 20,
   REST_QUICK_GAIN: 1.0,
@@ -185,7 +194,7 @@ export const HQ_TIERS = [
     vehicleBays: 2,
     intelBonus: 2,
     cost: 1800,
-    unlocksText: '6 Crew Cap, 5 Active Calls, 2 Vehicle Bays, +2 Starting Intel, Dedicated Radio Room.'
+    unlocksText: 'Unlocks Regional Multi-Casualty Calls • 6 Crew Cap, 5 Active Calls, 2 Vehicle Bays, +2 Starting Intel.'
   },
   {
     level: 4,
@@ -195,7 +204,7 @@ export const HQ_TIERS = [
     vehicleBays: 4,
     intelBonus: 3,
     cost: 4200,
-    unlocksText: '10 Crew Cap, 6 Active Calls, 4 Vehicle Bays, +3 Starting Intel, Helipad & Regional Ops.'
+    unlocksText: 'Unlocks Back-to-Back Priority Callouts • 10 Crew Cap, 6 Active Calls, 4 Vehicle Bays, +3 Starting Intel.'
   }
 ];
 
@@ -1088,5 +1097,7 @@ export {
   RADIO_ARRIVAL_STORIES,
   RADIO_SECTOR_CLEARED_LOGS,
   WEATHER_ATMOSPHERE_CUES,
-  AGENCY_ADMIN_REVIEWS
+  AGENCY_ADMIN_REVIEWS,
+  BACK_TO_BACK_PROMPTS,
+  BACK_TO_BACK_DENY_LINES
 } from './narrativePools.js';

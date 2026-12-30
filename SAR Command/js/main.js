@@ -31,6 +31,7 @@ import {
   closeDispatchReport,
   renderSearchScreen,
   renderRadioModal,
+  renderBackToBackModal,
   renderGameOverScreen,
   renderVictoryScreen,
   renderGameSettingsModal,
@@ -43,6 +44,7 @@ import {
 } from './ui.js';
 import {
   startMission,
+  acceptBackToBackCall,
   toggleExecuteMission,
   refreshExecutionPace,
   confirmPendingAssignment,
@@ -63,7 +65,8 @@ import {
   beginPatientExtraction,
   orderAssistExtraction,
   stabilizeAndPauseExtraction,
-  endMission
+  endMission,
+  denyBackToBackCall
 } from './engine.js';
 
 import { stopWorldMapAnimation } from './renderers/worldMapCanvas.js';
@@ -140,6 +143,8 @@ function initEventListeners() {
     }
     errEl.classList.add('hidden');
 
+    state.pendingBackToBack = null;
+    state.devForceBackToBack = false;
     state.commanderState = createNewCommanderState(nameVal, state.pendingTownName, state.pendingDifficulty);
     saveGame(false);
     populateDispatchBoard();
@@ -526,7 +531,32 @@ function initEventListeners() {
   document.getElementById('btn-debrief-download-report').addEventListener('click', () => {
     handleDownloadPlaytestReport('auto');
   });
+
+  // HQ Level 4 Back-to-Back Priority Callout Controls (strictly wired in main.js)
+  document.getElementById('debrief-back-to-back-box').addEventListener('click', (e) => {
+    const viewBtn = e.target.closest('#btn-debrief-view-call');
+    if (!viewBtn) return;
+    if (state.pendingBackToBack?.status !== 'pending') return;
+    renderBackToBackModal();
+    document.getElementById('modal-back-to-back').classList.remove('hidden');
+  });
+  document.getElementById('btn-close-back-to-back').addEventListener('click', () => {
+    document.getElementById('modal-back-to-back').classList.add('hidden');
+  });
+  document.getElementById('btn-back-to-back-accept').addEventListener('click', () => {
+    acceptBackToBackCall();
+  });
+  document.getElementById('btn-back-to-back-deny').addEventListener('click', () => {
+    denyBackToBackCall();
+  });
+
   document.getElementById('btn-return-dispatch').addEventListener('click', () => {
+    if (state.pendingBackToBack?.status === 'pending') {
+      renderBackToBackModal();
+      document.getElementById('modal-back-to-back').classList.remove('hidden');
+      return;
+    }
+    state.pendingBackToBack = null;
     if (state.lastDebrief?.terminated) {
       renderGameOverScreen();
       showScreen('screen-gameover');
@@ -576,6 +606,7 @@ function initEventListeners() {
     state.commanderState = null;
     state.missionState = null;
     state.lastDebrief = null;
+    state.pendingBackToBack = null;
     state.pendingTownName = generateTownName();
     state.pendingDifficulty = 'easy';
     document.getElementById('intro-town-name').textContent = state.pendingTownName;
@@ -591,6 +622,7 @@ function initEventListeners() {
     state.commanderState = null;
     state.missionState = null;
     state.lastDebrief = null;
+    state.pendingBackToBack = null;
     refreshStartScreen();
     showScreen('screen-start');
   });

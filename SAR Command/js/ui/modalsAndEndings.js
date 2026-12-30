@@ -24,11 +24,13 @@ import {
  * Renders the After-Action Debrief screen including the Cause-Aware Agency Administrator
  * Review card, escalating failure strike breakdown, and Termination CTA on Strike 4.
  */
-export function renderDebriefScreen(summary) {
+export function renderDebriefScreen(summary, options = {}) {
+  const { preserveNotes = false } = options || {};
   const {
     outcome,
     reason,
     isNight = false,
+    isChainedMission = false,
     pay,
     standingPayBonus = 0,
     fineAmount = 0,
@@ -134,6 +136,26 @@ export function renderDebriefScreen(summary) {
     } else {
       nightBannerEl.classList.add('hidden');
       nightBannerEl.textContent = '';
+    }
+  }
+
+  const chainBannerEl = document.getElementById('debrief-chain-banner');
+  if (chainBannerEl) {
+    if (isChainedMission) {
+      chainBannerEl.classList.remove('hidden');
+      if (outcome === 'full') {
+        chainBannerEl.className = 'mt-2 text-[11px] font-mono-tac font-bold px-2.5 py-1.5 rounded-xl border bg-amber-950/85 border-amber-400/70 text-amber-200 leading-snug';
+        chainBannerEl.textContent = '⚡ BACK-TO-BACK PRIORITY BONUS — +50% Pay • +1 Bonus Influence • +1 Bonus Agency Standing';
+      } else if (outcome === 'partial') {
+        chainBannerEl.className = 'mt-2 text-[11px] font-mono-tac font-bold px-2.5 py-1.5 rounded-xl border bg-amber-950/80 border-amber-400/60 text-amber-200 leading-snug';
+        chainBannerEl.textContent = '⚡ BACK-TO-BACK PARTIAL EXTRACTION — Proportional Priority Pay Awarded';
+      } else {
+        chainBannerEl.className = 'mt-2 text-[11px] font-mono-tac font-bold px-2.5 py-1.5 rounded-xl border bg-rose-950/80 border-amber-400/60 text-rose-200 leading-snug';
+        chainBannerEl.textContent = '⚡ BACK-TO-BACK FAILURE STAKES — -50% Fail Stipend • -1 Extra Standing • +50% Strike Fines';
+      }
+    } else {
+      chainBannerEl.classList.add('hidden');
+      chainBannerEl.textContent = '';
     }
   }
 
@@ -277,6 +299,52 @@ export function renderDebriefScreen(summary) {
     penaltyBoxEl.innerHTML = '';
   }
 
+  // HQ Level 4 Back-to-Back Priority Callout Box (Pending Alert OR Refusal Penalty Summary)
+  const b2bBoxEl = document.getElementById('debrief-back-to-back-box');
+  const b2b = state.pendingBackToBack || summary.backToBack || null;
+  const isB2bPending = Boolean(b2b && b2b.status === 'pending');
+  const isB2bDenied = Boolean(b2b && b2b.status === 'denied');
+  if (b2bBoxEl) {
+    if (isB2bPending) {
+      b2bBoxEl.className = 'rounded-xl p-3 space-y-2.5 bg-amber-950/55 border border-amber-400/75 shadow-inner';
+      b2bBoxEl.innerHTML = `
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse shrink-0"></span>
+            <span class="text-[10px] font-mono-tac font-extrabold uppercase tracking-wider text-amber-300 truncate">INCOMING PRIORITY CALL</span>
+          </div>
+          <span class="text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/60 text-amber-200 shrink-0">HQ LVL 4</span>
+        </div>
+        <p class="text-xs text-slate-100 leading-relaxed">&ldquo;${b2b.adminPrompt}&rdquo;</p>
+        <p class="text-[10px] font-mono-tac text-amber-200/90 leading-snug">
+          Crew stamina, field injuries &amp; sidelined RTB statuses carry over immediately.
+        </p>
+        <button id="btn-debrief-view-call" type="button" class="btn-primary w-full py-2.5 px-3 rounded-xl text-xs font-mono-tac font-extrabold uppercase tracking-wider">
+          View Call
+        </button>
+      `;
+    } else if (isB2bDenied && b2b.refusalOutcome) {
+      const ref = b2b.refusalOutcome;
+      const fineTag = ref.fineAmount > 0
+        ? `<span class="text-[10px] font-mono-tac font-bold px-1.5 py-0.5 rounded bg-rose-950/90 border border-rose-500/70 text-rose-200">${formatMoney(-ref.fineAmount)} Refusal Fine</span>`
+        : `<span class="text-[10px] font-mono-tac font-bold px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300">No Fine Issued</span>`;
+      b2bBoxEl.className = 'rounded-xl p-3 space-y-2 bg-rose-950/50 border border-rose-500/65';
+      b2bBoxEl.innerHTML = `
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <span class="text-[10px] font-mono-tac font-extrabold uppercase tracking-wider text-rose-300">CALLOUT DENIED</span>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="text-[10px] font-mono-tac font-bold px-1.5 py-0.5 rounded bg-rose-950/90 border border-rose-500/70 text-rose-200">${ref.standingDelta} SAR Agency Standing</span>
+            ${fineTag}
+          </div>
+        </div>
+        <p class="text-xs text-slate-200 leading-relaxed italic">&ldquo;${ref.adminLine}&rdquo;</p>
+      `;
+    } else {
+      b2bBoxEl.className = 'hidden rounded-xl p-3 space-y-2.5';
+      b2bBoxEl.innerHTML = '';
+    }
+  }
+
   // Field Crew Summary (Injured - RTB vs. Pulled Out - RTB vs. Injured (In Field) vs. Active)
   const debriefCrewList = document.getElementById('debrief-crew-list');
   const debriefCrewCard = document.getElementById('debrief-crew-card');
@@ -355,9 +423,9 @@ export function renderDebriefScreen(summary) {
   document.getElementById('debrief-hours').textContent = elapsedStr;
   document.getElementById('debrief-cleared').textContent = `${state.missionState.clearedCount} / ${state.missionState.tiles.length}`;
 
-  // Reset Debrief Playtest Copy button state and IC Commander Notes cleanly on each debrief render
+  // Reset Debrief Playtest Copy button state and IC Commander Notes cleanly on fresh debrief render
   const notesEl = document.getElementById('debrief-ic-notes');
-  if (notesEl) notesEl.value = '';
+  if (notesEl && !preserveNotes) notesEl.value = '';
   const debriefCopyBtn = document.getElementById('btn-debrief-copy-report');
   if (debriefCopyBtn) {
     clearTimeout(debriefCopyBtn._copyTimer);
@@ -365,10 +433,15 @@ export function renderDebriefScreen(summary) {
     debriefCopyBtn.className = 'btn-secondary col-span-3 py-2 px-2.5 rounded-xl text-[11px] font-mono-tac font-bold uppercase tracking-wide text-sky-200 border-sky-500/50 hover:bg-slate-800';
   }
 
-  // Footer Note & Primary CTA Button
+  // Footer Note & Primary CTA Button (Anti-Dodge Guard while Back-to-Back callout is pending)
   const footerNoteEl = document.getElementById('debrief-footer-note');
   const btnReturn = document.getElementById('btn-return-dispatch');
-  if (terminated) {
+  if (isB2bPending) {
+    footerNoteEl.textContent = 'Respond to the incoming priority callout before standing down to HQ.';
+    footerNoteEl.className = 'text-center text-[11px] font-mono-tac text-amber-300 font-semibold';
+    btnReturn.textContent = 'View Call (Decision Required)';
+    btnReturn.className = 'btn-primary w-full py-3.5 rounded-xl text-sm uppercase tracking-wide';
+  } else if (terminated) {
     footerNoteEl.textContent = 'Command commission revoked by County SAR Oversight.';
     footerNoteEl.className = 'text-center text-[11px] font-mono-tac text-rose-300 font-semibold';
     btnReturn.textContent = 'View Termination Notice';
@@ -386,6 +459,163 @@ export function renderDebriefScreen(summary) {
     btnReturn.textContent = 'Return to Operations HQ';
     btnReturn.className = 'btn-primary w-full py-3.5 rounded-xl text-base uppercase tracking-wide';
   }
+}
+
+/**
+ * Renders the Priority Back-to-Back Callout full mission specs modal (#modal-back-to-back),
+ * including Boosted Stakes and exact carried-over Squad Stamina & Injury status.
+ */
+export function renderBackToBackModal() {
+  const b2b = state.pendingBackToBack;
+  const bodyEl = document.getElementById('back-to-back-body');
+  if (!b2b || !b2b.report || !bodyEl) return;
+
+  const rep = b2b.report;
+  const patients = Array.isArray(rep.patients) ? rep.patients : [];
+  const carryover = Array.isArray(b2b.crewCarryover) ? b2b.crewCarryover : [];
+  const activeCrewCount = carryover.filter((c) => !c.isUnavailable).length;
+  const wxCur = rep.currentWeather || { icon: '☀️', name: 'Clear Skies' };
+  const wxFc = rep.forecastWeather || { icon: '☀️', name: 'Clear Skies' };
+  const diffRange = Array.isArray(rep.diffRange) ? `${rep.diffRange[0]}–${rep.diffRange[1]}` : '2–4';
+  const riskRange = Array.isArray(rep.riskRange) ? `${rep.riskRange[0]}–${rep.riskRange[1]}` : '2–4';
+  const transitMins = rep.hqToTrailheadMinutes ?? Math.round((rep.hqToTrailheadHours ?? 1) * 60);
+  const searchLimitStr = rep.isRegional && rep.longestMinutes && rep.longestMinutes > rep.maxMinutes
+    ? `${formatReportHours(rep.maxMinutes)}–${formatReportHours(rep.longestMinutes)}`
+    : formatReportHours(rep.maxMinutes);
+
+  const patientHtml = patients.length > 0
+    ? patients.map((p) => `
+        <div class="flex items-center justify-between gap-2 text-[11px] bg-[#0f141a] border border-slate-800 rounded-lg px-2.5 py-1.5">
+          <span class="font-bold text-white truncate">${p.name}</span>
+          <span class="text-[10px] font-mono-tac text-amber-300 shrink-0">${p.severity}</span>
+        </div>
+      `).join('')
+    : `<div class="text-[11px] text-slate-300">${rep.victimName} &mdash; ${rep.severity}</div>`;
+
+  const squadHtml = carryover.map((c) => {
+    const stmPct = Math.max(0, Math.min(100, Math.round((c.currentStamina / Math.max(1, c.maxStamina)) * 100)));
+    const stmText = `STM ${Number(c.currentStamina).toFixed(1)}/${c.maxStamina}`;
+    if (c.isUnavailable) {
+      const rtbLabel = c.rtbReason === 'pulled_out' ? 'Unavailable (Pulled Out - RTB)' : 'Unavailable (Injured - RTB)';
+      return `
+        <div class="flex items-center justify-between gap-2 bg-[#0c1116] border border-slate-800/80 rounded-lg px-2.5 py-1.5 opacity-55">
+          <div class="min-w-0">
+            <div class="text-[11px] font-bold text-slate-400 truncate">${c.name}</div>
+            <div class="text-[9px] font-mono-tac text-slate-500">${c.role}</div>
+          </div>
+          <span class="text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded border bg-rose-950/75 border-rose-800/70 text-rose-300 shrink-0">${rtbLabel}</span>
+        </div>
+      `;
+    }
+    const stmCls = c.currentStamina <= 0
+      ? 'text-rose-400'
+      : c.currentStamina <= (CONFIG.STAMINA_LOW_THRESHOLD ?? 1.5)
+        ? 'text-amber-300'
+        : 'text-emerald-300';
+    const barCls = c.currentStamina <= 0
+      ? 'bg-rose-500'
+      : c.currentStamina <= (CONFIG.STAMINA_LOW_THRESHOLD ?? 1.5)
+        ? 'bg-amber-400'
+        : 'bg-emerald-400';
+    return `
+      <div class="flex items-center justify-between gap-2 bg-[#0f141a] border border-slate-800 rounded-lg px-2.5 py-1.5">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="text-[11px] font-bold text-white truncate">${c.name}</span>
+            ${c.injuredInField ? '<span class="text-[8px] font-mono-tac font-bold uppercase px-1 py-0.2 rounded bg-rose-950/90 border border-rose-500/70 text-rose-200">Injured (In Field)</span>' : ''}
+          </div>
+          <div class="text-[9px] font-mono-tac text-slate-400">${c.role}</div>
+        </div>
+        <div class="text-right shrink-0 w-20">
+          <div class="text-[10px] font-mono-tac font-bold ${stmCls}">${stmText}</div>
+          <div class="h-1 w-full bg-slate-800 rounded-full overflow-hidden mt-0.5">
+            <div class="h-full ${barCls} rounded-full" style="width:${stmPct}%"></div>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  bodyEl.innerHTML = `
+    <!-- Mission Header & Tags -->
+    <div class="bg-[#10161d] border border-slate-800 rounded-xl p-3 space-y-2">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="text-[9px] font-mono-tac font-extrabold uppercase px-1.5 py-0.5 rounded bg-amber-950/90 border border-amber-400/70 text-amber-200">BACK-TO-BACK</span>
+            ${rep.isRegional ? '<span class="text-[9px] font-mono-tac font-extrabold uppercase px-1.5 py-0.5 rounded bg-purple-950/90 border border-purple-400/70 text-purple-200">REGIONAL MULTI-CASUALTY</span>' : ''}
+            ${rep.isNight ? '<span class="text-[9px] font-mono-tac font-extrabold uppercase px-1.5 py-0.5 rounded bg-indigo-950/90 border border-indigo-400/70 text-indigo-200">&#127769; NIGHT OPS</span>' : ''}
+          </div>
+          <h4 class="text-sm font-extrabold text-white mt-1 leading-tight">${rep.type}</h4>
+          <p class="text-[11px] font-mono-tac text-slate-400 mt-0.5">${rep.location}</p>
+        </div>
+      </div>
+
+      <!-- Patient(s) -->
+      <div class="space-y-1">
+        <div class="text-[9px] font-mono-tac uppercase tracking-wider text-slate-500 font-bold">Subject${patients.length > 1 ? `s (${patients.length})` : ''}</div>
+        ${patientHtml}
+      </div>
+
+      <!-- Core Specs Grid -->
+      <div class="grid grid-cols-2 gap-1.5 text-[10px] font-mono-tac pt-1">
+        <div class="bg-[#0b1015] border border-slate-800/90 rounded-lg px-2 py-1.5">
+          <div class="text-slate-500 uppercase text-[8px]">Search Limit</div>
+          <div class="text-amber-300 font-bold mt-0.5">${searchLimitStr}</div>
+        </div>
+        <div class="bg-[#0b1015] border border-slate-800/90 rounded-lg px-2 py-1.5">
+          <div class="text-slate-500 uppercase text-[8px]">HQ &rarr; Trailhead</div>
+          <div class="text-sky-300 font-bold mt-0.5">${formatDuration(transitMins)}</div>
+        </div>
+        <div class="bg-[#0b1015] border border-slate-800/90 rounded-lg px-2 py-1.5">
+          <div class="text-slate-500 uppercase text-[8px]">Grid / Intel</div>
+          <div class="text-white font-bold mt-0.5">${rep.gridSize}x${rep.gridSize} &bull; Intel ${rep.intel}/10</div>
+        </div>
+        <div class="bg-[#0b1015] border border-slate-800/90 rounded-lg px-2 py-1.5">
+          <div class="text-slate-500 uppercase text-[8px]">Diff / Risk</div>
+          <div class="text-slate-200 font-bold mt-0.5">D ${diffRange} &bull; R ${riskRange}</div>
+        </div>
+      </div>
+
+      <div class="bg-[#0b1015] border border-slate-800/90 rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2 text-[10px] font-mono-tac">
+        <span class="text-slate-400">Weather: <strong class="text-slate-100">${wxCur.icon} ${wxCur.name}</strong></span>
+        <span class="text-slate-500">&rarr; <strong class="text-sky-300">${wxFc.icon} ${wxFc.name}</strong></span>
+      </div>
+    </div>
+
+    <!-- Boosted Stakes Box -->
+    <div class="bg-[#111922] border border-amber-500/50 rounded-xl p-3 space-y-2">
+      <div class="text-[10px] font-mono-tac uppercase tracking-wider text-amber-300 font-extrabold">Boosted Priority Stakes</div>
+      <div class="grid grid-cols-2 gap-2 text-[10px] font-mono-tac">
+        <div class="bg-emerald-950/45 border border-emerald-700/50 rounded-lg p-2 space-y-0.5">
+          <div class="text-emerald-300 font-extrabold uppercase text-[9px]">Success</div>
+          <div class="text-white font-bold">${formatMoney(rep.successPay)} <span class="text-emerald-300">(+50%)</span></div>
+          <div class="text-emerald-200">+1 Bonus Influence</div>
+          <div class="text-emerald-200">+1 Bonus Standing</div>
+        </div>
+        <div class="bg-rose-950/45 border border-rose-700/50 rounded-lg p-2 space-y-0.5">
+          <div class="text-rose-300 font-extrabold uppercase text-[9px]">Failure</div>
+          <div class="text-white font-bold">${formatMoney(rep.failPay)} <span class="text-rose-300">(-50%)</span></div>
+          <div class="text-rose-200">-1 Extra Standing</div>
+          <div class="text-rose-200">+50% Strike Fines</div>
+        </div>
+      </div>
+      <div class="text-[9px] font-mono-tac text-sky-300">
+        Includes 1 fresh County Services support callout for this deployment.
+      </div>
+    </div>
+
+    <!-- Squad Carry-Over Status Strip -->
+    <div class="bg-[#10161d] border border-slate-800 rounded-xl p-3 space-y-2">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[10px] font-mono-tac uppercase tracking-wider text-slate-300 font-bold">Squad Carry-Over Status</span>
+        <span class="text-[10px] font-mono-tac font-bold text-emerald-300">${activeCrewCount}/${carryover.length} Deployable</span>
+      </div>
+      <div class="space-y-1.5">
+        ${squadHtml}
+      </div>
+    </div>
+  `;
 }
 
 /**

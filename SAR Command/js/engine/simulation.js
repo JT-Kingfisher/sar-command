@@ -90,11 +90,17 @@ import {
 
 /**
  * Initializes missionState and 2D search quadrant grid from a report.
- * All searchers start at HQ and mobilize to the Trailhead first.
+ * Normal missions start all crew rested at HQ mobilizing to Trailhead;
+ * HQ Level 4 Back-to-Back chained missions carry over exact remaining stamina,
+ * in-field injury penalties, and sidelined RTB statuses from Mission 1.
  */
-export function startMission(report) {
+export function startMission(report, options = {}) {
   stopExecutionLoop();
   clearRadioAlerts();
+  const isChainedMission = Boolean(options.isChainedMission || report?.isBackToBackCallout);
+  const crewCarryover = Array.isArray(options.crewCarryover) ? options.crewCarryover : null;
+  const carryById = crewCarryover ? new Map(crewCarryover.map((c) => [c.id, c])) : null;
+
   const size = report.gridSize;
   const tiles = generateTerrainMap(size, report);
   const maxMinutes = report.maxMinutes ?? Math.round((report.maxHours ?? 12) * 60);
@@ -103,29 +109,59 @@ export function startMission(report) {
     baseHqTransit = Math.max(10, Math.round(baseHqTransit * 0.65));
   }
 
+  let activeDeployCount = 0;
+  let carriedUnavailableCount = 0;
   state.commanderState.roster.forEach((v) => {
     const ms = Number.isFinite(Number(v.maxStamina))
       ? Math.max(3, Math.min(8, Math.round(Number(v.maxStamina))))
       : (v.type === 'employee' ? 6 : 4);
     v.maxStamina = ms;
     v.staminaTier = getStaminaTier(ms);
-    v.currentStamina = ms;
     v.restMinutesRemaining = 0;
     v.restType = null;
     v.restResumeTileId = null;
     v.restStaminaTarget = null;
     v.restGainPerMin = 0;
     v.transitStaminaCost = 0;
-    v.injuredInField = false;
-    v.rtbReason = null;
     v.didThIntelDuty = false;
     v.thDutyRemaining = 0;
     v.returningForThDuty = false;
     v.extractingPatientId = null;
     v.assistingPatientId = null;
     v.loggedCarryExhaustion = false;
-    delete v.tempPenalties;
 
+    const snap = isChainedMission && carryById ? carryById.get(v.id) : null;
+    if (snap && snap.isUnavailable) {
+      carriedUnavailableCount++;
+      v.currentStamina = Math.max(0, Math.min(ms, Number.isFinite(Number(snap.currentStamina)) ? Number(snap.currentStamina) : 0));
+      v.injuredInField = Boolean(snap.injuredInField);
+      v.rtbReason = snap.rtbReason === 'pulled_out' ? 'pulled_out' : 'injured';
+      if (snap.injuryPenalties) v.tempPenalties = { ...snap.injuryPenalties };
+      else delete v.tempPenalties;
+      v.status = 'injured';
+      v.assignedTileId = null;
+      v.location = 'HQ';
+      v.transitRemaining = 0;
+      v.transitTotal = 0;
+      v.hqLegHours = 0;
+      v.routeWaypoints = [];
+      return;
+    }
+
+    if (snap) {
+      v.currentStamina = Math.max(0, Math.min(ms, Number.isFinite(Number(snap.currentStamina)) ? Number(snap.currentStamina) : ms));
+      v.injuredInField = Boolean(snap.injuredInField);
+      v.rtbReason = null;
+      if (snap.injuryPenalties) v.tempPenalties = { ...snap.injuryPenalties };
+      else delete v.tempPenalties;
+    } else {
+      v.currentStamina = ms;
+      v.injuredInField = false;
+      v.rtbReason = null;
+      delete v.tempPenalties;
+    }
+
+    activeDeployCount++;
     const transitMins = getEffectiveTransitMinutes(v, baseHqTransit);
     v.status = 'assigned';
     v.assignedTileId = 'TH';
@@ -218,7 +254,11 @@ export function startMission(report) {
         ? `NIGHT OPERATION: Headlamps Lv.${hlLvl} active (-${Math.round(hlStats.nightSearchPenalty * 100)}% Search, +${Math.round(hlStats.nightRiskPenalty * 100)}% Risk, ${hlStats.nightTravelPenalty > 0 ? `+${Math.round(hlStats.nightTravelPenalty * 100)}% Travel` : 'normal travel'}). ${openNightCue || ''}`.trim()
         : `NIGHT OPERATION: Darkness active (-35% Search, +50% Risk, +15% Travel). ${openNightCue || ''}`.trim())
     : null;
+  const chainLog = isChainedMission
+    ? `BACK-TO-BACK PRIORITY CALLOUT: Rolling immediately with ${activeDeployCount} active crew${carriedUnavailableCount > 0 ? ` (${carriedUnavailableCount} sidelined RTB from prior call)` : ''} — stamina & field injuries carried over; 1 fresh County Support callout authorized.`
+    : null;
   const openingLogs = [
+    ...(chainLog ? [chainLog] : []),
     ...(nightLog ? [nightLog] : []),
     `Weather: ${currentWeather.name} (${currentWeather.effectText})${openWxCue ? ` — ${openWxCue}` : '.'} Forecast: ${forecastWeather.name}.`,
     `Mobilizing crew HQ → Trailhead (${formatDuration(baseHqTransit)}${truckNote}).`,
@@ -229,6 +269,7 @@ export function startMission(report) {
   state.missionState = {
     report,
     isNight,
+    isChainedMission,
     hasTrailheadArrival: false,
     thDutyAttempts: 0,
     recentNarrativeMap: {},
@@ -272,6 +313,21 @@ export function startMission(report) {
 
   renderSearchScreen();
   showScreen('screen-search');
+}
+
+/**
+ * Accepts the pending HQ Level 4 Back-to-Back Priority Callout and launches straight into
+ * the chained mission with exact crew stamina, injury penalties, and sidelined RTB statuses.
+ */
+export function acceptBackToBackCall() {
+  if (!state.pendingBackToBack || state.pendingBackToBack.status !== 'pending') return false;
+  const { report, crewCarryover } = state.pendingBackToBack;
+  state.pendingBackToBack = null;
+  const modal = document.getElementById('modal-back-to-back');
+  if (modal) modal.classList.add('hidden');
+  startMission(report, { isChainedMission: true, crewCarryover });
+  showToast('Priority Back-to-Back Callout accepted — squad rolling immediately!', 'amber');
+  return true;
 }
 
 /**

@@ -129,6 +129,10 @@ export function renderSearchScreen() {
     }
   }
 
+  const chainBadge = document.getElementById('search-chain-badge');
+  if (chainBadge) {
+    chainBadge.classList.toggle('hidden', !state.missionState.isChainedMission);
+  }
   const nightBadge = document.getElementById('search-night-badge');
   if (nightBadge) {
     nightBadge.classList.toggle('hidden', !state.missionState.isNight);

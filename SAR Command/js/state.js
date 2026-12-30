@@ -48,6 +48,8 @@ export const state = {
   inspectedTileId: null,
   selectedHqAgencyId: null,
   selectedSupportAgencyId: null,
+  pendingBackToBack: null,
+  devForceBackToBack: false,
   devRevealPatients: false
 };
 
@@ -468,7 +470,10 @@ export function generateIncidentReport(templateOverride = null, existingReports 
     } else {
       const currentInf = state.commanderState?.influence || 0;
       const standardPool = EVENT_TEMPLATES.filter((t) => !t.isRegional);
-      const regionalPool = EVENT_TEMPLATES.filter((t) => t.isRegional && currentInf >= (t.minInfluence || 0));
+      const regionalAllowed = hqLevel >= (CONFIG.REGIONAL_UNLOCK_HQ_LEVEL ?? 3);
+      const regionalPool = regionalAllowed
+        ? EVENT_TEMPLATES.filter((t) => t.isRegional && currentInf >= (t.minInfluence || 0))
+        : [];
 
       tpl = (regionalPool.length > 0 && Math.random() < 0.45)
         ? pick(regionalPool)
