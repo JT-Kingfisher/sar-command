@@ -34,6 +34,7 @@ import {
 } from './ui.js';
 import {
   stopExecutionLoop,
+  appendMissionRadioLog,
   generatePullOutTransmission,
   generateWeatherAlert,
   triggerPatientLocated,
@@ -268,15 +269,6 @@ function applyCareerPreset(level) {
   showToast(`DEV Preset applied: Lvl ${level} (${tier.name} • ${targetCalls} Calls).`);
 }
 
-function appendMissionLogEntry(msg) {
-  if (!state.missionState || !msg) return;
-  if (!Array.isArray(state.missionState.fullRadioLog)) {
-    state.missionState.fullRadioLog = [];
-  }
-  state.missionState.fullRadioLog.push(msg);
-  state.missionState.radioLog = [...(state.missionState.radioLog || []), msg].slice(-2);
-}
-
 function triggerDevWeatherShift() {
   if (!isMissionScreenActive()) return;
   stopExecutionLoop();
@@ -293,7 +285,7 @@ function triggerDevWeatherShift() {
   state.missionState.forecastWeather = pick(followPool.length ? followPool : WEATHER_TYPES);
 
   const logMsg = `WEATHER SHIFT: ${nextWx.name} moved in (${nextWx.effectText}).`;
-  appendMissionLogEntry(logMsg);
+  appendMissionRadioLog(logMsg);
   const wxAlert = generateWeatherAlert(nextWx, state.missionState.report?.location);
 
   closeDevDrawer();
@@ -317,7 +309,7 @@ function triggerDevPullOut(forceType) {
     pick(state.missionState.tiles);
 
   const res = generatePullOutTransmission(vol, targetTile, Boolean(targetTile.cleared), forceType);
-  appendMissionLogEntry(res.logLine);
+  appendMissionRadioLog(res.logLine);
 
   closeDevDrawer();
   renderSearchScreen();
@@ -520,7 +512,7 @@ export function initDevTools() {
     state.selectedVolunteerId = firstReady ? firstReady.id : null;
     if (moved > 0) {
       state.missionState.hasTrailheadArrival = true;
-      appendMissionLogEntry(`DEV: ${moved} searcher(s) arrived instantly at Trailhead.`);
+      appendMissionRadioLog(`DEV: ${moved} searcher(s) arrived instantly at Trailhead.`);
     }
     renderSearchScreen();
     renderDevDrawerState();
@@ -546,7 +538,7 @@ export function initDevTools() {
     state.missionState.hasTrailheadArrival = true;
     const res = triggerPatientLocated(vol, tile, pat);
     if (!res) return;
-    appendMissionLogEntry(`DEV: ${res.logLine}`);
+    appendMissionRadioLog(`DEV: ${res.logLine}`);
 
     closeDevDrawer();
     renderSearchScreen();

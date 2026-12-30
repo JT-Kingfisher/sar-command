@@ -1,0 +1,485 @@
+import {
+  CONFIG,
+  EQUIPMENT_CATALOG,
+  COUNTY_AGENCIES,
+  AGENCY_ADMIN_REVIEWS,
+  getCommanderRank,
+  getStaminaTier,
+  pick
+} from '../config.js';
+import {
+  state,
+  saveGame,
+  clearSavedGame,
+  hasEquipment,
+  getMaxDispatchMissions,
+  generateIncidentReport,
+  populateDispatchBoard
+} from '../state.js';
+import {
+  showScreen,
+  renderDebriefScreen
+} from '../ui.js';
+import {
+  clearRadioAlerts,
+  stopExecutionLoop
+} from './shared.js';
+
+/* =======================================================
+   AFTER-ACTION RESOLUTION, STANDING & DEBRIEF
+   ======================================================= */
+
+/**
+ * Finalizes the mission (full, partial, or fail), tracks outcomeReason and consecutive
+ * failure strikes, applies escalating Agency penalties, saves (or clears on termination),
+ * and opens the After-Action Debrief.
+ */
+export function endMission(outcomeOrBool, reason) {
+  stopExecutionLoop();
+  clearRadioAlerts();
+  const outcome = outcomeOrBool === true ? 'full' : outcomeOrBool === false ? 'fail' : outcomeOrBool;
+  const rep = state.missionState.report;
+  const patients = state.missionState.patients || [];
+  const totalPatients = Math.max(1, patients.length);
+  const rescuedCount = patients.filter((p) => p.status === 'rescued').length;
+  // Record lossStage for any unresolved patients on timeout/abort/sidelined mission end
+  patients.forEach((p) => {
+    if (p.status === 'missing' && !p.lossStage) p.lossStage = 'search';
+    else if ((p.status === 'located' || p.status === 'extracting') && !p.lossStage) p.lossStage = 'extraction';
+  });
+  const extractionLosses = patients.filter((p) => p.status !== 'rescued' && p.lossStage === 'extraction').length;
+  const searchLosses = patients.filter((p) => p.status !== 'rescued' && p.lossStage === 'search').length;
+
+  const outcomeReason = outcome === 'full'
+    ? 'full_success'
+    : outcome === 'partial'
+      ? 'partial_success'
+      : reason === 'injured'
+        ? 'crew_sidelined'
+        : extractionLosses > 0
+          ? 'extraction_expired'
+          : 'timer_expired';
+
+  const cmd = state.commanderState;
+  const isNight = Boolean(state.missionState?.isNight || rep.isNight);
+  const standingStep = isNight ? 2 : 1;
+  const wasFirstMission = !cmd.firstMissionDone;
+  const previousStreak = cmd.consecutiveFailures || 0;
+  const maxStanding = CONFIG.AGENCY_STANDING_MAX ?? 15;
+  const previousStanding = Number.isFinite(Number(cmd.agencyStanding))
+    ? Math.max(CONFIG.AGENCY_STANDING_MIN ?? 0, Math.min(maxStanding, Math.round(Number(cmd.agencyStanding))))
+    : (CONFIG.AGENCY_STANDING_START ?? 3);
+  const maxStrikes = CONFIG.MAX_CONSECUTIVE_FAILURES || 4;
+  const stationLvl = cmd.station?.level || 1;
+
+  cmd.firstMissionDone = true;
+  cmd.dispatchRefreshedThisCycle = false;
+  cmd.patientsRescued = (cmd.patientsRescued || 0) + rescuedCount;
+
+  let pay = rep.failPay;
+  let inf = 0;
+  let graceTriggered = false;
+  let standingDelta = 0;
+  let standingAtMax = false;
+
+  if (outcome === 'full') {
+    pay = rep.successPay;
+    inf = rep.influenceReward;
+    cmd.missionsCompleted = (cmd.missionsCompleted || 0) + 1;
+    cmd.consecutiveFailures = 0;
+    const nextStanding = Math.min(maxStanding, previousStanding + standingStep);
+    standingDelta = nextStanding - previousStanding;
+    standingAtMax = previousStanding >= maxStanding;
+    cmd.agencyStanding = nextStanding;
+  } else if (outcome === 'partial' && rescuedCount > 0) {
+    const ratio = rescuedCount / totalPatients;
+    pay = Math.round((rep.failPay + (rep.successPay - rep.failPay) * ratio) / 10) * 10;
+    inf = Math.max(1, Math.round(rep.influenceReward * ratio));
+    cmd.missionsCompleted = (cmd.missionsCompleted || 0) + 1;
+    // Partial success holds both consecutiveFailures and agencyStanding steady
+    cmd.agencyStanding = previousStanding;
+    standingDelta = 0;
+  } else {
+    cmd.missionsFailed = (cmd.missionsFailed || 0) + 1;
+    const nextStanding = Math.max(CONFIG.AGENCY_STANDING_MIN ?? 0, previousStanding - standingStep);
+    standingDelta = nextStanding - previousStanding;
+    cmd.agencyStanding = nextStanding;
+
+    // Easy-Mode First-Failure Grace Rule: absorbs strike, fine, crew walkout, and Influence loss once
+    if (cmd.difficulty !== 'hard' && !cmd.firstFailureGraceUsed) {
+      graceTriggered = true;
+      cmd.firstFailureGraceUsed = true;
+    } else {
+      cmd.consecutiveFailures = Math.min(maxStrikes, previousStreak + 1);
+    }
+  }
+
+  // Capture pre-walkout crew composition for immutable Playtest Report snapshot
+  const crewCountsSnapshot = {
+    total: cmd.roster.length,
+    paid: cmd.roster.filter((v) => v.type === 'employee').length,
+    vol: cmd.roster.filter((v) => v.type !== 'employee').length
+  };
+
+  // Snapshot mission crew statuses before resetting roster for After-Action Debrief
+  const crewSummary = cmd.roster.map((v) => {
+    let finalStatus = 'active';
+    if (v.status === 'injured') {
+      finalStatus = v.rtbReason === 'pulled_out' ? 'pulled_out_rtb' : 'injured_rtb';
+    } else if (v.injuredInField) {
+      finalStatus = 'injured_in_field';
+    }
+    return {
+      name: v.name,
+      type: v.type,
+      role: v.role || 'Local Volunteer',
+      finalStatus
+    };
+  });
+  const injuredRtbCount = crewSummary.filter((c) => c.finalStatus === 'injured_rtb').length;
+  const pulledOutRtbCount = crewSummary.filter((c) => c.finalStatus === 'pulled_out_rtb').length;
+
+  // Reset field crew statuses, full stamina, and baseline stats before Strike 3 evaluation
+  cmd.roster.forEach((v) => {
+    const ms = Number.isFinite(Number(v.maxStamina))
+      ? Math.max(3, Math.min(8, Math.round(Number(v.maxStamina))))
+      : (v.type === 'employee' ? 6 : 4);
+    v.maxStamina = ms;
+    v.staminaTier = getStaminaTier(ms);
+    v.currentStamina = ms;
+    v.restMinutesRemaining = 0;
+    v.restType = null;
+    v.restResumeTileId = null;
+    v.restStaminaTarget = null;
+    v.restGainPerMin = 0;
+    v.transitStaminaCost = 0;
+    v.status = 'ready';
+    v.rtbReason = null;
+    v.didThIntelDuty = false;
+    v.thDutyRemaining = 0;
+    v.returningForThDuty = false;
+    v.extractingPatientId = null;
+    v.assistingPatientId = null;
+    v.loggedCarryExhaustion = false;
+    v.assignedTileId = null;
+    v.location = 'HQ';
+    v.transitRemaining = 0;
+    v.transitTotal = 0;
+    v.hqLegHours = 0;
+    v.routeWaypoints = [];
+    v.injuredInField = false;
+    delete v.tempPenalties;
+  });
+  state.pendingAssignment = null;
+  state.inspectedTileId = null;
+
+  // Standing 10 (+10% Mission Money Bonus — includes the mission that reaches Standing 10)
+  const standingPayBonus = (cmd.agencyStanding >= (CONFIG.AGENCY_STANDING_PAY_BONUS_MIN ?? 10) && pay > 0)
+    ? Math.round(pay * 0.10)
+    : 0;
+
+  // Allow negative money (debt): add pay + standing bonus without clamping to $0
+  cmd.money = (cmd.money || 0) + pay + standingPayBonus;
+
+  const strikes = cmd.consecutiveFailures || 0;
+  let fineAmount = 0;
+  let infDelta = inf;
+  let departedCrew = null;
+  let nearWalkoutCrew = null;
+  let terminated = false;
+  let terminationReason = null;
+  const penaltyNotes = [];
+
+  if (outcome === 'full' || (outcome === 'partial' && rescuedCount > 0)) {
+    cmd.influence = Math.max(0, (cmd.influence || 0) + inf);
+  } else if (graceTriggered) {
+    infDelta = 0;
+    penaltyNotes.push(
+      `First-Failure Grace (Easy Mode): SAR Agency Standing ${standingDelta} as a warning. No strike, fine, or Influence loss applied — future failures carry full strikes and penalties.`
+    );
+  } else {
+    const extraNightInf = isNight ? 1 : 0;
+    const fineMult = isNight ? 1.5 : 1.0;
+
+    // Escalating 4-strike consecutive failure consequences (with Night Ops +50% fines & -1 extra Inf)
+    if (strikes === 1) {
+      const infLoss = Math.min(cmd.influence || 0, 1 + extraNightInf);
+      cmd.influence = Math.max(0, (cmd.influence || 0) - infLoss);
+      infDelta = -infLoss;
+      penaltyNotes.push('Strike 1 of 4: Formal Agency warning placed on your command file.');
+      if (infLoss > 0) penaltyNotes.push(`-${infLoss} Influence (${isNight ? 'Agency dip + Night Ops penalty' : 'Agency confidence dip'}).`);
+    } else if (strikes === 2) {
+      const rawFine = Math.round((150 + (stationLvl - 1) * 100) * fineMult);
+      fineAmount = rawFine;
+      cmd.money -= fineAmount;
+      const infLoss = Math.min(cmd.influence || 0, 2 + extraNightInf);
+      cmd.influence = Math.max(0, (cmd.influence || 0) - infLoss);
+      infDelta = -infLoss;
+      penaltyNotes.push(
+        `Strike 2 of 4: Agency Oversight Fine (-$${fineAmount.toLocaleString()}${isNight ? ', +50% Night Ops' : ''}) deducted from unit funds${cmd.money < 0 ? ' (account now in debt)' : ''}.`
+      );
+      if (infLoss > 0) penaltyNotes.push(`-${infLoss} Influence (${isNight ? 'oversight + Night Ops penalty' : 'oversight penalty'}).`);
+    } else if (strikes === 3) {
+      if (cmd.roster.length > 1) {
+        const volPool = cmd.roster.filter((m) => m.type !== 'employee');
+        const quitter = volPool.length > 0 ? pick(volPool) : pick(cmd.roster);
+        cmd.roster = cmd.roster.filter((m) => m.id !== quitter.id);
+        departedCrew = {
+          name: quitter.name,
+          role: quitter.type === 'employee' ? (quitter.role || 'SAR Specialist') : 'Local Volunteer'
+        };
+        const infLoss = Math.min(cmd.influence || 0, 2 + extraNightInf);
+        cmd.influence = Math.max(0, (cmd.influence || 0) - infLoss);
+        infDelta = -infLoss;
+        penaltyNotes.push(`Strike 3 of 4 (Morale Crisis): ${departedCrew.name} (${departedCrew.role}) resigned and walked off the roster.`);
+        if (infLoss > 0) penaltyNotes.push(`-${infLoss} Influence (${isNight ? 'morale + Night Ops penalty' : 'roster morale breakdown'}).`);
+      } else {
+        // Soft-lock safeguard: never drop roster to 0
+        nearWalkoutCrew = cmd.roster[0]?.name || 'Your last volunteer';
+        const rawFine = Math.round((200 + (stationLvl - 1) * 100) * fineMult);
+        fineAmount = rawFine;
+        cmd.money -= fineAmount;
+        const infLoss = Math.min(cmd.influence || 0, 3 + extraNightInf);
+        cmd.influence = Math.max(0, (cmd.influence || 0) - infLoss);
+        infDelta = -infLoss;
+        penaltyNotes.push(
+          `Strike 3 of 4 (Final Warning): ${nearWalkoutCrew} nearly walked out over safety concerns. Agency Probation Fine (-$${fineAmount.toLocaleString()}${isNight ? ', +50% Night Ops' : ''}) deducted${cmd.money < 0 ? ' (account now in debt)' : ''}.`
+        );
+        if (infLoss > 0) penaltyNotes.push(`-${infLoss} Influence (${isNight ? 'probation + Night Ops penalty' : 'probation penalty'}).`);
+      }
+    } else if (strikes >= maxStrikes) {
+      const infLoss = Math.min(cmd.influence || 0, 4 + extraNightInf);
+      cmd.influence = Math.max(0, (cmd.influence || 0) - infLoss);
+      infDelta = -infLoss;
+      penaltyNotes.push(`Strike ${maxStrikes} of ${maxStrikes}: County SAR Oversight Board has permanently revoked your command.`);
+    }
+
+    if (isNight) {
+      penaltyNotes.push('Night Operations Failure Stakes: -50% fail stipend, -2 SAR Agency Standing, -1 extra Influence, and +50% Strike 2+ oversight fines.');
+    }
+  }
+
+  // Dual Game Over Termination Check: SAR Agency Standing 0/10 OR 4 Consecutive Failures
+  const hitMaxStrikes = !graceTriggered && strikes >= maxStrikes;
+  const hitZeroStanding = cmd.agencyStanding <= (CONFIG.AGENCY_STANDING_MIN ?? 0);
+  if (hitMaxStrikes || hitZeroStanding) {
+    terminated = true;
+    terminationReason = (hitMaxStrikes && hitZeroStanding)
+      ? 'both'
+      : hitZeroStanding
+        ? 'standing_zero'
+        : 'consecutive_failures';
+    if (hitZeroStanding) {
+      penaltyNotes.push('SAR Agency Standing reached 0/15: County SAR Oversight Board has permanently revoked your command.');
+    }
+  }
+
+  // First-Time Campaign Victory Check (SAR Agency Standing >= 15, non-repeating for Endless Mode)
+  const victoryMin = CONFIG.AGENCY_STANDING_VICTORY_MIN ?? 15;
+  const victoryJustAchieved = !terminated && cmd.agencyStanding >= victoryMin && !cmd.victoryAchieved;
+  if (victoryJustAchieved) {
+    cmd.victoryAchieved = true;
+  }
+
+  cmd.rank = getCommanderRank(cmd.influence).title;
+  if (cmd.agencies && typeof cmd.agencies === 'object') {
+    COUNTY_AGENCIES.forEach((def) => {
+      if (!cmd.agencies[def.key]) {
+        cmd.agencies[def.key] = { influence: 0, priority: false };
+      }
+      cmd.agencies[def.key].influence = Math.max(
+        cmd.agencies[def.key].influence || 0,
+        cmd.influence
+      );
+      if (cmd.influence >= def.threshold) {
+        cmd.agencies[def.key].priority = true;
+      }
+    });
+  }
+
+  // After the first starter mission, replace the whole board with normal-scaling county reports
+  if (wasFirstMission) {
+    populateDispatchBoard();
+  } else {
+    state.dispatchReports = state.dispatchReports.filter((r) => r.id !== rep.id);
+    const maxCalls = getMaxDispatchMissions();
+    while (state.dispatchReports.length < maxCalls) {
+      state.dispatchReports.push(generateIncidentReport(null, state.dispatchReports));
+    }
+  }
+
+  const brokeStreak = outcomeReason === 'full_success' && previousStreak > 0;
+  const difficultyLabel = cmd.difficulty === 'hard' ? 'Hard Mode' : 'Easy Mode';
+  const reviewContext = {
+    townName: cmd.townName,
+    commanderName: cmd.commanderName,
+    difficultyLabel,
+    rescuedCount,
+    totalPatients,
+    repType: rep.type,
+    location: rep.location,
+    previousStreak,
+    outcomeReason,
+    injuredRtbCount,
+    pulledOutRtbCount,
+    extractionLosses,
+    searchLosses,
+    wasFirstMission
+  };
+
+  let reviewPool;
+  if (victoryJustAchieved) {
+    reviewPool = AGENCY_ADMIN_REVIEWS.victory;
+  } else if (graceTriggered && !terminated) {
+    reviewPool = AGENCY_ADMIN_REVIEWS.first_failure_grace;
+  } else if (wasFirstMission) {
+    reviewPool = (outcome === 'full' || (outcome === 'partial' && rescuedCount > 0))
+      ? AGENCY_ADMIN_REVIEWS.first_mission_pass
+      : AGENCY_ADMIN_REVIEWS.first_mission_fail;
+  } else if (brokeStreak) {
+    reviewPool = AGENCY_ADMIN_REVIEWS.streak_broken;
+  } else {
+    reviewPool = AGENCY_ADMIN_REVIEWS[outcomeReason] || AGENCY_ADMIN_REVIEWS.timer_expired;
+  }
+  const adminQuote = pick(reviewPool)(reviewContext);
+  const victoryCommendation = victoryJustAchieved
+    ? pick(AGENCY_ADMIN_REVIEWS.victory)(reviewContext)
+    : null;
+
+  let terminationNotice = null;
+  if (terminated) {
+    const termPool = terminationReason === 'both'
+      ? AGENCY_ADMIN_REVIEWS.termination_both
+      : terminationReason === 'standing_zero'
+        ? AGENCY_ADMIN_REVIEWS.termination_standing_zero
+        : AGENCY_ADMIN_REVIEWS.termination;
+    terminationNotice = pick(termPool)(reviewContext);
+  }
+
+  let adminBadge = 'COMMENDATION';
+  let adminTone = 'emerald';
+  if (terminated) {
+    adminBadge = 'TERMINATION NOTICE';
+    adminTone = 'rose';
+  } else if (victoryJustAchieved) {
+    adminBadge = 'CAMPAIGN VICTORY';
+    adminTone = 'emerald';
+  } else if (graceTriggered) {
+    adminBadge = 'FIRST-FAILURE GRACE';
+    adminTone = 'amber';
+  } else if (outcomeReason === 'partial_success') {
+    adminBadge = 'OPERATIONAL CAUTION';
+    adminTone = 'amber';
+  } else if (outcome === 'fail') {
+    adminBadge = strikes >= 3 ? 'FINAL WARNING' : 'FORMAL REPRIMAND';
+    adminTone = strikes >= 3 ? 'rose' : 'amber';
+  }
+
+  const tel = state.missionState.telemetry || {};
+  const outcomeLabel = outcome === 'full'
+    ? 'Full Success'
+    : outcome === 'partial'
+      ? 'Partial Success'
+      : 'Failure';
+  const missionSnapshot = {
+    commander: {
+      commanderName: cmd.commanderName || 'Commander',
+      townName: cmd.townName || 'Unknown',
+      difficulty: cmd.difficulty === 'hard' ? 'Hard' : 'Easy',
+      hqLevel: cmd.station?.level || 1,
+      agencyStanding: cmd.agencyStanding ?? (CONFIG.AGENCY_STANDING_START ?? 3),
+      standingMax: CONFIG.AGENCY_STANDING_MAX ?? 15,
+      standingDelta,
+      strikes,
+      maxStrikes,
+      money: cmd.money || 0,
+      influence: cmd.influence || 0,
+      ownedEquipmentNames: EQUIPMENT_CATALOG.filter((item) => hasEquipment(item.id)).map((item) => item.name)
+    },
+    report: {
+      type: rep.type || 'Unknown Incident',
+      gridSize: state.missionState.gridSize || rep.gridSize || 4,
+      isNight,
+      location: rep.location || 'Backcountry',
+      maxMinutes: rep.maxMinutes ?? Math.round((rep.maxHours ?? 12) * 60)
+    },
+    telemetry: {
+      intelStart: tel.intelStart ?? (rep.intel || 0),
+      weatherStart: tel.weatherStart || state.missionState.currentWeather?.name || 'Clear Skies',
+      weatherEnd: tel.weatherEnd || state.missionState.currentWeather?.name || 'Clear Skies',
+      restsTaken: tel.restsTaken || 0,
+      pullOutsFunny: tel.pullOutsFunny || 0,
+      injuries: tel.injuries || 0,
+      transitSetbacks: tel.transitSetbacks || 0,
+      influenceOverrides: tel.influenceOverrides || 0,
+      thDutyRolls: Array.isArray(tel.thDutyRolls) ? [...tel.thDutyRolls] : [],
+      litterAssists: tel.litterAssists || 0,
+      agenciesCalled: Array.isArray(tel.agenciesCalled) ? [...tel.agenciesCalled] : [],
+      idleOverridesUsed: tel.idleOverridesUsed || 0
+    },
+    intelEnd: state.missionState.intel || 0,
+    minutesElapsed: state.missionState.minutesElapsed || 0,
+    outcomeLabel,
+    patients: patients.map((p) => ({
+      name: p.name,
+      severity: p.severity,
+      carryTier: p.carryTier || 'assisted',
+      status: p.status,
+      lossStage: p.lossStage || null,
+      tileId: p.tileId,
+      currentTileId: p.currentTileId || p.tileId,
+      minutesRemaining: p.minutesRemaining ?? 0,
+      extractionMinutesRemaining: p.extractionMinutesRemaining ?? null
+    })),
+    crewCounts: crewCountsSnapshot,
+    fullRadioLog: Array.isArray(state.missionState.fullRadioLog) ? [...state.missionState.fullRadioLog] : []
+  };
+
+  const debriefSummary = {
+    outcome,
+    reason,
+    outcomeReason,
+    isNight,
+    pay,
+    standingPayBonus,
+    fineAmount,
+    netPay: pay + standingPayBonus - fineAmount,
+    infDelta,
+    previousStreak,
+    strikes,
+    maxStrikes,
+    brokeStreak,
+    previousStanding,
+    agencyStanding: cmd.agencyStanding,
+    standingDelta,
+    standingAtMax,
+    victoryJustAchieved,
+    victoryCommendation,
+    graceTriggered,
+    adminBadge,
+    adminTone,
+    adminQuote,
+    penaltyNotes,
+    departedCrew,
+    nearWalkoutCrew,
+    terminated,
+    terminationReason,
+    terminationNotice,
+    crewSummary,
+    injuredRtbCount,
+    pulledOutRtbCount,
+    extractionLosses,
+    searchLosses,
+    missionSnapshot
+  };
+  state.lastDebrief = debriefSummary;
+
+  if (terminated) {
+    clearSavedGame();
+  } else {
+    saveGame(false);
+  }
+
+  renderDebriefScreen(debriefSummary);
+  showScreen('screen-debrief');
+}

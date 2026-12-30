@@ -20,17 +20,23 @@
 
 ### Strict Acyclic ES Module Dependency Graph
 ```text
-config.js
-  └── state.js
-        ├── mapEngine.js
-        ├── playtestReport.js
-        ├── renderers/hqCanvas.js
-        ├── renderers/searchMapCanvas.js
-        ├── renderers/worldMapCanvas.js
-        └── ui.js  (imports config, state, mapEngine, renderers/*, playtestReport — NEVER imports engine.js)
-              └── engine.js  (imports config, state, mapEngine, ui)
-                    └── devTools.js  (optional; initialized only if DEV_MODE === true)
-                          └── main.js  (composition root & DOM event wiring)
+narrativePools.js  (pure static narrative text — zero imports)
+  └── config.js    (constants, balance tables, helpers + re-exports narrativePools.js)
+        └── state.js
+              ├── mapEngine.js
+              ├── playtestReport.js
+              ├── renderers/hqCanvas.js
+              ├── renderers/searchMapCanvas.js
+              ├── renderers/worldMapCanvas.js
+              └── ui.js  (imports config, state, mapEngine, renderers/*, playtestReport — NEVER imports engine)
+                    └── engine/shared.js  (Layer 0 engine leaf helpers)
+                          ├── engine/debrief.js      (Layer 1)
+                          ├── engine/orders.js       (Layer 1)
+                          └── engine/radioAlerts.js  (Layer 2: imports shared, orders, debrief)
+                                └── engine/simulation.js  (Layer 3: imports shared, orders, radioAlerts, debrief)
+                                      └── engine.js  (thin barrel re-exporting public engine API)
+                                            └── devTools.js  (optional; initialized only if DEV_MODE === true)
+                                                  └── main.js  (composition root & DOM event wiring)
 ```
 **Key Architectural Rule:** `ui.js` MUST NEVER import `engine.js`. All interactive callbacks from UI buttons are wired at the composition root (`main.js`).
 
@@ -42,14 +48,20 @@ config.js
 | :--- | ---: | :--- |
 | [index.html](./index.html) | 1,673 | All 11 screens (`#screen-*`), all modals (`#modal-*`, including `#modal-game-settings`, `#modal-mission-menu`, `#modal-radio-alert`, `#modal-dev-tools`), portrait shell markup, zero inline `on*=` handlers. |
 | [css/styles.css](./css/styles.css) | 338 | Portrait phone frame (`max-width: 430px`), custom scrollbars, `.btn-primary`/`.btn-secondary`, `.quad-tile` states, Day (cyan) vs. Night Ops (yellow) pathing CSS, VHF radio bezel, world-map pin pulse, Standing scale. |
-| [js/config.js](./js/config.js) | 1,255 | Static game data & constants (`DEV_MODE`, `PLAYTEST_VERSION`, `MATURE_CONTENT_CHANCE`, `CONFIG`, `HQ_TIERS`, `EQUIPMENT_CATALOG`, `WEATHER_TYPES`, `NOAA_WEATHER_BULLETINS`, `COUNTY_AGENCIES`, `CARRY_TIERS`, `EVENT_TEMPLATES`, Standard + Mature radio narrative pools, `AGENCY_ADMIN_REVIEWS`), formatting & stat helpers. |
+| [js/narrativePools.js](./js/narrativePools.js) | 519 | Static radio, weather, clue (`RADIO_CLUE_STORIES` / `RADIO_CLUE_EXTRA_FOUND`), pull-out (Standard + Mature), IC response, Trailhead Duty, arrival, sector-cleared, and Agency Administrator debrief text pools (zero imports). |
+| [js/config.js](./js/config.js) | 780 | Core constants & balance tables (`DEV_MODE`, `PLAYTEST_VERSION`, `MATURE_CONTENT_CHANCE`, `CONFIG`, `HQ_TIERS`, `EQUIPMENT_CATALOG`, `WEATHER_TYPES`, `COUNTY_AGENCIES`, `CARRY_TIERS`, `EVENT_TEMPLATES`, `TH_INTEL_ODDS_BY_CAP`, `TH_ENTRY_RISK_BY_CAP`), formatting/stat helpers, and barrel re-exports of `js/narrativePools.js`. |
 | [js/state.js](./js/state.js) | 756 | Owns shared mutable `state` singleton (`commanderState`, `missionState`, `dispatchReports`, UI selections), settings getters/defaults, procedural crew & incident generation, world-map pin placement, and `localStorage` save/load/backfill (`sar_command_save_v1`). |
 | [js/mapEngine.js](./js/mapEngine.js) | 1,109 | Terrain map generation, Dijkstra shortest-path routing (search, Return-to-TH, extraction), travel/search/stamina/risk math, Night Ops & equipment modifiers, Assumed Quadrant calculation, and Assignment/Extraction preview builders. |
-| [js/engine.js](./js/engine.js) | 3,620 | Active mission lifecycle (`startMission`, `resolveOneMinute`, `endMission`), clock loop & idle-crew protection, crew orders (search, rest, Standby, TH Duty, extraction/Litter Team Assist), radio alert queue & Influence overrides, County Agency support deployment, and post-mission Standing/Strike/Debrief resolution. |
+| [js/engine.js](./js/engine.js) | 54 | Thin barrel re-exporting all public mission engine symbols from `js/engine/*` so `main.js` and `devTools.js` import paths stay stable. |
+| [js/engine/shared.js](./js/engine/shared.js) | 293 | Acyclic Layer-0 engine leaf helpers: `[HH:MM]` radio log stamping (`appendMissionRadioLog`), radio alert queue, extraction ETA/retarget helpers, Assumed Quadrant recalculation, TH Duty eligibility, idle-crew guards, and clock stop/resume hook. |
+| [js/engine/orders.js](./js/engine/orders.js) | 597 | Crew card selection (`handleCrewCardClick` with 220ms ghost-tap guard), assignment confirm/cancel, Standby, Return to TH / TH Duty, Rest, Extraction & Litter Team Assist (`countedAssists` deduplication). |
+| [js/engine/radioAlerts.js](./js/engine/radioAlerts.js) | 1,029 | Anti-repeat selector (`pickNoRepeat`), `MATURE_CONTENT_CHANCE` gate, all incoming VHF/NOAA alert builders (clue, injury, pull-out, Trailhead, weather, arrival, patient located), and `#modal-radio-alert` choice resolver. |
+| [js/engine/simulation.js](./js/engine/simulation.js) | 1,383 | Mission lifecycle (`startMission`, `deployAgencySupport`, `handleTileTap`, `resolveOneMinute`), execution clock loop (`1x/2x` Mission Pace), and idle-crew execution guard. |
+| [js/engine/debrief.js](./js/engine/debrief.js) | 483 | After-action resolution (`endMission`): payouts, Night Ops scaling, SAR Agency Standing (`0–15`), Strike/Grace penalties, crew walkouts, Victory trigger, and Playtest mission snapshot. |
 | [js/ui.js](./js/ui.js) | 3,334 | DOM rendering for all 11 screens & modals (HQ Hub, Roster + hiring/dismissal, Upgrades + purchases, Agencies, Dispatch World Map + report overlay, Active Search HUD/grid/crew bar/Sector Inspector, Radio Alert modal, Game Settings modal, Debrief/Victory/Game Over). |
 | [js/main.js](./js/main.js) | 590 | Composition root: binds all startup & delegated DOM event listeners, connects UI controls to `engine.js`/`ui.js`/`state.js`, and runs boot initialization. |
 | [js/playtestReport.js](./js/playtestReport.js) | 288 | Builds structured plain-text Playtest Reports (`v0.5.2`) with telemetry, IC Commander Notes, and `[HH:MM]` radio logs; handles clipboard copy (with mobile `<textarea>` fallback) and `.txt` file download. |
-| [js/devTools.js](./js/devTools.js) | 629 | Isolated playtest/sandbox drawer (`#modal-dev-tools`, `Shift+D`) with 1-click career presets, resource/standing/dispatch manipulators, and in-mission debug triggers (inactive when `DEV_MODE = false`). |
+| [js/devTools.js](./js/devTools.js) | 621 | Isolated playtest/sandbox drawer (`#modal-dev-tools`, `Shift+D`) with 1-click career presets, resource/standing/dispatch manipulators, and in-mission debug triggers (uses shared `appendMissionRadioLog` for `[HH:MM]` logs; inactive when `DEV_MODE = false`). |
 | [js/renderers/hqCanvas.js](./js/renderers/hqCanvas.js) | 847 | 16-bit pixel-art Exterior Operations HQ Compound renderer (4 visual upgrade tiers + animation loop) and Active Search HQ Staging Area strip renderer. |
 | [js/renderers/searchMapCanvas.js](./js/renderers/searchMapCanvas.js) | 601 | 16-bit pixel-art Active Search terrain canvas, Night Ops darkness & moving headlamp light pools overlay, Patient Extraction emerald route & medical cross overlay, and Trailhead canvas. |
 | [js/renderers/worldMapCanvas.js](./js/renderers/worldMapCanvas.js) | 272 | 16-bit stylized Regional World Map canvas for `#screen-dispatch` (alpine peaks, timber, river gorge, town HQ marker, shimmer/radar animation loop). |
@@ -72,8 +84,8 @@ config.js
 ## 4. Core Boundaries & Invariants
 
 1. **Master Feature & Balance Flags (`js/config.js`):**
-   - `DEV_MODE = false` — when `false`, `#btn-dev-pill`, `#btn-menu-dev`, `#modal-dev-tools`, and `Shift+D` are completely disabled.
-   - `MATURE_CONTENT_CHANCE = 0.17` (~1 in 6 eligible events) — single centralized probability constant read by `shouldUseMatureVariant()` in `js/engine.js`. Always `0%` when `commanderState.settings.matureContent === false`.
+   - `DEV_MODE` (`js/config.js`) — when `false`, `#btn-dev-pill`, `#btn-menu-dev`, `#modal-dev-tools`, and `Shift+D` are completely disabled; toggle to `true` only during active playtest debugging.
+   - `MATURE_CONTENT_CHANCE = 0.17` (~1 in 6 eligible events) — single centralized probability constant read by `shouldUseMatureVariant()` in `js/engine/radioAlerts.js`. Always `0%` when `commanderState.settings.matureContent === false`.
    - `CONFIG.TICK_INTERVAL_MS = 44` — `2x` runs at `44ms`/sim-min; `1x` (default) runs at `88ms`/sim-min via `getMissionTickIntervalMs()`.
    - `CONFIG.SAVE_VERSION = 6` — do not bump unless intentionally resetting existing saves; new `commanderState.settings` fields must backfill safely in `loadSavedGame()`.
 2. **Strict `#modal-radio-alert` Footer Contract:**
