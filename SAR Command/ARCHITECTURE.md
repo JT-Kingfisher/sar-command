@@ -1,6 +1,6 @@
 # SAR Command — Architecture & Codebase Reference
 
-> **Build:** `v0.5.2` (Pre-Phase 5) | **Save Schema:** `SAVE_VERSION = 7` | **Storage Key:** `sar_command_save_v1` | **Stack:** Vanilla ES Modules (zero build step) + Tailwind CDN + HTML5 2D Canvas
+> **Build:** `v0.5.2` (Pre-Phase 5) | **Save Schema:** `SAVE_VERSION = 8` | **Storage Key:** `sar_command_save_v1` | **Stack:** Vanilla ES Modules (zero build step) + Tailwind CDN + HTML5 2D Canvas
 
 ---
 
@@ -86,7 +86,7 @@ narrativePools.js  (pure static narrative text — zero imports)
 | **`state.commanderState.settings`** (`missionPace: 1\|2`, `weatherAlerts: bool`, `defaultOperationMode: 'check_in'\|'auto_search'`, `matureContent: bool`) | `js/state.js` (`createDefaultSettings`, getters, `loadSavedGame` backfill) | `engine.js`, `ui.js` | `ui.js` (`set*Setting` auto-saves immediately via `saveGame(false)`) |
 | **`state.missionState`** (ephemeral active mission: tiles, patients, timers, intel, weather, radio logs, telemetry, `recentNarrativeMap`) | `js/state.js` (slot) / `js/engine.js` (lifecycle) | `engine.js`, `mapEngine.js`, `ui.js`, `renderers/searchMapCanvas.js`, `renderers/hqCanvas.js`, `playtestReport.js` | `engine.js` (sole normal mutator), `devTools.js` (debug triggers only) |
 | **`state.dispatchReports`** | `js/state.js` (`populateDispatchBoard`, `topUpDispatchBoard`) | `ui.js`, `worldMapCanvas.js`, `engine.js` | `state.js`, `ui.js` (refresh/upgrade top-up), `engine.js` (post-mission replenishment), `devTools.js` |
-| **`localStorage` Save Key** (`sar_command_save_v1`) | `js/config.js` (`CONFIG.STORAGE_KEY`, `CONFIG.SAVE_VERSION = 7`) & `js/state.js` (`saveGame`, `loadSavedGame`, `clearSavedGame`) | `ui.js`, `main.js` | `state.js` only |
+| **`localStorage` Save Key** (`sar_command_save_v1`) | `js/config.js` (`CONFIG.STORAGE_KEY`, `CONFIG.SAVE_VERSION = 8`) & `js/state.js` (`saveGame`, `loadSavedGame`, `clearSavedGame`) | `ui.js`, `main.js` | `state.js` only |
 | **`PLAYTEST_VERSION`** (`'v0.5.2'`) | `js/config.js` | `playtestReport.js` | Config constant only |
 
 ---
@@ -97,7 +97,7 @@ narrativePools.js  (pure static narrative text — zero imports)
    - `DEV_MODE` (`js/config.js`) — when `false`, `#btn-dev-pill`, `#btn-menu-dev`, `#modal-dev-tools`, and `Shift+D` are completely disabled; toggle to `true` only during active playtest debugging.
    - `MATURE_CONTENT_CHANCE = 0.17` (~1 in 6 eligible events) — single centralized probability constant read by `shouldUseMatureVariant()` in `js/engine/radioAlerts.js`. Always `0%` when `commanderState.settings.matureContent === false`.
    - `CONFIG.TICK_INTERVAL_MS = 44` — `2x` runs at `44ms`/sim-min; `1x` (default) runs at `88ms`/sim-min via `getMissionTickIntervalMs()`.
-   - `CONFIG.SAVE_VERSION = 7` — 5-tier HQ ladder starts at Level 0 (`Canvas Command Tent`); Level 1 (`Small Operations Shack`) unlocks Medium & High local calls; Level 2+ unlocks Night Ops; Level 4 is `MAX`. New `commanderState.settings` fields must backfill safely in `loadSavedGame()`.
+   - `CONFIG.SAVE_VERSION = 8` — 5-tier HQ ladder starts at Level 0 (`Canvas Command Tent`), 5 HQ-synced Commander Ranks, and 4-level linear Field Gear upgrades (`equipment.gearLevels` `0..4`). New `commanderState.settings` fields must backfill safely in `loadSavedGame()`.
 2. **Strict `#modal-radio-alert` Footer Contract:**
    - **Left Button (Grey, `btn-secondary`, `resume: false`):** MUST always close the alert and **keep the mission clock paused**.
    - **Right Button (Orange, `btn-primary`, `resume: true`):** MUST always close the alert and **resume the mission clock** (subject to idle-crew protection and dropped-patient stabilization safety).

@@ -13,7 +13,7 @@ import {
 } from '../config.js';
 import {
   state,
-  hasEquipment
+  getGearLevel
 } from '../state.js';
 import {
   buildAssignmentPreview,
@@ -459,8 +459,11 @@ export function renderSearchScreen() {
       const riskLabel = getSectorRatingLabel(inspectedTile.risk);
       const diffCls = inspectedTile.difficulty >= 4 ? 'text-amber-300' : 'text-slate-100';
       const riskCls = inspectedTile.risk >= 4 ? 'text-rose-400' : inspectedTile.risk === 3 ? 'text-amber-300' : 'text-emerald-400';
-      const nightDiffNote = state.missionState.isNight && !hasEquipment('headlamps')
-        ? ' <span class="text-indigo-300">(+1 Night)</span>'
+      const hlLvl = getGearLevel('headlamps');
+      const nightDiffNote = state.missionState.isNight
+        ? (hlLvl >= 2
+            ? ` <span class="text-emerald-300">(Night Lv.${hlLvl})</span>`
+            : ' <span class="text-indigo-300">(+1 Night)</span>')
         : '';
       document.getElementById('sector-info-metrics').innerHTML = `
         <span>Difficulty: <strong class="${diffCls}">${inspectedTile.difficulty}/5 ${diffLabel}</strong>${nightDiffNote}</span>

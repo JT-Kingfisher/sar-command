@@ -1,10 +1,10 @@
 import {
   CONFIG,
-  EQUIPMENT_CATALOG,
   COUNTY_AGENCIES,
   AGENCY_ADMIN_REVIEWS,
   getCommanderRank,
   getStaminaTier,
+  formatOwnedEquipmentNames,
   pick,
   formatMoney
 } from '../config.js';
@@ -12,7 +12,6 @@ import {
   state,
   saveGame,
   clearSavedGame,
-  hasEquipment,
   getMaxDispatchMissions,
   generateIncidentReport,
   populateDispatchBoard
@@ -395,7 +394,7 @@ export function endMission(outcomeOrBool, reason) {
       maxStrikes,
       money: cmd.money || 0,
       influence: cmd.influence || 0,
-      ownedEquipmentNames: EQUIPMENT_CATALOG.filter((item) => hasEquipment(item.id)).map((item) => item.name)
+      ownedEquipmentNames: formatOwnedEquipmentNames(cmd)
     },
     report: {
       type: rep.type || 'Unknown Incident',

@@ -9,6 +9,7 @@ import {
   TH_INTEL_ODDS_BY_CAP,
   TH_INTEL_STORIES,
   getStaminaTier,
+  getFieldGearStats,
   getCarryTierForCondition,
   randInt,
   pick,
@@ -17,6 +18,7 @@ import {
 import {
   state,
   hasEquipment,
+  getGearLevel,
   getMissionPace,
   getWeatherAlertsEnabled,
   getDefaultOperationMode
@@ -206,9 +208,11 @@ export function startMission(report) {
   const openWxCue = WEATHER_ATMOSPHERE_CUES[currentWeather.id]
     ? pick(WEATHER_ATMOSPHERE_CUES[currentWeather.id])
     : null;
+  const hlLvl = getGearLevel('headlamps');
+  const hlStats = getFieldGearStats('headlamps', hlLvl);
   const nightLog = isNight
-    ? (hasEquipment('headlamps')
-        ? `NIGHT OPERATION: Advanced Headlamps active (-10% Search, +15% Risk, normal travel). ${openNightCue || ''}`.trim()
+    ? (hlLvl >= 1
+        ? `NIGHT OPERATION: Headlamps Lv.${hlLvl} active (-${Math.round(hlStats.nightSearchPenalty * 100)}% Search, +${Math.round(hlStats.nightRiskPenalty * 100)}% Risk, ${hlStats.nightTravelPenalty > 0 ? `+${Math.round(hlStats.nightTravelPenalty * 100)}% Travel` : 'normal travel'}). ${openNightCue || ''}`.trim()
         : `NIGHT OPERATION: Darkness active (-35% Search, +50% Risk, +15% Travel). ${openNightCue || ''}`.trim())
     : null;
   const openingLogs = [

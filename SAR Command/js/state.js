@@ -10,8 +10,11 @@ import {
   EVENT_TEMPLATES,
   REGIONAL_INJURY_PROFILES,
   WEATHER_TYPES,
+  EQUIPMENT_CATALOG,
   getCommanderRank,
   getStaminaTier,
+  getFieldGearLevel,
+  normalizeFieldGearId,
   randInt,
   pick,
   generatePersonName,
@@ -158,7 +161,13 @@ export function createNewCommanderState(commanderName, townName, difficulty = 'e
       atvs: [],
       drones: [],
       trucks: [],
-      gear: []
+      gear: [],
+      gearLevels: {
+        vhf_radios: 0,
+        trauma_med_kits: 0,
+        headlamps: 0,
+        climbing_rig: 0
+      }
     },
     supplies: {
       food: 0,
@@ -712,8 +721,24 @@ export function loadSavedGame() {
     });
 
     if (!parsed.equipment || typeof parsed.equipment !== 'object') {
-      parsed.equipment = { atvs: [], drones: [], trucks: [], gear: [] };
+      parsed.equipment = {
+        atvs: [],
+        drones: [],
+        trucks: [],
+        gear: [],
+        gearLevels: { vhf_radios: 0, trauma_med_kits: 0, headlamps: 0, climbing_rig: 0 }
+      };
     }
+    if (!parsed.equipment.gearLevels || typeof parsed.equipment.gearLevels !== 'object') {
+      parsed.equipment.gearLevels = {};
+    }
+    const syncedGearIds = [];
+    EQUIPMENT_CATALOG.filter((e) => e.category === 'gear').forEach((item) => {
+      const lvl = getFieldGearLevel(parsed, item.id);
+      parsed.equipment.gearLevels[item.id] = lvl;
+      if (lvl >= 1) syncedGearIds.push(item.id);
+    });
+    parsed.equipment.gear = syncedGearIds;
     if (!parsed.supplies || typeof parsed.supplies !== 'object') {
       parsed.supplies = { food: 0, water: 0, medical: 0 };
     }
@@ -743,13 +768,25 @@ export function loadSavedGame() {
 }
 
 /**
- * Checks whether the player owns a given equipment or vehicle ID.
+ * Returns the active commander's Field Gear upgrade level (0..4) for a given gear ID.
+ */
+export function getGearLevel(gearId) {
+  return getFieldGearLevel(state.commanderState, gearId);
+}
+
+/**
+ * Checks whether the player owns a given equipment (level >= 1 for Field Gear) or vehicle ID.
  */
 export function hasEquipment(itemId) {
   if (!state.commanderState || !state.commanderState.equipment) return false;
+  const normId = normalizeFieldGearId(itemId);
+  const catalogItem = EQUIPMENT_CATALOG.find((e) => e.id === normId);
+  if (catalogItem && catalogItem.category === 'gear') {
+    return getGearLevel(normId) >= 1;
+  }
   const eq = state.commanderState.equipment;
   return ['gear', 'atvs', 'drones', 'trucks'].some(
-    (k) => Array.isArray(eq[k]) && eq[k].includes(itemId)
+    (k) => Array.isArray(eq[k]) && eq[k].includes(normId)
   );
 }
 

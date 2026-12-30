@@ -7,6 +7,8 @@ import {
   getCommanderRank,
   getStaminaTier,
   getCrewCombinedRating,
+  getFieldGearStats,
+  getNextFieldGearUpgrade,
   inferGenderFromName,
   formatMoney
 } from '../config.js';
@@ -23,6 +25,7 @@ import {
   saveGame,
   loadSavedGame,
   hasEquipment,
+  getGearLevel,
   getUsedVehicleBays
 } from '../state.js';
 import {
@@ -239,9 +242,17 @@ export function renderLoadoutStrip(containerId, hideWhenEmpty = false) {
   el.classList.remove('hidden');
   const pills = ownedItems.map((item) => {
     const meta = { icon: item.icon || '⚙️', label: item.shortLabel || item.name };
-    const style = item.usesBay
-      ? 'bg-sky-950/80 text-sky-300 border-sky-700/60'
-      : 'bg-amber-950/70 text-amber-300 border-amber-700/60';
+    if (item.category === 'gear') {
+      const lvl = getGearLevel(item.id);
+      const isMax = lvl >= (item.maxLevel || 4);
+      const style = isMax
+        ? 'bg-emerald-950/80 text-emerald-300 border-emerald-500/70'
+        : 'bg-amber-950/70 text-amber-300 border-amber-700/60';
+      const activeStats = getFieldGearStats(item.id, lvl);
+      const lvlTag = isMax ? 'MAX' : `Lv.${lvl}`;
+      return `<span title="${item.name} (Level ${lvl}/${item.maxLevel || 4}): ${activeStats.summary}" class="inline-flex items-center gap-1 text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded border ${style}"><span>${meta.icon}</span><span>${meta.label} ${lvlTag}</span></span>`;
+    }
+    const style = 'bg-sky-950/80 text-sky-300 border-sky-700/60';
     return `<span title="${item.name}: ${item.effectTag}" class="inline-flex items-center gap-1 text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded border ${style}"><span>${meta.icon}</span><span>${meta.label}</span></span>`;
   }).join('');
 
@@ -727,6 +738,71 @@ export function renderUpgradesScreen() {
   const freeBays = Math.max(0, bays - usedBays);
 
   EQUIPMENT_CATALOG.forEach((item) => {
+    if (item.category === 'gear' && item.maxLevel) {
+      const curLvl = getGearLevel(item.id);
+      const maxLvl = item.maxLevel || 4;
+      const isMax = curLvl >= maxLvl;
+      const curStats = getFieldGearStats(item.id, curLvl);
+      const nextUpg = getNextFieldGearUpgrade(item.id, curLvl);
+      const canAfford = nextUpg ? state.commanderState.money >= nextUpg.cost : false;
+
+      const cardBorder = isMax
+        ? 'border-emerald-500/70'
+        : canAfford
+          ? 'border-amber-500/60'
+          : curLvl >= 1
+            ? 'border-amber-700/45'
+            : 'border-slate-800';
+
+      const levelPillHtml = isMax
+        ? `<span class="text-[9px] font-mono-tac font-extrabold uppercase px-1.5 py-0.5 rounded bg-emerald-950/90 text-emerald-300 border border-emerald-400/75 shrink-0">MAX</span>`
+        : `<span class="text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-slate-800/90 text-amber-300 border border-amber-600/50 shrink-0">Level ${curLvl}/${maxLvl}</span>`;
+
+      const priceBadge = isMax
+        ? `<span class="text-[10px] font-mono-tac font-extrabold uppercase px-2 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-500/60 shrink-0">Lv.${maxLvl} MAX</span>`
+        : `<span class="text-[11px] font-mono-tac font-bold px-2 py-0.5 rounded bg-[#0f141a] text-emerald-400 border border-slate-700 shrink-0">${formatMoney(nextUpg.cost)}</span>`;
+
+      const currentBenefitHtml = curLvl >= 1
+        ? `<div class="text-[11px] font-mono-tac font-bold text-emerald-300">Active (Lv.${curLvl}): ${curStats.summary}</div>`
+        : `<div class="text-[11px] font-mono-tac text-slate-400">Active: No active bonus yet</div>`;
+
+      const nextBenefitHtml = !isMax && nextUpg
+        ? `<div class="text-[10px] font-mono-tac text-sky-300 bg-[#0f141a] border border-slate-800 rounded-lg px-2.5 py-1.5"><span class="uppercase text-slate-400 font-bold">Next (Lv.${nextUpg.level}):</span> ${nextUpg.summary}</div>`
+        : '';
+
+      let btnHtml = '';
+      if (isMax) {
+        btnHtml = `<button type="button" disabled class="btn-secondary w-full py-2 rounded-xl text-[11px] font-mono-tac uppercase tracking-wider text-emerald-400">Max Level Reached &#10003;</button>`;
+      } else if (!canAfford) {
+        const needed = nextUpg.cost - state.commanderState.money;
+        btnHtml = `<button type="button" disabled class="btn-secondary w-full py-2 rounded-xl text-[11px] font-mono-tac uppercase tracking-wider">Need ${formatMoney(needed)} More</button>`;
+      } else {
+        btnHtml = `<button type="button" data-buy-equip="${item.id}" class="btn-primary w-full py-2.5 rounded-xl text-xs uppercase tracking-wider">Upgrade Lv.${nextUpg.level} &mdash; ${formatMoney(nextUpg.cost)}</button>`;
+      }
+
+      const card = document.createElement('article');
+      card.className = `bg-[#141b22] border ${cardBorder} rounded-2xl p-3.5 space-y-2`;
+      card.innerHTML = `
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="text-[10px] font-mono-tac uppercase text-amber-400/90 font-bold">Field Gear &bull; No Bay</span>
+              ${levelPillHtml}
+            </div>
+            <h4 class="text-sm font-extrabold text-white leading-tight mt-0.5">${item.icon || ''} ${item.name}</h4>
+          </div>
+          ${priceBadge}
+        </div>
+        ${currentBenefitHtml}
+        ${nextBenefitHtml}
+        <p class="text-xs text-slate-400 leading-relaxed">${item.description}</p>
+        ${btnHtml}
+      `;
+      equipEl.appendChild(card);
+      return;
+    }
+
+    // Single-tier Vehicle cards (untouched)
     const owned = hasEquipment(item.id);
     const canAfford = state.commanderState.money >= item.cost;
     const needsBay = item.usesBay && freeBays <= 0;
@@ -773,12 +849,59 @@ export function renderUpgradesScreen() {
 }
 
 /**
- * Purchases a Field Gear upgrade or Vehicle, enforcing funds and Vehicle Bay capacity.
+ * Purchases the next level of a 4-tier Field Gear item OR a single-tier Vehicle,
+ * enforcing funds, max level, and Vehicle Bay capacity.
  */
 export function purchaseEquipment(itemId) {
   if (!state.commanderState) return;
   const item = EQUIPMENT_CATALOG.find((e) => e.id === itemId);
   if (!item) return;
+
+  if (!state.commanderState.equipment || typeof state.commanderState.equipment !== 'object') {
+    state.commanderState.equipment = {
+      atvs: [],
+      drones: [],
+      trucks: [],
+      gear: [],
+      gearLevels: { vhf_radios: 0, trauma_med_kits: 0, headlamps: 0, climbing_rig: 0 }
+    };
+  }
+
+  if (item.category === 'gear' && item.maxLevel) {
+    const curLvl = getGearLevel(item.id);
+    const nextUpg = getNextFieldGearUpgrade(item.id, curLvl);
+    if (!nextUpg) {
+      showToast(`${item.name} is already at MAX level.`);
+      return;
+    }
+    if (state.commanderState.money < nextUpg.cost) {
+      showToast(`Insufficient funds (${formatMoney(nextUpg.cost)} required).`);
+      return;
+    }
+    if (!state.commanderState.equipment.gearLevels || typeof state.commanderState.equipment.gearLevels !== 'object') {
+      state.commanderState.equipment.gearLevels = {};
+    }
+    if (!Array.isArray(state.commanderState.equipment.gear)) {
+      state.commanderState.equipment.gear = [];
+    }
+
+    state.commanderState.money -= nextUpg.cost;
+    state.commanderState.equipment.gearLevels[item.id] = nextUpg.level;
+    if (!state.commanderState.equipment.gear.includes(item.id)) {
+      state.commanderState.equipment.gear.push(item.id);
+    }
+
+    saveGame(false);
+    renderUpgradesScreen();
+    renderHqHub();
+    showToast(
+      nextUpg.level >= item.maxLevel
+        ? `MAXED ${item.name} (Lv.${nextUpg.level})!`
+        : `Upgraded ${item.name} to Lv.${nextUpg.level}!`,
+      'emerald'
+    );
+    return;
+  }
 
   if (hasEquipment(item.id)) {
     showToast(`${item.name} is already owned.`);
@@ -796,9 +919,6 @@ export function purchaseEquipment(itemId) {
     return;
   }
 
-  if (!state.commanderState.equipment || typeof state.commanderState.equipment !== 'object') {
-    state.commanderState.equipment = { atvs: [], drones: [], trucks: [], gear: [] };
-  }
   if (!Array.isArray(state.commanderState.equipment[item.storageKey])) {
     state.commanderState.equipment[item.storageKey] = [];
   }

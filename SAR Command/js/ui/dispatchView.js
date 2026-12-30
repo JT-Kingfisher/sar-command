@@ -1,6 +1,7 @@
 import {
   CONFIG,
   WEATHER_TYPES,
+  getFieldGearStats,
   formatDuration,
   formatReportHours,
   formatMoney
@@ -12,7 +13,7 @@ import {
   topUpDispatchBoard,
   ensureDispatchMapPositions,
   saveGame,
-  hasEquipment
+  getGearLevel
 } from '../state.js';
 import {
   renderWorldMapCanvas
@@ -137,17 +138,21 @@ export function renderDispatchReportOverlay(rep) {
       </div>
     `;
 
-  const hasHeadlamps = hasEquipment('headlamps');
+  const hlLvl = getGearLevel('headlamps');
+  const hlStats = getFieldGearStats('headlamps', hlLvl);
+  const hlSearchPct = Math.round(hlStats.nightSearchPenalty * 100);
+  const hlRiskPct = Math.round(hlStats.nightRiskPenalty * 100);
+  const hlTravelPct = Math.round(hlStats.nightTravelPenalty * 100);
   const nightStakesHtml = rep.isNight
     ? `
       <div class="bg-indigo-950/60 border border-indigo-400/60 rounded-xl p-2.5 space-y-1">
         <div class="flex items-center justify-between gap-2 text-[9px] font-mono-tac uppercase font-extrabold">
           <span class="text-indigo-200">&#127769; Night Ops Stakes</span>
-          <span class="${hasHeadlamps ? 'text-emerald-300' : 'text-amber-300'}">${hasHeadlamps ? '🔦 Headlamps Active' : 'No Headlamps'}</span>
+          <span class="${hlLvl >= 1 ? 'text-emerald-300' : 'text-amber-300'}">${hlLvl >= 1 ? `🔦 Headlamps Lv.${hlLvl}` : 'No Headlamps'}</span>
         </div>
         <div class="text-[10px] font-mono-tac text-indigo-100/90 leading-snug">
-          ${hasHeadlamps
-            ? 'Darkness Mitigated: -10% Search, +15% Risk, Normal Travel.'
+          ${hlLvl >= 1
+            ? `Darkness Mitigated (-${hlStats.mitigationPct}%): -${hlSearchPct}% Search, +${hlRiskPct}% Risk, ${hlTravelPct > 0 ? `+${hlTravelPct}% Travel.` : 'Normal Travel.'}`
             : 'Darkness: -35% Search (+1 Diff), +50% Risk, +15% Travel.'}
         </div>
         <div class="text-[10px] font-mono-tac leading-snug flex flex-wrap gap-x-2 gap-y-0.5">

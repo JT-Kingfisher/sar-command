@@ -107,9 +107,18 @@ function buildSpecialistRosterMember(tpl) {
   };
 }
 
-function grantEquipmentIds(cmd, ids) {
+function grantEquipmentIds(cmd, ids, gearTargetLevel = 4) {
   if (!cmd.equipment || typeof cmd.equipment !== 'object') {
-    cmd.equipment = { atvs: [], drones: [], trucks: [], gear: [] };
+    cmd.equipment = {
+      atvs: [],
+      drones: [],
+      trucks: [],
+      gear: [],
+      gearLevels: { vhf_radios: 0, trauma_med_kits: 0, headlamps: 0, climbing_rig: 0 }
+    };
+  }
+  if (!cmd.equipment.gearLevels || typeof cmd.equipment.gearLevels !== 'object') {
+    cmd.equipment.gearLevels = { vhf_radios: 0, trauma_med_kits: 0, headlamps: 0, climbing_rig: 0 };
   }
   ids.forEach((id) => {
     const item = EQUIPMENT_CATALOG.find((e) => e.id === id);
@@ -118,6 +127,10 @@ function grantEquipmentIds(cmd, ids) {
     if (!Array.isArray(cmd.equipment[key])) cmd.equipment[key] = [];
     if (!cmd.equipment[key].includes(item.id)) {
       cmd.equipment[key].push(item.id);
+    }
+    if (item.category === 'gear') {
+      const targetLvl = Math.max(1, Math.min(item.maxLevel || 4, Math.floor(Number(gearTargetLevel) || 4)));
+      cmd.equipment.gearLevels[item.id] = Math.max(cmd.equipment.gearLevels[item.id] || 0, targetLvl);
     }
   });
 }
@@ -227,7 +240,7 @@ function applyCareerPreset(level) {
     cmd.money = 3500;
     cmd.influence = 16;
     cmd.agencyStanding = 8;
-    grantEquipmentIds(cmd, ['vhf_radios', 'trauma_med_kits', 'headlamps', 'climbing_rig', 'trail_atv']);
+    grantEquipmentIds(cmd, ['vhf_radios', 'trauma_med_kits', 'headlamps', 'climbing_rig', 'trail_atv'], 2);
     let specIdx = 0;
     while (cmd.roster.length < tier.maxVolunteers) {
       cmd.roster.push(buildSpecialistRosterMember(SPECIALIST_TEMPLATES[specIdx % SPECIALIST_TEMPLATES.length]));
@@ -238,7 +251,7 @@ function applyCareerPreset(level) {
     cmd.influence = 30;
     cmd.agencyStanding = 10;
     cmd.victoryAchieved = false;
-    grantEquipmentIds(cmd, EQUIPMENT_CATALOG.map((e) => e.id));
+    grantEquipmentIds(cmd, EQUIPMENT_CATALOG.map((e) => e.id), 4);
     let specIdx = 0;
     while (cmd.roster.length < tier.maxVolunteers) {
       cmd.roster.push(buildSpecialistRosterMember(SPECIALIST_TEMPLATES[specIdx % SPECIALIST_TEMPLATES.length]));
@@ -469,10 +482,10 @@ export function initDevTools() {
 
   document.getElementById('dev-unlock-all-gear').addEventListener('click', () => {
     const cmd = ensureCommanderForDev();
-    grantEquipmentIds(cmd, EQUIPMENT_CATALOG.map((e) => e.id));
+    grantEquipmentIds(cmd, EQUIPMENT_CATALOG.map((e) => e.id), 4);
     saveGame(false);
     refreshVisibleGameUI();
-    showToast('DEV: Unlocked all Field Gear & Vehicles.');
+    showToast('DEV: Maxed all Field Gear (Lv.4) & Vehicles.');
   });
 
   document.getElementById('dev-toggle-difficulty').addEventListener('click', () => {

@@ -1,13 +1,13 @@
 import {
   CONFIG,
   PLAYTEST_VERSION,
-  EQUIPMENT_CATALOG,
   CARRY_TIERS,
+  formatOwnedEquipmentNames,
   formatClockHHMM,
   formatDuration,
   formatMoney
 } from './config.js';
-import { state, hasEquipment } from './state.js';
+import { state } from './state.js';
 
 /* =======================================================
    PLAYTEST REPORT GENERATOR, MOBILE CLIPBOARD & .TXT EXPORT
@@ -84,7 +84,7 @@ function resolveReportData(mode = 'auto') {
   const roster = Array.isArray(cmd.roster) ? cmd.roster : [];
   const paidCount = roster.filter((v) => v.type === 'employee').length;
   const volCount = roster.length - paidCount;
-  const ownedGear = EQUIPMENT_CATALOG.filter((item) => hasEquipment(item.id)).map((item) => item.name);
+  const ownedGear = formatOwnedEquipmentNames(cmd);
 
   return {
     isLive: true,

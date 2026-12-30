@@ -13,14 +13,16 @@ import {
   RADIO_CLUE_EXTRA_FOUND,
   RADIO_ARRIVAL_STORIES,
   TH_ENTRY_RISK_BY_CAP,
+  getFieldGearStats,
   getCarryTierForCondition,
   inferGenderFromName,
   pick,
-  formatDuration
+  formatDuration,
+  formatClockHHMM
 } from '../config.js';
 import {
   state,
-  hasEquipment,
+  getGearLevel,
   getMatureContentEnabled
 } from '../state.js';
 import {
@@ -177,9 +179,15 @@ export function triggerPatientLocated(vol, tile, patient) {
   vol.routeWaypoints = [];
   state.selectedVolunteerId = vol.id;
 
-  const medNote = win.medKitBonus > 0 ? ` • +${win.medKitBonus}m Med Kit Stabilization` : '';
-  const banner = `${patient.name} (${patient.severity}) • Extraction Window: ${formatDuration(win.totalMinutes)}${medNote}`;
-  const logLine = `${vol.name} LOCATED ${patient.name} in ${tile.id} (${tier.label}) — Extraction Window: ${formatDuration(win.totalMinutes)}${medNote}.`;
+  const formatSignedMins = (delta) => `${delta >= 0 ? '+' : '-'}${Math.abs(delta)}m`;
+  const modListText = win.modifiers.length > 0
+    ? win.modifiers.map((m) => `${formatSignedMins(m.deltaMinutes)} ${m.label}`).join(', ')
+    : '';
+  const breakdownLogNote = modListText
+    ? ` (Base ${formatClockHHMM(win.baseMinutes)}, ${modListText})`
+    : '';
+  const banner = `${patient.name} (${patient.severity}) • Extraction Window: ${formatClockHHMM(win.totalMinutes)}${breakdownLogNote}`;
+  const logLine = `${vol.name} LOCATED ${patient.name} in ${tile.id} (${tier.label}) — Extraction Window: ${formatClockHHMM(win.totalMinutes)}${breakdownLogNote}.`;
 
   const alert = {
     id: 'alert-' + Math.random().toString(36).slice(2, 9),
@@ -194,6 +202,13 @@ export function triggerPatientLocated(vol, tile, patient) {
     metaLabel: tier.label.toUpperCase(),
     metaTone: tier.id === 'litter' ? 'rose' : tier.id === 'assisted' ? 'amber' : 'emerald',
     weatherBanner: banner,
+    extractionBreakdown: {
+      patientName: patient.name,
+      severity: patient.severity,
+      baseMinutes: win.baseMinutes,
+      modifiers: win.modifiers.map((m) => ({ ...m })),
+      totalMinutes: win.totalMinutes
+    },
     message: story,
     choices: [
       {
@@ -634,7 +649,10 @@ export function getTrailheadEntryRisk(vol) {
   let risk = TH_ENTRY_RISK_BY_CAP[effectiveCap] ?? 0.016;
   const wxId = state.missionState.currentWeather?.id;
   if (wxId === 'storm' || wxId === 'winds') risk += 0.005;
-  if (state.missionState.isNight && !hasEquipment('headlamps')) risk += 0.004;
+  if (state.missionState.isNight) {
+    const hlStats = getFieldGearStats('headlamps', getGearLevel('headlamps'));
+    risk += 0.004 * (1 - (hlStats.mitigationPct || 0) / 100);
+  }
   return Math.min(0.035, risk);
 }
 

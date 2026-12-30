@@ -3,6 +3,7 @@ import {
   HQ_TIERS,
   getCommanderRank,
   formatDuration,
+  formatClockHHMM,
   formatReportHours,
   formatMoney
 } from '../config.js';
@@ -585,11 +586,51 @@ export function renderActiveRadioAlert(alert) {
   }
 
   const wxBannerEl = document.getElementById('radio-alert-wx-banner');
-  if (alert.weatherBanner) {
+  if (alert.extractionBreakdown) {
+    const eb = alert.extractionBreakdown;
+    const mods = Array.isArray(eb.modifiers) ? eb.modifiers : [];
+    const modsHtml = mods.length > 0
+      ? mods.map((m) => {
+          const delta = Number(m.deltaMinutes) || 0;
+          const sign = delta >= 0 ? '+' : '-';
+          const cls = delta >= 0 ? 'text-emerald-300' : 'text-rose-300';
+          return `
+            <div class="flex items-center justify-between gap-2 text-[10px]">
+              <span class="text-slate-300 truncate">${m.label}</span>
+              <span class="font-bold shrink-0 ${cls}">${sign}${Math.abs(delta)}m</span>
+            </div>
+          `;
+        }).join('')
+      : `
+          <div class="flex items-center justify-between gap-2 text-[10px]">
+            <span class="text-slate-400">Effects / Bonuses</span>
+            <span class="text-slate-400 font-semibold shrink-0">None</span>
+          </div>
+        `;
+    wxBannerEl.className = 'font-mono-tac px-2.5 py-2 rounded-lg border bg-emerald-950/55 border-emerald-500/45 text-emerald-100 space-y-1.5';
+    wxBannerEl.innerHTML = `
+      <div class="flex items-center justify-between gap-2 pb-1 border-b border-emerald-500/25">
+        <span class="text-[11px] font-extrabold text-white truncate">${eb.patientName}</span>
+        <span class="text-[9px] font-bold uppercase text-amber-300 shrink-0">${eb.severity}</span>
+      </div>
+      <div class="space-y-0.5">
+        <div class="flex items-center justify-between gap-2 text-[10px]">
+          <span class="text-slate-300">Base Extraction</span>
+          <span class="font-bold text-slate-100 shrink-0">${formatClockHHMM(eb.baseMinutes)}</span>
+        </div>
+        ${modsHtml}
+      </div>
+      <div class="flex items-center justify-between gap-2 pt-1 border-t border-emerald-500/35">
+        <span class="text-[10px] font-extrabold uppercase tracking-wide text-emerald-200">Total Extraction Window</span>
+        <span class="text-xs font-extrabold text-cyan-300 shrink-0">${formatClockHHMM(eb.totalMinutes)}</span>
+      </div>
+    `;
+  } else if (alert.weatherBanner) {
     wxBannerEl.className = style.wxBanner;
     wxBannerEl.textContent = alert.weatherBanner;
   } else {
     wxBannerEl.className = 'hidden';
+    wxBannerEl.textContent = '';
   }
 
   document.getElementById('radio-alert-body').textContent = alert.rawBody

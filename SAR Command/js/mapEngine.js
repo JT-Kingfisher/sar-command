@@ -1,5 +1,5 @@
-import { CONFIG, CARRY_TIERS, LITTER_TEAM_BONUSES, ROW_LETTERS, randInt, pick } from './config.js';
-import { state, hasEquipment } from './state.js';
+import { CONFIG, CARRY_TIERS, LITTER_TEAM_BONUSES, ROW_LETTERS, getFieldGearStats, randInt, pick } from './config.js';
+import { state, hasEquipment, getGearLevel } from './state.js';
 
 /* =======================================================
    TERRAIN GENERATION, PATHFINDING & SEARCH CALCULATIONS
@@ -364,27 +364,32 @@ export function getTerrainStepCostMinutes(tile) {
   if ((tile.terrain === 'trail' || tile.terrain === 'meadow') && hasEquipment('trail_atv')) {
     mins *= 0.65;
   }
-  if ((tile.terrain === 'ridge' || tile.terrain === 'cave') && hasEquipment('climbing_rig')) {
-    mins *= 0.75;
+  if (tile.terrain === 'ridge' || tile.terrain === 'cave') {
+    const climbStats = getFieldGearStats('climbing_rig', getGearLevel('climbing_rig'));
+    if (climbStats.travelReduction > 0) {
+      mins *= (1 - climbStats.travelReduction);
+    }
   }
   const wxTravelMult = state.missionState?.currentWeather?.travelMult ?? 1.0;
-  const nightTravelMult = isNightMission() && !hasEquipment('headlamps') ? 1.15 : 1.0;
+  const hlStats = getFieldGearStats('headlamps', getGearLevel('headlamps'));
+  const nightTravelMult = isNightMission() ? (1 + hlStats.nightTravelPenalty) : 1.0;
   return mins * wxTravelMult * nightTravelMult;
 }
 
 /**
  * Step cost (minutes) while carrying/escorting a patient across a quadrant.
- * Applies Carry Tier slowdown, Climbing Rig negation on Ridge/Cave, ATV -25% on Trail/Meadow,
- * weather, and Night Ops darkness penalty.
+ * Applies Carry Tier slowdown, level-scaled Climbing Rig mitigation on Ridge/Cave, ATV -25% on Trail/Meadow,
+ * weather, and Night Ops darkness penalty (mitigated by Advanced Headlamps level).
  */
 export function getExtractionStepCostMinutes(tile, carryTier = 'assisted') {
   if (!tile) return 55;
   const tier = CARRY_TIERS[carryTier] || CARRY_TIERS.assisted;
   let mins = getBaseTerrainStepMinutes(tile);
   const isRoughClimb = tile.terrain === 'ridge' || tile.terrain === 'cave';
-  if (isRoughClimb && hasEquipment('climbing_rig')) {
-    // Climbing Rig negates carry slowdown and keeps its -25% Ridge/Cave speed benefit
-    mins *= 0.75;
+  if (isRoughClimb) {
+    const climbStats = getFieldGearStats('climbing_rig', getGearLevel('climbing_rig'));
+    const effectiveCarryMult = 1 + (tier.travelMult - 1) * (1 - climbStats.carryPenaltyMitigation);
+    mins *= effectiveCarryMult * (1 - climbStats.travelReduction);
   } else {
     mins *= tier.travelMult;
   }
@@ -392,45 +397,50 @@ export function getExtractionStepCostMinutes(tile, carryTier = 'assisted') {
     mins *= 0.75;
   }
   const wxTravelMult = state.missionState?.currentWeather?.travelMult ?? 1.0;
-  const nightTravelMult = isNightMission() && !hasEquipment('headlamps') ? 1.15 : 1.0;
+  const hlStats = getFieldGearStats('headlamps', getGearLevel('headlamps'));
+  const nightTravelMult = isNightMission() ? (1 + hlStats.nightTravelPenalty) : 1.0;
   return mins * wxTravelMult * nightTravelMult;
 }
 
 /**
  * Search progress gained per minute (% of 100), modified by Search Speed, gear/vehicles, weather,
- * Stamina fatigue, High Standing, and Night Operation darkness (mitigated by Advanced Headlamps).
+ * Stamina fatigue, High Standing, and Night Operation darkness (mitigated by Advanced Headlamps level).
  */
 export function getSearchGainPerMinute(volunteer, tile) {
   const baseHourlyMap = { 1: 100, 2: 68, 3: 52, 4: 42, 5: 34 };
   const basePerHour = baseHourlyMap[tile.difficulty] || 42;
   const searchSpeed = getEffectiveVolunteerStats(volunteer).searchSpeed;
   let mult = 1 + (searchSpeed - 2) * 0.18;
-  if (hasEquipment('vhf_radios')) mult *= 1.18;
+  const vhfStats = getFieldGearStats('vhf_radios', getGearLevel('vhf_radios'));
+  if (vhfStats.searchBonus > 0) mult *= (1 + vhfStats.searchBonus);
   if ((tile.terrain === 'timber' || tile.terrain === 'ridge') && hasEquipment('thermal_drone')) {
     mult *= 1.35;
   }
   const wxSearchMult = state.missionState?.currentWeather?.searchMult ?? 1.0;
   const stmSearchMult = getStaminaModifiers(volunteer).searchMult;
   const standingSearchMult = hasHighStandingBonus() ? 1.10 : 1.0;
-  const nightSearchMult = isNightMission()
-    ? (hasEquipment('headlamps') ? 0.90 : 0.65)
-    : 1.0;
+  const hlStats = getFieldGearStats('headlamps', getGearLevel('headlamps'));
+  const nightSearchMult = isNightMission() ? (1 - hlStats.nightSearchPenalty) : 1.0;
   mult *= wxSearchMult * stmSearchMult * standingSearchMult * nightSearchMult;
   return (basePerHour * mult) / 60;
 }
 
 /**
  * Effective hourly injury probability, modified by Capability, gear, Fire Support, weather,
- * Stamina fatigue, High Standing, and Night Operation darkness (mitigated by Advanced Headlamps).
+ * Stamina fatigue, High Standing, and Night Operation darkness (mitigated by Advanced Headlamps level).
  */
 export function getEffectiveHourlyRisk(volunteer, tile) {
   const riskChanceMap = { 1: 0.02, 2: 0.06, 3: 0.12, 4: 0.20, 5: 0.28 };
   const baseChance = riskChanceMap[tile.risk] || 0.05;
   const cap = getEffectiveVolunteerStats(volunteer).capability;
   let eff = baseChance * Math.max(0.25, 1 - (cap - 1) * 0.15);
-  if (hasEquipment('trauma_med_kits')) eff *= 0.75;
-  if ((tile.terrain === 'ridge' || tile.terrain === 'cave') && hasEquipment('climbing_rig')) {
-    eff *= 0.70;
+  const medStats = getFieldGearStats('trauma_med_kits', getGearLevel('trauma_med_kits'));
+  if (medStats.riskReduction > 0) eff *= (1 - medStats.riskReduction);
+  if (tile.terrain === 'ridge' || tile.terrain === 'cave') {
+    const climbStats = getFieldGearStats('climbing_rig', getGearLevel('climbing_rig'));
+    if (climbStats.riskReduction > 0) {
+      eff *= (1 - climbStats.riskReduction);
+    }
   }
   if (
     state.missionState?.agencySupport?.fire &&
@@ -441,9 +451,8 @@ export function getEffectiveHourlyRisk(volunteer, tile) {
   const wxRiskMult = state.missionState?.currentWeather?.riskMult ?? 1.0;
   const stmRiskMult = getStaminaModifiers(volunteer).riskMult;
   const standingRiskMult = hasHighStandingBonus() ? 0.90 : 1.0;
-  const nightRiskMult = isNightMission()
-    ? (hasEquipment('headlamps') ? 1.15 : 1.50)
-    : 1.0;
+  const hlStats = getFieldGearStats('headlamps', getGearLevel('headlamps'));
+  const nightRiskMult = isNightMission() ? (1 + hlStats.nightRiskPenalty) : 1.0;
   eff *= wxRiskMult * stmRiskMult * standingRiskMult * nightRiskMult;
   return Math.max(0.005, eff);
 }
@@ -563,17 +572,23 @@ export function buildAssignmentPreview(vol, tileId) {
   if (hasEquipment('trail_atv') && pathTiles.some((t) => t.terrain === 'trail' || t.terrain === 'meadow')) {
     activeBonuses.push('ATV -35% Travel');
   }
-  if (hasEquipment('climbing_rig') && (tile.terrain === 'ridge' || tile.terrain === 'cave' || pathTiles.some((t) => t.terrain === 'ridge' || t.terrain === 'cave'))) {
-    activeBonuses.push('Climbing Rig');
+  const climbLvl = getGearLevel('climbing_rig');
+  if (climbLvl >= 1 && (tile.terrain === 'ridge' || tile.terrain === 'cave' || pathTiles.some((t) => t.terrain === 'ridge' || t.terrain === 'cave'))) {
+    const cs = getFieldGearStats('climbing_rig', climbLvl);
+    activeBonuses.push(`Climbing Rig Lv.${climbLvl} (-${Math.round(cs.riskReduction * 100)}% Risk, -${Math.round(cs.travelReduction * 100)}% Travel)`);
   }
-  if (hasEquipment('vhf_radios')) {
-    activeBonuses.push('VHF +18% Search');
+  const vhfLvl = getGearLevel('vhf_radios');
+  if (vhfLvl >= 1) {
+    const vs = getFieldGearStats('vhf_radios', vhfLvl);
+    activeBonuses.push(`VHF Lv.${vhfLvl} (+${Math.round(vs.searchBonus * 100)}% Search)`);
   }
   if (hasEquipment('thermal_drone') && (tile.terrain === 'timber' || tile.terrain === 'ridge')) {
     activeBonuses.push('Drone +35% Search');
   }
-  if (hasEquipment('trauma_med_kits')) {
-    activeBonuses.push('Med Kits -25% Risk');
+  const medLvl = getGearLevel('trauma_med_kits');
+  if (medLvl >= 1) {
+    const ms = getFieldGearStats('trauma_med_kits', medLvl);
+    activeBonuses.push(`Med Kits Lv.${medLvl} (-${Math.round(ms.riskReduction * 100)}% Risk)`);
   }
   if (
     state.missionState?.agencySupport?.fire &&
@@ -585,11 +600,15 @@ export function buildAssignmentPreview(vol, tileId) {
     activeBonuses.push('Standing 8+: +10% Stats');
   }
   if (isNightMission()) {
-    if (hasEquipment('headlamps')) {
-      activeBonuses.push('🌙 Night Ops (-10% Search, +15% Risk)');
-      activeBonuses.push('🔦 Advanced Headlamps');
-    } else {
-      activeBonuses.push('🌙 Night Ops (-35% Search, +50% Risk, +15% Travel)');
+    const hlLvl = getGearLevel('headlamps');
+    const hs = getFieldGearStats('headlamps', hlLvl);
+    const sPct = Math.round(hs.nightSearchPenalty * 100);
+    const rPct = Math.round(hs.nightRiskPenalty * 100);
+    const tPct = Math.round(hs.nightTravelPenalty * 100);
+    const tStr = tPct > 0 ? `, +${tPct}% Travel` : '';
+    activeBonuses.push(`🌙 Night Ops (-${sPct}% Search, +${rPct}% Risk${tStr})`);
+    if (hlLvl >= 1) {
+      activeBonuses.push(`🔦 Headlamps Lv.${hlLvl}`);
     }
   }
 
@@ -639,8 +658,9 @@ export function buildReturnToTrailheadPreview(vol) {
   if (hasEquipment('trail_atv') && pathTiles.some((t) => t.terrain === 'trail' || t.terrain === 'meadow')) {
     activeBonuses.push('ATV -35% Travel');
   }
-  if (hasEquipment('climbing_rig') && pathTiles.some((t) => t.terrain === 'ridge' || t.terrain === 'cave')) {
-    activeBonuses.push('Climbing Rig');
+  const climbLvl = getGearLevel('climbing_rig');
+  if (climbLvl >= 1 && pathTiles.some((t) => t.terrain === 'ridge' || t.terrain === 'cave')) {
+    activeBonuses.push(`Climbing Rig Lv.${climbLvl}`);
   }
   if (hasHighStandingBonus()) {
     activeBonuses.push('Standing 8+: +10% Stats');
@@ -786,20 +806,49 @@ export function estimateExtractionRemainingMinutes(carriers, route, stepIndex = 
 
 /**
  * Computes the mathematically fair Extraction Window when a patient is first located,
- * based on a baseline solo carry time + Carry Tier cushion + optional Tutorial / Trauma Med Kit bonus.
+ * returning a structured Base + Modifiers = Total breakdown:
+ * - baseMinutes: rounded solo carry path + Carry Tier cushion/buffer (BEFORE flat gear/special bonuses)
+ * - modifiers: ordered list of signed minute adjustments (Trauma Med Kits Lv.1-4, Easy Starter buffer, etc.)
+ * - totalMinutes: Math.max(15, baseMinutes + sum(modifiers.deltaMinutes))
  */
 export function computeExtractionWindowMinutes(startTileId, carryTier = 'assisted', isTutorial = false) {
   const tier = CARRY_TIERS[carryTier] || CARRY_TIERS.assisted;
   const { rawMinutes } = findShortestExtractionPath(startTileId, carryTier);
   const soloCarryMinutes = Math.max(10, rawMinutes);
-  const tutorialBuffer = isTutorial ? 45 : 0;
-  const baseWindow = Math.ceil((soloCarryMinutes * tier.cushionMult + tier.flatBuffer + tutorialBuffer) / 5) * 5;
-  const medKitBonus = hasEquipment('trauma_med_kits')
-    ? (CONFIG.MED_KIT_EXTRACTION_BONUS_MINUTES || 35)
-    : 0;
-  const minFloor = isTutorial ? 90 : 45;
+
+  const rawBase = Math.ceil((soloCarryMinutes * tier.cushionMult + tier.flatBuffer) / 5) * 5;
+  const baseMinutes = Math.max(45, rawBase);
+
+  const modifiers = [];
+  const medLvl = getGearLevel('trauma_med_kits');
+  const medStats = getFieldGearStats('trauma_med_kits', medLvl);
+  const medKitBonus = medStats.extractionBonusMinutes || 0;
+  if (medKitBonus !== 0) {
+    const medLabel = medLvl >= 4
+      ? 'Trauma Med Kits (Lv.4 MAX)'
+      : `Trauma Med Kits (Lv.${medLvl})`;
+    modifiers.push({
+      id: 'trauma_med_kits',
+      label: medLabel,
+      deltaMinutes: medKitBonus
+    });
+  }
+
+  if (isTutorial) {
+    modifiers.push({
+      id: 'tutorial_buffer',
+      label: 'Starter Mission Buffer',
+      deltaMinutes: 45
+    });
+  }
+
+  const modifierSum = modifiers.reduce((sum, m) => sum + (Number(m.deltaMinutes) || 0), 0);
+  const totalMinutes = Math.max(15, baseMinutes + modifierSum);
+
   return {
-    totalMinutes: Math.max(minFloor, baseWindow) + medKitBonus,
+    baseMinutes,
+    modifiers,
+    totalMinutes,
     medKitBonus,
     soloCarryMinutes: Math.max(5, Math.ceil(soloCarryMinutes))
   };
@@ -827,9 +876,10 @@ export function getExtractionEntryRisk(carriers, enteredTile, carryTier = 'assis
   const avgBase = carriers.reduce((acc, v) => acc + getEffectiveHourlyRisk(v, enteredTile) * 0.30, 0) / carriers.length;
   const tier = CARRY_TIERS[carryTier] || CARRY_TIERS.assisted;
   const isRough = enteredTile.terrain === 'ridge' || enteredTile.terrain === 'river' || enteredTile.terrain === 'cave';
-  const climbingNegates = (enteredTile.terrain === 'ridge' || enteredTile.terrain === 'cave') && hasEquipment('climbing_rig');
-  const carryRiskMult = climbingNegates ? 1.0 : tier.riskMult;
-  const roughMult = (isRough && !climbingNegates) ? (tier.roughTerrainRiskMult || 1.0) : 1.0;
+  const isClimbTile = enteredTile.terrain === 'ridge' || enteredTile.terrain === 'cave';
+  const climbMit = isClimbTile ? getFieldGearStats('climbing_rig', getGearLevel('climbing_rig')).carryPenaltyMitigation : 0;
+  const carryRiskMult = 1 + (tier.riskMult - 1) * (1 - climbMit);
+  const roughMult = isRough ? (1 + ((tier.roughTerrainRiskMult || 1.0) - 1) * (1 - climbMit)) : 1.0;
   const clampedTeam = Math.max(1, Math.min(3, carriers.length));
   const teamRiskMult = (LITTER_TEAM_BONUSES[clampedTeam] || LITTER_TEAM_BONUSES[1]).riskMult;
   let risk = avgBase * carryRiskMult * roughMult * teamRiskMult;
@@ -886,8 +936,11 @@ export function buildExtractionPreview(vol, patient) {
   if (hasEquipment('trail_atv') && routeTiles.some((t) => t.terrain === 'trail' || t.terrain === 'meadow')) {
     activeBonuses.push('ATV -25% Carry');
   }
-  if (hasEquipment('climbing_rig') && routeTiles.some((t) => t.terrain === 'ridge' || t.terrain === 'cave')) {
-    activeBonuses.push('Climbing Rig (No Carry Penalty)');
+  const climbLvl = getGearLevel('climbing_rig');
+  if (climbLvl >= 1 && routeTiles.some((t) => t.terrain === 'ridge' || t.terrain === 'cave')) {
+    const cs = getFieldGearStats('climbing_rig', climbLvl);
+    const mitPct = Math.round(cs.carryPenaltyMitigation * 100);
+    activeBonuses.push(mitPct >= 100 ? `Climbing Rig Lv.${climbLvl} (No Carry Penalty)` : `Climbing Rig Lv.${climbLvl} (-${mitPct}% Carry Penalty)`);
   }
   if (hasHighStandingBonus()) {
     activeBonuses.push('Standing 8+: +10% Stats');
@@ -1066,17 +1119,23 @@ export function getSectorModifiers(tile) {
     });
   }
 
-  if (hasEquipment('vhf_radios')) {
-    mods.push({ label: 'VHF Radios (+18% Search)', tone: 'emerald' });
+  const vhfLvl = getGearLevel('vhf_radios');
+  if (vhfLvl >= 1) {
+    const vs = getFieldGearStats('vhf_radios', vhfLvl);
+    mods.push({ label: `VHF Lv.${vhfLvl} (+${Math.round(vs.searchBonus * 100)}% Search)`, tone: 'emerald' });
   }
-  if (hasEquipment('trauma_med_kits')) {
-    mods.push({ label: 'Med Kits (-25% Risk)', tone: 'emerald' });
+  const medLvl = getGearLevel('trauma_med_kits');
+  if (medLvl >= 1) {
+    const ms = getFieldGearStats('trauma_med_kits', medLvl);
+    mods.push({ label: `Med Kits Lv.${medLvl} (-${Math.round(ms.riskReduction * 100)}% Risk)`, tone: 'emerald' });
   }
   if (hasEquipment('trail_atv') && (tile.terrain === 'trail' || tile.terrain === 'meadow')) {
     mods.push({ label: '4x4 ATV (-35% Travel)', tone: 'sky' });
   }
-  if (hasEquipment('climbing_rig') && (tile.terrain === 'ridge' || tile.terrain === 'cave')) {
-    mods.push({ label: 'Climbing Rig (-30% Travel/Risk)', tone: 'sky' });
+  const climbLvl = getGearLevel('climbing_rig');
+  if (climbLvl >= 1 && (tile.terrain === 'ridge' || tile.terrain === 'cave')) {
+    const cs = getFieldGearStats('climbing_rig', climbLvl);
+    mods.push({ label: `Climbing Rig Lv.${climbLvl} (-${Math.round(cs.travelReduction * 100)}% Travel, -${Math.round(cs.riskReduction * 100)}% Risk)`, tone: 'sky' });
   }
   if (hasEquipment('thermal_drone') && (tile.terrain === 'timber' || tile.terrain === 'ridge')) {
     mods.push({ label: 'Thermal Drone (+35% Search)', tone: 'emerald' });
@@ -1092,11 +1151,15 @@ export function getSectorModifiers(tile) {
     mods.push({ label: 'Standing 8+: +10% Stats', tone: 'sky' });
   }
   if (isNightMission()) {
-    if (hasEquipment('headlamps')) {
-      mods.push({ label: '🌙 Night Ops (-10% Search, +15% Risk)', tone: 'indigo' });
-      mods.push({ label: '🔦 Advanced Headlamps (Darkness Mitigated)', tone: 'emerald' });
-    } else {
-      mods.push({ label: '🌙 Night Ops (-35% Search, +50% Risk, +15% Travel)', tone: 'indigo' });
+    const hlLvl = getGearLevel('headlamps');
+    const hs = getFieldGearStats('headlamps', hlLvl);
+    const sPct = Math.round(hs.nightSearchPenalty * 100);
+    const rPct = Math.round(hs.nightRiskPenalty * 100);
+    const tPct = Math.round(hs.nightTravelPenalty * 100);
+    const tStr = tPct > 0 ? `, +${tPct}% Travel` : '';
+    mods.push({ label: `🌙 Night Ops (-${sPct}% Search, +${rPct}% Risk${tStr})`, tone: 'indigo' });
+    if (hlLvl >= 1) {
+      mods.push({ label: `🔦 Headlamps Lv.${hlLvl} (-${hs.mitigationPct}% Darkness)`, tone: 'emerald' });
     }
   }
 

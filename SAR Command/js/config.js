@@ -8,7 +8,7 @@ export const MATURE_CONTENT_CHANCE = 0.17; // ~1 in 6 eligible events
 export const CONFIG = {
   MINUTES_PER_TICK: 1,
   TICK_INTERVAL_MS: 44,
-  SAVE_VERSION: 7,
+  SAVE_VERSION: 8,
   STORAGE_KEY: 'sar_command_save_v1',
   DISPATCH_COUNT: 3,
   DISPATCH_REFRESH_COST: 50,
@@ -29,7 +29,6 @@ export const CONFIG = {
   TH_DUTY_MAX_ATTEMPTS: 2,
   STAMINA_LOW_THRESHOLD: 1.5,
   STAMINA_FATIGUED_THRESHOLD: 1.0,
-  MED_KIT_EXTRACTION_BONUS_MINUTES: 35,
   MAX_LITTER_TEAM_SIZE: 3
 };
 
@@ -200,7 +199,7 @@ export const HQ_TIERS = [
   }
 ];
 
-// Purchasable Field Gear (no bays) and Vehicles (require HQ Vehicle Bays)
+// Purchasable Field Gear (4-level linear upgrades, no bays) and Vehicles (single-tier, require HQ Vehicle Bays)
 export const EQUIPMENT_CATALOG = [
   {
     id: 'vhf_radios',
@@ -210,9 +209,16 @@ export const EQUIPMENT_CATALOG = [
     category: 'gear',
     storageKey: 'gear',
     usesBay: false,
-    cost: 350,
-    effectTag: '+18% Search Speed (All Terrain)',
-    description: 'Improves field coordination to speed up quadrant searches across every terrain type.'
+    maxLevel: 4,
+    cost: 250,
+    effectTag: '+5% to +20% Search Speed (All Terrain)',
+    description: 'Improves field coordination to speed up quadrant searches across every terrain type.',
+    levels: [
+      { level: 1, cost: 250,  searchBonus: 0.05, summary: '+5% Search Speed (All Terrain)' },
+      { level: 2, cost: 500,  searchBonus: 0.10, summary: '+10% Search Speed (All Terrain)' },
+      { level: 3, cost: 1000, searchBonus: 0.15, summary: '+15% Search Speed (All Terrain)' },
+      { level: 4, cost: 2000, searchBonus: 0.20, summary: '+20% Search Speed (All Terrain)' }
+    ]
   },
   {
     id: 'trauma_med_kits',
@@ -222,9 +228,16 @@ export const EQUIPMENT_CATALOG = [
     category: 'gear',
     storageKey: 'gear',
     usesBay: false,
-    cost: 450,
-    effectTag: '-25% Injury Risk & +35m Extraction Timer',
-    description: 'Field trauma kits that reduce crew injury risk on all quadrants and add +35m of stabilization to every patient Extraction Timer.'
+    maxLevel: 4,
+    cost: 300,
+    effectTag: '-7% to -28% Injury Risk & +10m to +40m Extraction',
+    description: 'Field trauma kits that reduce crew injury risk across all quadrants and add field stabilization time to every patient Extraction Timer.',
+    levels: [
+      { level: 1, cost: 300,  riskReduction: 0.07, extractionBonusMinutes: 10, summary: '-7% Injury Risk & +10m Extraction Timer' },
+      { level: 2, cost: 600,  riskReduction: 0.14, extractionBonusMinutes: 20, summary: '-14% Injury Risk & +20m Extraction Timer' },
+      { level: 3, cost: 1200, riskReduction: 0.21, extractionBonusMinutes: 30, summary: '-21% Injury Risk & +30m Extraction Timer' },
+      { level: 4, cost: 2400, riskReduction: 0.28, extractionBonusMinutes: 40, summary: '-28% Injury Risk & +40m Extraction Timer' }
+    ]
   },
   {
     id: 'headlamps',
@@ -234,9 +247,16 @@ export const EQUIPMENT_CATALOG = [
     category: 'gear',
     storageKey: 'gear',
     usesBay: false,
-    cost: 500,
-    effectTag: 'Cuts Night Ops Difficulty, Travel & Risk',
-    description: 'High-lumen SAR headlamps that cut Night Operation search difficulty, travel slowdown, and crew injury risk.'
+    maxLevel: 4,
+    cost: 350,
+    effectTag: 'Cuts Night Search/Risk 20%–80% & Travel to 0%',
+    description: 'High-lumen SAR headlamps that progressively cut Night Operation darkness penalties and widen field light beams.',
+    levels: [
+      { level: 1, cost: 350,  nightSearchPenalty: 0.28, nightRiskPenalty: 0.40, nightTravelPenalty: 0.11, mitigationPct: 20, summary: 'Night Ops: -28% Search, +40% Risk, +11% Travel (20% cut)' },
+      { level: 2, cost: 700,  nightSearchPenalty: 0.21, nightRiskPenalty: 0.30, nightTravelPenalty: 0.07, mitigationPct: 40, summary: 'Night Ops: -21% Search, +30% Risk, +7% Travel (40% cut)' },
+      { level: 3, cost: 1400, nightSearchPenalty: 0.14, nightRiskPenalty: 0.20, nightTravelPenalty: 0.03, mitigationPct: 60, summary: 'Night Ops: -14% Search, +20% Risk, +3% Travel (60% cut)' },
+      { level: 4, cost: 2800, nightSearchPenalty: 0.07, nightRiskPenalty: 0.10, nightTravelPenalty: 0.00, mitigationPct: 80, summary: 'Night Ops: -7% Search, +10% Risk, 0% Travel (80% cut)' }
+    ]
   },
   {
     id: 'climbing_rig',
@@ -246,9 +266,16 @@ export const EQUIPMENT_CATALOG = [
     category: 'gear',
     storageKey: 'gear',
     usesBay: false,
-    cost: 600,
-    effectTag: '-30% Risk & -25% Travel (Ridge/Cave; negates carry penalty)',
-    description: 'Ropes, harnesses, and anchors for safer, faster sweeps and zero patient-carry slowdown or extra risk on ridges and caves.'
+    maxLevel: 4,
+    cost: 400,
+    effectTag: '-8% to -32% Risk, -7% to -28% Travel & Carry Mitigation (Ridge/Cave)',
+    description: 'Ropes, harnesses, and anchors for safer, faster sweeps and progressively reduced patient-carry penalties on ridges and caves.',
+    levels: [
+      { level: 1, cost: 400,  riskReduction: 0.08, travelReduction: 0.07, carryPenaltyMitigation: 0.25, summary: '-8% Risk, -7% Travel, -25% Carry Penalty (Ridge/Cave)' },
+      { level: 2, cost: 800,  riskReduction: 0.16, travelReduction: 0.14, carryPenaltyMitigation: 0.50, summary: '-16% Risk, -14% Travel, -50% Carry Penalty (Ridge/Cave)' },
+      { level: 3, cost: 1600, riskReduction: 0.24, travelReduction: 0.21, carryPenaltyMitigation: 0.75, summary: '-24% Risk, -21% Travel, -75% Carry Penalty (Ridge/Cave)' },
+      { level: 4, cost: 3200, riskReduction: 0.32, travelReduction: 0.28, carryPenaltyMitigation: 1.00, summary: '-32% Risk, -28% Travel, 0% Carry Penalty (Ridge/Cave)' }
+    ]
   },
   {
     id: 'trail_atv',
@@ -287,6 +314,113 @@ export const EQUIPMENT_CATALOG = [
     description: 'All-weather SAR transport that cuts mobilization time from HQ to the Trailhead.'
   }
 ];
+
+const FIELD_GEAR_ID_ALIASES = {
+  radios: 'vhf_radios',
+  medkits: 'trauma_med_kits'
+};
+
+export function normalizeFieldGearId(gearId) {
+  return FIELD_GEAR_ID_ALIASES[gearId] || gearId;
+}
+
+/**
+ * Returns the commander's numeric upgrade level (0..4) for a Field Gear item.
+ */
+export function getFieldGearLevel(cmd, gearId) {
+  const id = normalizeFieldGearId(gearId);
+  const item = EQUIPMENT_CATALOG.find((e) => e.id === id && e.category === 'gear');
+  const maxLvl = item?.maxLevel || 4;
+  const levelsMap = cmd?.equipment?.gearLevels;
+  if (levelsMap && typeof levelsMap === 'object' && Number.isFinite(Number(levelsMap[id]))) {
+    return Math.max(0, Math.min(maxLvl, Math.floor(Number(levelsMap[id]))));
+  }
+  const gearArr = cmd?.equipment?.gear;
+  if (Array.isArray(gearArr) && gearArr.includes(id)) {
+    return 1;
+  }
+  return 0;
+}
+
+/**
+ * Returns exact Field Gear stat modifiers for a given gear ID and level (0..4).
+ */
+export function getFieldGearStats(gearId, level = 0) {
+  const id = normalizeFieldGearId(gearId);
+  const item = EQUIPMENT_CATALOG.find((e) => e.id === id && e.category === 'gear');
+  const maxLvl = item?.maxLevel || 4;
+  const clamped = Number.isFinite(Number(level))
+    ? Math.max(0, Math.min(maxLvl, Math.floor(Number(level))))
+    : 0;
+
+  if (clamped >= 1 && Array.isArray(item?.levels)) {
+    const entry = item.levels.find((l) => l.level === clamped) || item.levels[clamped - 1];
+    if (entry) return entry;
+  }
+
+  // Level 0 baseline (unowned)
+  if (id === 'vhf_radios') {
+    return { level: 0, cost: 0, searchBonus: 0, summary: 'No active bonus yet' };
+  }
+  if (id === 'trauma_med_kits') {
+    return { level: 0, cost: 0, riskReduction: 0, extractionBonusMinutes: 0, summary: 'No active bonus yet' };
+  }
+  if (id === 'headlamps') {
+    return {
+      level: 0,
+      cost: 0,
+      nightSearchPenalty: 0.35,
+      nightRiskPenalty: 0.50,
+      nightTravelPenalty: 0.15,
+      mitigationPct: 0,
+      summary: 'No active bonus yet (Base Night: -35% Search, +50% Risk, +15% Travel)'
+    };
+  }
+  if (id === 'climbing_rig') {
+    return {
+      level: 0,
+      cost: 0,
+      riskReduction: 0,
+      travelReduction: 0,
+      carryPenaltyMitigation: 0,
+      summary: 'No active bonus yet'
+    };
+  }
+  return { level: 0, cost: 0, summary: 'No active bonus yet' };
+}
+
+/**
+ * Returns the next sequential upgrade object (level + 1) for a Field Gear item, or null if MAX.
+ */
+export function getNextFieldGearUpgrade(gearId, currentLevel = 0) {
+  const id = normalizeFieldGearId(gearId);
+  const item = EQUIPMENT_CATALOG.find((e) => e.id === id && e.category === 'gear');
+  if (!item || !Array.isArray(item.levels)) return null;
+  const clamped = Number.isFinite(Number(currentLevel)) ? Math.max(0, Math.floor(Number(currentLevel))) : 0;
+  if (clamped >= (item.maxLevel || item.levels.length)) return null;
+  return item.levels.find((l) => l.level === clamped + 1) || null;
+}
+
+/**
+ * Returns formatted owned equipment & vehicle names for Playtest Reports and Debrief snapshots
+ * (e.g., "Upgraded VHF Radios (Lv.2)", "4x4 Trail ATV").
+ */
+export function formatOwnedEquipmentNames(cmd) {
+  if (!cmd || !cmd.equipment) return [];
+  const eq = cmd.equipment;
+  const out = [];
+  EQUIPMENT_CATALOG.forEach((item) => {
+    if (item.category === 'gear') {
+      const lvl = getFieldGearLevel(cmd, item.id);
+      if (lvl >= 1) {
+        out.push(`${item.name} (Lv.${lvl}${lvl >= (item.maxLevel || 4) ? ' MAX' : ''})`);
+      }
+    } else if (Array.isArray(eq[item.storageKey]) && eq[item.storageKey].includes(item.id)) {
+      out.push(item.name);
+    }
+  });
+  return out;
+}
 
 // Hireable Paid Employee Specialist Templates (3-5 stat range + 5-8 stamina tailored to specialty)
 export const SPECIALIST_TEMPLATES = [

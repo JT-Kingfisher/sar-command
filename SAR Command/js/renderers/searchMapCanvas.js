@@ -1,5 +1,5 @@
 import { PATIENT_INTEL_COLORS } from '../config.js';
-import { state, hasEquipment } from '../state.js';
+import { state, getGearLevel } from '../state.js';
 
 /* =======================================================
    16-BIT ACTIVE SEARCH MAP & TRAILHEAD CANVAS RENDERERS
@@ -254,7 +254,7 @@ export function renderNightLightingOverlay() {
   ctx.clearRect(0, 0, W, H);
 
   if (isNight) {
-    const hasHeadlamps = hasEquipment('headlamps');
+    const hlLvl = getGearLevel('headlamps'); // 0..4 progressive headlamp beam scaling
 
     // 1. Translucent midnight-blue darkness tint
     ctx.fillStyle = 'rgba(7, 14, 38, 0.56)';
@@ -265,8 +265,10 @@ export function renderNightLightingOverlay() {
       (v) => v.status !== 'injured' && v.location && tileById.has(v.location)
     );
 
-    // 2. Softly cut back darkness around each active searcher (wider with Advanced Headlamps)
-    const cutoutRadius = hasHeadlamps ? cell * 1.05 : cell * 0.68;
+    // 2. Softly cut back darkness around each active searcher (scales wider & clearer Lv.0 -> Lv.4)
+    const cutoutRadius = cell * (0.68 + hlLvl * 0.11);
+    const darkInner = (0.68 + hlLvl * 0.055).toFixed(3);
+    const darkMid = (0.24 + hlLvl * 0.05).toFixed(3);
     ctx.save();
     ctx.globalCompositeOperation = 'destination-out';
     activeFieldCrew.forEach((v) => {
@@ -274,8 +276,8 @@ export function renderNightLightingOverlay() {
       const cx = (t.col + 0.5) * cell;
       const cy = (t.row + 0.5) * cell;
       const grad = ctx.createRadialGradient(cx, cy, cell * 0.08, cx, cy, cutoutRadius);
-      grad.addColorStop(0, hasHeadlamps ? 'rgba(0,0,0,0.88)' : 'rgba(0,0,0,0.68)');
-      grad.addColorStop(0.55, hasHeadlamps ? 'rgba(0,0,0,0.42)' : 'rgba(0,0,0,0.24)');
+      grad.addColorStop(0, `rgba(0,0,0,${darkInner})`);
+      grad.addColorStop(0.55, `rgba(0,0,0,${darkMid})`);
       grad.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = grad;
       ctx.beginPath();
@@ -284,15 +286,17 @@ export function renderNightLightingOverlay() {
     });
     ctx.restore();
 
-    // 3. Subtle warm headlamp / flashlight glow pools
-    const glowRadius = hasHeadlamps ? cell * 0.92 : cell * 0.58;
+    // 3. Subtle warm headlamp / flashlight glow pools (brightens progressively Lv.0 -> Lv.4)
+    const glowRadius = cell * (0.58 + hlLvl * 0.10);
+    const glowInner = (0.18 + hlLvl * 0.03).toFixed(3);
+    const glowMid = (0.05 + hlLvl * 0.015).toFixed(3);
     activeFieldCrew.forEach((v) => {
       const t = tileById.get(v.location);
       const cx = (t.col + 0.5) * cell;
       const cy = (t.row + 0.5) * cell;
       const glow = ctx.createRadialGradient(cx, cy, 1, cx, cy, glowRadius);
-      glow.addColorStop(0, hasHeadlamps ? 'rgba(254, 249, 195, 0.28)' : 'rgba(253, 224, 71, 0.18)');
-      glow.addColorStop(0.6, hasHeadlamps ? 'rgba(253, 224, 71, 0.10)' : 'rgba(251, 191, 36, 0.05)');
+      glow.addColorStop(0, hlLvl >= 1 ? `rgba(254, 249, 195, ${glowInner})` : `rgba(253, 224, 71, ${glowInner})`);
+      glow.addColorStop(0.6, `rgba(253, 224, 71, ${glowMid})`);
       glow.addColorStop(1, 'rgba(253, 224, 71, 0)');
       ctx.fillStyle = glow;
       ctx.beginPath();
