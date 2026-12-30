@@ -1,8 +1,8 @@
 /* =======================================================
    1. CONFIGURATION & CONSTANTS
    ======================================================= */
-export const DEV_MODE = true;
-export const PLAYTEST_VERSION = 'v0.5.3';
+export const DEV_MODE = false;
+export const PLAYTEST_VERSION = 'v0.5.4';
 export const MATURE_CONTENT_CHANCE = 0.17; // ~1 in 6 eligible events
 
 // Phase 4.9.4: HQ Level 4 Back-to-Back Priority Callout Constants
