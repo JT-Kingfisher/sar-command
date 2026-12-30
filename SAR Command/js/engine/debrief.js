@@ -71,7 +71,7 @@ export function endMission(outcomeOrBool, reason) {
     ? Math.max(CONFIG.AGENCY_STANDING_MIN ?? 0, Math.min(maxStanding, Math.round(Number(cmd.agencyStanding))))
     : (CONFIG.AGENCY_STANDING_START ?? 3);
   const maxStrikes = CONFIG.MAX_CONSECUTIVE_FAILURES || 4;
-  const stationLvl = cmd.station?.level || 1;
+  const stationLvl = Number.isFinite(Number(cmd.station?.level)) ? Math.max(0, Math.floor(Number(cmd.station.level))) : 0;
 
   cmd.firstMissionDone = true;
   cmd.dispatchRefreshedThisCycle = false;
@@ -210,7 +210,7 @@ export function endMission(outcomeOrBool, reason) {
       penaltyNotes.push('Strike 1 of 4: Formal Agency warning placed on your command file.');
       if (infLoss > 0) penaltyNotes.push(`-${infLoss} Influence (${isNight ? 'Agency dip + Night Ops penalty' : 'Agency confidence dip'}).`);
     } else if (strikes === 2) {
-      const rawFine = Math.round((150 + (stationLvl - 1) * 100) * fineMult);
+      const rawFine = Math.round((150 + Math.max(0, stationLvl - 1) * 100) * fineMult);
       fineAmount = rawFine;
       cmd.money -= fineAmount;
       const infLoss = Math.min(cmd.influence || 0, 2 + extraNightInf);
@@ -237,7 +237,7 @@ export function endMission(outcomeOrBool, reason) {
       } else {
         // Soft-lock safeguard: never drop roster to 0
         nearWalkoutCrew = cmd.roster[0]?.name || 'Your last volunteer';
-        const rawFine = Math.round((200 + (stationLvl - 1) * 100) * fineMult);
+        const rawFine = Math.round((200 + Math.max(0, stationLvl - 1) * 100) * fineMult);
         fineAmount = rawFine;
         cmd.money -= fineAmount;
         const infLoss = Math.min(cmd.influence || 0, 3 + extraNightInf);
@@ -282,7 +282,7 @@ export function endMission(outcomeOrBool, reason) {
     cmd.victoryAchieved = true;
   }
 
-  cmd.rank = getCommanderRank(cmd.influence).title;
+  cmd.rank = getCommanderRank(stationLvl).title;
   if (cmd.agencies && typeof cmd.agencies === 'object') {
     COUNTY_AGENCIES.forEach((def) => {
       if (!cmd.agencies[def.key]) {
@@ -387,7 +387,7 @@ export function endMission(outcomeOrBool, reason) {
       commanderName: cmd.commanderName || 'Commander',
       townName: cmd.townName || 'Unknown',
       difficulty: cmd.difficulty === 'hard' ? 'Hard' : 'Easy',
-      hqLevel: cmd.station?.level || 1,
+      hqLevel: stationLvl,
       agencyStanding: cmd.agencyStanding ?? (CONFIG.AGENCY_STANDING_START ?? 3),
       standingMax: CONFIG.AGENCY_STANDING_MAX ?? 15,
       standingDelta,

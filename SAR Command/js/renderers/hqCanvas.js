@@ -1,4 +1,4 @@
-import { state, hasEquipment } from '../state.js';
+import { state, hasEquipment, getStationLevel } from '../state.js';
 import { drawPixelPine } from './searchMapCanvas.js';
 
 /* =======================================================
@@ -31,19 +31,19 @@ export function renderStagingCanvas() {
   const ctx = canvas.getContext('2d');
   const W = canvas.width;
   const H = canvas.height;
-  const lvl = state.commanderState.station?.level || 1;
+  const lvl = getStationLevel();
 
   ctx.fillStyle = '#244225';
   ctx.fillRect(0, 0, W, H);
 
-  // Pad upgrades from gravel (Lvl 1-2) to paved asphalt apron (Lvl 3-4)
-  ctx.fillStyle = lvl >= 3 ? '#334155' : '#6b645c';
+  // Pad upgrades from dirt clearing (Lvl 0) -> gravel (Lvl 1-2) -> paved asphalt apron (Lvl 3-4)
+  ctx.fillStyle = lvl === 0 ? '#4e4234' : lvl >= 3 ? '#334155' : '#6b645c';
   ctx.fillRect(10, 10, 140, 27);
-  ctx.fillStyle = lvl >= 3 ? '#475569' : '#7d756c';
+  ctx.fillStyle = lvl === 0 ? '#5e4f3d' : lvl >= 3 ? '#475569' : '#7d756c';
   ctx.fillRect(14, 12, 132, 23);
 
-  // Trailhead exit road
-  ctx.fillStyle = lvl >= 3 ? '#64748b' : '#a6895b';
+  // Trailhead exit road / dirt path
+  ctx.fillStyle = lvl === 0 ? '#786248' : lvl >= 3 ? '#64748b' : '#a6895b';
   ctx.fillRect(73, 0, 14, 14);
 
   drawPixelPine(ctx, 5, 18, false, false);
@@ -51,10 +51,40 @@ export function renderStagingCanvas() {
   drawPixelPine(ctx, 154, 17, false, false);
   drawPixelPine(ctx, 154, 33, false, false);
 
-  // HQ Building visual progression by level
+  // HQ Building visual progression by level (0 -> 4)
   const sx = 16;
   const sy = 14;
-  if (lvl === 1) {
+  if (lvl === 0) {
+    // Level 0: Canvas Command Tent + guy lines + portable folding radio table + whip antenna + mountain bike
+    ctx.fillStyle = 'rgba(0,0,0,0.32)'; ctx.fillRect(sx - 1, sy + 18, 28, 2);
+    // Guy lines & stakes
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(sx - 2, sy + 15, 2, 1); ctx.fillRect(sx - 3, sy + 17, 2, 1);
+    ctx.fillRect(sx + 25, sy + 15, 2, 1); ctx.fillRect(sx + 26, sy + 17, 2, 1);
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(sx - 4, sy + 17, 1, 2); ctx.fillRect(sx + 27, sy + 17, 1, 2);
+    // Olive/tan A-frame canvas tent body
+    ctx.fillStyle = '#8b805c'; ctx.fillRect(sx, sy + 9, 25, 10);
+    ctx.fillStyle = '#a39770'; ctx.fillRect(sx + 2, sy + 7, 21, 4);
+    ctx.fillStyle = '#b6aa82'; ctx.fillRect(sx + 5, sy + 5, 15, 3);
+    ctx.fillStyle = '#6b6245'; ctx.fillRect(sx + 6, sy + 4, 13, 1); // ridge pole
+    // Open tent flap with warm lantern glow
+    ctx.fillStyle = '#1c1917'; ctx.fillRect(sx + 9, sy + 12, 7, 7);
+    ctx.fillStyle = '#fbbf24'; ctx.fillRect(sx + 11, sy + 14, 3, 3);
+    // Portable folding radio table & VHF whip antenna
+    ctx.fillStyle = '#78350f'; ctx.fillRect(sx + 29, sy + 14, 9, 2);
+    ctx.fillStyle = '#475569'; ctx.fillRect(sx + 30, sy + 16, 1, 3); ctx.fillRect(sx + 36, sy + 16, 1, 3);
+    ctx.fillStyle = '#1e293b'; ctx.fillRect(sx + 31, sy + 11, 5, 3); // VHF radio box
+    ctx.fillStyle = '#cbd5e1'; ctx.fillRect(sx + 35, sy + 1, 1, 10); // whip antenna
+    ctx.fillStyle = '#ef4444'; ctx.fillRect(sx + 35, sy, 1, 1);
+    // Mini trail bicycle propped beside camp
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(sx + 42, sy + 15, 4, 4); ctx.fillRect(sx + 49, sy + 15, 4, 4);
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(sx + 43, sy + 16, 2, 2); ctx.fillRect(sx + 50, sy + 16, 2, 2);
+    ctx.fillStyle = '#ea580c';
+    ctx.fillRect(sx + 44, sy + 13, 6, 2); ctx.fillRect(sx + 49, sy + 11, 2, 4);
+  } else if (lvl === 1) {
     ctx.fillStyle = '#7c4d2b'; ctx.fillRect(sx, sy + 6, 30, 13);
     ctx.fillStyle = '#334155'; ctx.fillRect(sx - 2, sy + 4, 34, 3);
     ctx.fillStyle = '#fbbf24'; ctx.fillRect(sx + 15, sy + 11, 8, 4);
@@ -266,9 +296,63 @@ function drawParkedTruck(ctx, lvl, ownsCmdTruck, hasReports, tick) {
 
   // Ground shadow
   ctx.fillStyle = 'rgba(0,0,0,0.4)';
-  ctx.fillRect(x + 1, y + 24, lvl >= 4 ? 62 : 52, 4);
+  if (lvl === 0) {
+    ctx.fillRect(x + 11, y + 23, 34, 3);
+  } else {
+    ctx.fillRect(x + 1, y + 24, lvl >= 4 ? 62 : 52, 4);
+  }
 
-  if (lvl === 1) {
+  if (lvl === 0) {
+    // Level 0: Trail bicycle / mountain bike propped on kickstand on the dirt path
+    const bx = x + 12;
+    const by = y + 6;
+    // Kickstand angled down to dirt
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(bx + 15, by + 13, 1, 5);
+    ctx.fillRect(bx + 16, by + 17, 2, 1);
+    // Rear & front knobby wheels
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(bx + 1, by + 10, 10, 10);
+    ctx.fillRect(bx + 22, by + 10, 10, 10);
+    ctx.fillStyle = '#64748b';
+    ctx.fillRect(bx + 3, by + 12, 6, 6);
+    ctx.fillRect(bx + 24, by + 12, 6, 6);
+    ctx.fillStyle = '#5e4d3b';
+    ctx.fillRect(bx + 4, by + 13, 4, 4);
+    ctx.fillRect(bx + 25, by + 13, 4, 4);
+    // Hubs & spokes
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(bx + 5, by + 14, 2, 2);
+    ctx.fillRect(bx + 26, by + 14, 2, 2);
+    // Mountain bike frame (SAR burnt-orange tubing)
+    ctx.fillStyle = '#ea580c';
+    ctx.fillRect(bx + 6, by + 13, 9, 2);  // chainstay
+    ctx.fillRect(bx + 13, by + 6, 2, 9);  // seat tube
+    ctx.fillRect(bx + 13, by + 6, 11, 2); // top tube
+    ctx.fillRect(bx + 15, by + 12, 8, 2); // down tube lower
+    ctx.fillRect(bx + 20, by + 8, 4, 4);  // down tube upper
+    ctx.fillRect(bx + 8, by + 8, 6, 2);   // seat stay
+    // Front fork & handlebars
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(bx + 23, by + 4, 2, 11); // fork
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(bx + 22, by + 3, 5, 2);  // handlebar grip
+    ctx.fillRect(bx + 10, by + 5, 6, 2);  // saddle
+    // Compact trail pack on rear rack
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(bx + 3, by + 8, 7, 1);
+    ctx.fillStyle = '#365314';
+    ctx.fillRect(bx + 3, by + 5, 6, 3);
+    // Pulsing amber handlebar clip-on light & rear reflector when dispatch calls are active
+    ctx.fillStyle = strobeOn ? '#facc15' : '#a16207';
+    ctx.fillRect(bx + 27, by + 3, 2, 2);  // handlebar clip-on beacon
+    ctx.fillStyle = headlightBlink ? '#fbbf24' : '#991b1b';
+    ctx.fillRect(bx + 2, by + 7, 2, 2);   // rear reflector
+    if (strobeOn) {
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.34)';
+      ctx.fillRect(bx + 26, by + 1, 6, 6);
+    }
+  } else if (lvl === 1) {
     // Beat-up rusted pickup truck
     ctx.fillStyle = '#7c3a22'; ctx.fillRect(x + 2, y + 12, 26, 10); // bed
     ctx.fillStyle = '#5c2b19'; ctx.fillRect(x + 4, y + 13, 22, 2);  // bed lip
@@ -381,8 +465,8 @@ function drawParkedTruck(ctx, lvl, ownsCmdTruck, hasReports, tick) {
     ctx.fillRect(x + 60, y + 15, 2, 3);
   }
 
-  // Owned 4WD Command Truck visual upgrade overlay (bullbar, rack, headlight beam)
-  if (ownsCmdTruck) {
+  // Owned 4WD Command Truck visual upgrade overlay (bullbar, rack, headlight beam; Lvl 1+)
+  if (ownsCmdTruck && lvl >= 1) {
     const frontX = lvl >= 4 ? x + 61 : x + 56;
     ctx.fillStyle = '#1e293b';
     ctx.fillRect(frontX, y + 13, 3, 8); // heavy steel bullbar
@@ -396,12 +480,53 @@ function drawParkedTruck(ctx, lvl, ownsCmdTruck, hasReports, tick) {
 }
 
 /**
- * Draws the Main Operations Building (Zone 2 — Top-Left, Levels 1-4).
+ * Draws the Main Operations Building (Zone 2 — Top-Left, Levels 0-4).
  */
 function drawMainOperationsBuilding(ctx, lvl, tick) {
   const beaconOn = tick % 6 < 3;
 
-  if (lvl === 1) {
+  if (lvl === 0) {
+    // Level 0: Weathered olive/tan Canvas Command Tent with guy lines, stakes, open flap & folding radio table
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(10, 72, 60, 3);
+    // Guy lines & wooden stakes
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(10, 62, 2, 1); ctx.fillRect(8, 65, 2, 1); ctx.fillRect(6, 68, 2, 2);
+    ctx.fillRect(54, 62, 2, 1); ctx.fillRect(56, 65, 2, 1); ctx.fillRect(58, 68, 2, 2);
+    ctx.fillStyle = '#78350f';
+    ctx.fillRect(5, 69, 2, 4);
+    ctx.fillRect(59, 69, 2, 4);
+    // Canvas A-frame / wall tent pitched on dirt
+    ctx.fillStyle = '#8b805c'; ctx.fillRect(12, 57, 42, 16); // lower walls
+    ctx.fillStyle = '#9c8f68'; ctx.fillRect(15, 53, 36, 6);  // mid slope
+    ctx.fillStyle = '#b0a37a'; ctx.fillRect(19, 49, 28, 5);  // upper slope
+    ctx.fillStyle = '#c4b890'; ctx.fillRect(24, 46, 18, 4);  // peak canvas
+    ctx.fillStyle = '#6b6245'; ctx.fillRect(22, 45, 22, 2);  // ridge pole
+    // Weathered canvas patch & vertical seam
+    ctx.fillStyle = '#756b4d'; ctx.fillRect(42, 59, 8, 7);
+    ctx.fillStyle = '#6b6245'; ctx.fillRect(12, 57, 42, 1);
+    // Open tent flap with warm lantern glow inside
+    ctx.fillStyle = '#1c1917';
+    ctx.fillRect(27, 56, 12, 17);
+    ctx.fillRect(29, 53, 8, 4);
+    // Rolled canvas flaps
+    ctx.fillStyle = '#d6caa2';
+    ctx.fillRect(25, 56, 2, 16);
+    ctx.fillRect(39, 56, 2, 16);
+    // Warm interior lantern glow
+    ctx.fillStyle = '#f59e0b'; ctx.fillRect(31, 61, 4, 5);
+    ctx.fillStyle = '#fef08a'; ctx.fillRect(32, 62, 2, 3);
+    ctx.fillStyle = 'rgba(253, 224, 71, 0.22)'; ctx.fillRect(28, 59, 10, 12);
+    // Folding camp table + portable VHF radio & whip antenna right beside tent
+    ctx.fillStyle = '#78350f'; ctx.fillRect(57, 65, 13, 2); // tabletop
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(58, 67, 1, 6); ctx.fillRect(68, 67, 1, 6); // folding legs
+    ctx.fillStyle = '#1e293b'; ctx.fillRect(60, 61, 7, 4);  // portable VHF rig
+    ctx.fillStyle = '#22c55e'; ctx.fillRect(61, 62, 2, 1);  // green screen
+    ctx.fillStyle = '#cbd5e1'; ctx.fillRect(65, 42, 1, 19); // portable whip antenna
+    ctx.fillStyle = beaconOn ? '#f59e0b' : '#78350f';
+    ctx.fillRect(65, 40, 2, 2);
+  } else if (lvl === 1) {
     // Level 1: Crooked wooden shack with patched roof, tin chimney & leaning antenna
     ctx.fillStyle = 'rgba(0,0,0,0.32)';
     ctx.fillRect(10, 72, 56, 3);
@@ -535,7 +660,35 @@ function drawMainOperationsBuilding(ctx, lvl, tick) {
 function drawCrewGarageLounge(ctx, lvl, tick) {
   const tvGlow = tick % 4 === 0 ? '#38bdf8' : tick % 4 === 1 ? '#60a5fa' : tick % 4 === 2 ? '#93c5fd' : '#fde68a';
 
-  if (lvl === 1) {
+  if (lvl === 0) {
+    // Level 0: Two folding camp chairs & a red/white cooler directly on the grass/dirt patch
+    ctx.fillStyle = 'rgba(0,0,0,0.28)';
+    ctx.fillRect(96, 71, 48, 3);
+    // Left folding camp chair (amber canvas)
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(98, 64, 1, 8); ctx.fillRect(106, 64, 1, 8);
+    ctx.fillRect(99, 68, 7, 1);
+    ctx.fillStyle = '#d97706';
+    ctx.fillRect(99, 61, 7, 6);
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(100, 62, 5, 3);
+    // Red & white cooler in the middle
+    ctx.fillStyle = '#dc2626'; ctx.fillRect(113, 65, 13, 7);
+    ctx.fillStyle = '#f8fafc'; ctx.fillRect(113, 63, 13, 2); // white lid
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(112, 65, 1, 2); ctx.fillRect(126, 65, 1, 2); // side handles
+    ctx.fillStyle = '#991b1b'; ctx.fillRect(117, 67, 5, 2);  // cooler latch
+    // Small camp thermos on cooler
+    ctx.fillStyle = '#0f766e'; ctx.fillRect(118, 60, 3, 3);
+    // Right folding camp chair (emerald canvas)
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(132, 64, 1, 8); ctx.fillRect(140, 64, 1, 8);
+    ctx.fillRect(133, 68, 7, 1);
+    ctx.fillStyle = '#059669';
+    ctx.fillRect(133, 61, 7, 6);
+    ctx.fillStyle = '#10b981';
+    ctx.fillRect(134, 62, 5, 3);
+  } else if (lvl === 1) {
     // Level 1: Makeshift open lean-to / blue tarp shelter with folding chairs & cooler
     ctx.fillStyle = 'rgba(0,0,0,0.3)';
     ctx.fillRect(88, 72, 64, 3);
@@ -640,10 +793,42 @@ function drawCrewGarageLounge(ctx, lvl, tick) {
 }
 
 /**
- * Draws the Standalone County Sign & Flagpole (Zone 4 — Bottom-Right, Levels 1-4).
+ * Draws the Standalone County Sign & Flagpole (Zone 4 — Bottom-Right, Levels 0-4).
  */
 function drawCountySignZone(ctx, lvl, tick) {
-  if (lvl === 1) {
+  if (lvl === 0) {
+    // Level 0: Crooked wooden stake with hand-painted scrap plywood "SAR" sign propped against a rock
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(98, 143, 36, 3);
+    // Mossy anchor rock at base
+    ctx.fillStyle = '#64748b'; ctx.fillRect(118, 137, 12, 7);
+    ctx.fillStyle = '#94a3b8'; ctx.fillRect(120, 138, 6, 3);
+    ctx.fillStyle = '#4d7c0f'; ctx.fillRect(124, 137, 4, 2);
+    // Crooked wooden stake driven into ground
+    ctx.fillStyle = '#5c3a21';
+    ctx.fillRect(113, 131, 3, 13);
+    ctx.fillRect(114, 126, 3, 6);
+    // Scrap plywood board (slightly crooked DIY look)
+    ctx.fillStyle = '#92400e'; ctx.fillRect(99, 120, 30, 13);
+    ctx.fillStyle = '#b45309'; ctx.fillRect(100, 121, 28, 11);
+    ctx.fillStyle = '#d97706'; ctx.fillRect(101, 122, 26, 9);
+    // Hand-painted pixel "SAR" lettering (#1c1917 dark paint)
+    ctx.fillStyle = '#1c1917';
+    // 'S' (x: 104..108, y: 124..129)
+    ctx.fillRect(104, 124, 5, 1); ctx.fillRect(104, 125, 1, 2);
+    ctx.fillRect(104, 126, 5, 1); ctx.fillRect(108, 127, 1, 2);
+    ctx.fillRect(104, 129, 5, 1);
+    // 'A' (x: 112..116, y: 124..129)
+    ctx.fillRect(113, 124, 3, 1); ctx.fillRect(112, 125, 1, 5);
+    ctx.fillRect(116, 125, 1, 5); ctx.fillRect(112, 127, 5, 1);
+    // 'R' (x: 120..124, y: 124..129)
+    ctx.fillRect(120, 124, 1, 6); ctx.fillRect(120, 124, 4, 1);
+    ctx.fillRect(123, 125, 1, 2); ctx.fillRect(120, 127, 4, 1);
+    ctx.fillRect(123, 128, 1, 2);
+    // Gentle swaying scrub pine beside DIY sign
+    const sway = tick % 8 < 4 ? 0 : 1;
+    drawPixelPine(ctx, 142 + sway, 138, false, false);
+  } else if (lvl === 1) {
     // Level 1: Weathered crooked wooden county sign on posts + swaying scrub pine
     ctx.fillStyle = 'rgba(0,0,0,0.32)';
     ctx.fillRect(96, 143, 38, 3);
@@ -724,7 +909,7 @@ export function renderHqCompoundCanvas() {
   const ctx = canvas.getContext('2d');
   const W = canvas.width;  // 160
   const H = canvas.height; // 192
-  const lvl = state.commanderState.station?.level || 1;
+  const lvl = getStationLevel();
   const hasReports = (state.dispatchReports?.length || 0) > 0;
   const ownsAtv = hasEquipment('trail_atv');
   const ownsDrone = hasEquipment('thermal_drone');
@@ -771,8 +956,24 @@ export function renderHqCompoundCanvas() {
     drawPixelPine(ctx, px, 45 + (px % 3), false, false);
   }
 
-  // 4. Compound Yard & Driveway (upgrades by HQ Level 1-4)
-  if (lvl === 1) {
+  // 4. Compound Yard & Driveway (upgrades by HQ Level 0-4)
+  if (lvl === 0) {
+    // Level 0: Grassy backcountry camp clearing with dirt tent pad & narrow dirt bike trail
+    ctx.fillStyle = '#254627'; ctx.fillRect(0, 48, W, H - 48);
+    ctx.fillStyle = '#2d5430'; ctx.fillRect(8, 54, W - 16, H - 60);
+    // Worn dirt camp patch under tent & chairs
+    ctx.fillStyle = '#5e4d3b'; ctx.fillRect(10, 62, 62, 22);
+    ctx.fillStyle = '#544535'; ctx.fillRect(92, 64, 54, 16);
+    // Narrow dirt bicycle trail in lower-left
+    ctx.fillStyle = '#6c5842'; ctx.fillRect(14, 122, 64, 24);
+    ctx.fillStyle = '#7d664d'; ctx.fillRect(20, 127, 50, 14);
+    // Grass tufts & tiny pebbles
+    ctx.fillStyle = '#1b381e';
+    for (let gx = 10; gx < 150; gx += 17) {
+      ctx.fillRect(gx, 90 + (gx % 15), 3, 2);
+      ctx.fillRect(gx + 6, 152 + (gx % 11), 3, 2);
+    }
+  } else if (lvl === 1) {
     ctx.fillStyle = '#244225'; ctx.fillRect(0, 48, W, H - 48); // wild grass edges
     ctx.fillStyle = '#5a4a3a'; ctx.fillRect(6, 56, W - 12, H - 62); // dirt/gravel yard
     ctx.fillStyle = '#6c5a47'; ctx.fillRect(10, 102, 76, 52); // driveway pad

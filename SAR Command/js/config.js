@@ -8,7 +8,7 @@ export const MATURE_CONTENT_CHANCE = 0.17; // ~1 in 6 eligible events
 export const CONFIG = {
   MINUTES_PER_TICK: 1,
   TICK_INTERVAL_MS: 44,
-  SAVE_VERSION: 6,
+  SAVE_VERSION: 7,
   STORAGE_KEY: 'sar_command_save_v1',
   DISPATCH_COUNT: 3,
   DISPATCH_REFRESH_COST: 50,
@@ -130,27 +130,34 @@ export function getCrewCombinedRating(member) {
   return trv + src + cap + (stm * 0.5);
 }
 
-// Commander Rank progression based on Influence
+// 5-Tier HQ-Synced Commander Ranks (strictly mapped to station.level 0 -> 4)
 export const COMMANDER_RANKS = [
-  { minInfluence: 0,  title: 'Volunteer Lead',     badgeClass: 'bg-slate-800 text-slate-300 border-slate-700' },
-  { minInfluence: 5,  title: 'Operations Chief',   badgeClass: 'bg-emerald-950/80 text-emerald-300 border-emerald-700/60' },
-  { minInfluence: 12, title: 'County Coordinator', badgeClass: 'bg-amber-950/80 text-amber-300 border-amber-600/60' },
-  { minInfluence: 22, title: 'Regional Director',  badgeClass: 'bg-purple-950/90 text-purple-300 border-purple-500/70' }
+  { level: 0, title: 'Volunteer Lead',     badgeClass: 'bg-slate-800 text-slate-300 border-slate-700' },
+  { level: 1, title: 'Field Captain',      badgeClass: 'bg-sky-950/80 text-sky-300 border-sky-700/60' },
+  { level: 2, title: 'Operations Chief',   badgeClass: 'bg-emerald-950/80 text-emerald-300 border-emerald-700/60' },
+  { level: 3, title: 'County Coordinator', badgeClass: 'bg-amber-950/80 text-amber-300 border-amber-600/60' },
+  { level: 4, title: 'Regional Director',  badgeClass: 'bg-purple-950/90 text-purple-300 border-purple-500/70' }
 ];
 
-export function getCommanderRank(influence) {
-  const inf = Math.max(0, Number(influence) || 0);
-  let rank = COMMANDER_RANKS[0];
-  for (let i = 0; i < COMMANDER_RANKS.length; i++) {
-    if (inf >= COMMANDER_RANKS[i].minInfluence) {
-      rank = COMMANDER_RANKS[i];
-    }
-  }
-  return rank;
+export function getCommanderRank(stationLevel) {
+  const lvl = Number.isFinite(Number(stationLevel))
+    ? Math.max(0, Math.min(COMMANDER_RANKS.length - 1, Math.floor(Number(stationLevel))))
+    : 0;
+  return COMMANDER_RANKS.find((r) => r.level === lvl) || COMMANDER_RANKS[0];
 }
 
-// Sequential HQ Facility Tiers (Level 1 -> Level 4)
+// Sequential HQ Facility Tiers (Level 0 -> Level 4 MAX)
 export const HQ_TIERS = [
+  {
+    level: 0,
+    name: 'Canvas Command Tent',
+    maxVolunteers: 2,
+    maxMissions: 3,
+    vehicleBays: 0,
+    intelBonus: 0,
+    cost: 0,
+    unlocksText: 'Entry-level volunteer base camp; handles Low/Easy local calls only.'
+  },
   {
     level: 1,
     name: 'Small Operations Shack',
@@ -158,8 +165,8 @@ export const HQ_TIERS = [
     maxMissions: 3,
     vehicleBays: 0,
     intelBonus: 0,
-    cost: 0,
-    unlocksText: '2 Crew Cap, 3 Active Calls, 0 Vehicle Bays, Basic Radio Desk.'
+    cost: 400,
+    unlocksText: 'Unlocks Medium & High difficulty local calls (2 Crew Cap, 3 Active Calls, 0 Bays).'
   },
   {
     level: 2,
@@ -187,9 +194,9 @@ export const HQ_TIERS = [
     maxVolunteers: 10,
     maxMissions: 6,
     vehicleBays: 4,
-    intelBonus: 4,
+    intelBonus: 3,
     cost: 4200,
-    unlocksText: '10 Crew Cap, 6 Active Calls, 4 Vehicle Bays, +4 Starting Intel, Helipad & Regional Ops.'
+    unlocksText: '10 Crew Cap, 6 Active Calls, 4 Vehicle Bays, +3 Starting Intel, Helipad & Regional Ops.'
   }
 ];
 
@@ -516,6 +523,15 @@ export const EVENT_TEMPLATES = [
     gridSize: 4,
     diffRange: [1, 3], riskRange: [1, 3],
     successPay: [240, 340], failPay: [40, 70], influence: 1
+  },
+  {
+    type: 'Overdue Day-Hiker',
+    severity: 'Fatigued / Off-Trail',
+    urgency: 'low',
+    minHours: 20, maxHours: 30,
+    gridSize: 4,
+    diffRange: [1, 2], riskRange: [1, 2],
+    successPay: [230, 330], failPay: [40, 65], influence: 1
   },
   {
     type: 'Injured Campers',

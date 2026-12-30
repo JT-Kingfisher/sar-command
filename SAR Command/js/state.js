@@ -97,6 +97,14 @@ export function getMatureContentEnabled() {
 }
 
 /**
+ * Returns the commander's numeric HQ station level (0..4) safely without coercing 0 to 1.
+ */
+export function getStationLevel(cmd = state.commanderState) {
+  const raw = cmd?.station?.level;
+  return Number.isFinite(Number(raw)) ? Math.max(0, Math.floor(Number(raw))) : 0;
+}
+
+/**
  * Creates a fresh Commander State with all roadmap placeholders.
  */
 export function createNewCommanderState(commanderName, townName, difficulty = 'easy') {
@@ -121,7 +129,7 @@ export function createNewCommanderState(commanderName, townName, difficulty = 'e
     commanderName: commanderName.trim(),
     townName: townName,
     difficulty: isHard ? 'hard' : 'easy',
-    rank: COMMANDER_RANKS[0].title,
+    rank: getCommanderRank(0).title,
     money: 0,
     influence: startInfluence,
     agencyStanding: CONFIG.AGENCY_STANDING_START ?? 3,
@@ -136,12 +144,12 @@ export function createNewCommanderState(commanderName, townName, difficulty = 'e
     standingOrders: 'checkin',
     settings: createDefaultSettings(),
     station: {
-      name: 'Small Operations Shack',
-      level: 1,
+      name: 'Canvas Command Tent',
+      level: 0,
       maxVolunteers: 2,
       vehicleBays: 0,
       intelBonus: 0,
-      upgrades: []
+      upgrades: ['Canvas Command Tent']
     },
     roster: [vol1, vol2],
     // Dormant Roadmap Structures
@@ -293,7 +301,7 @@ const WORLD_MAP_HQ_ANCHOR = { x: 0.48, y: 0.84 };
  * Returns the maximum number of simultaneous Dispatch calls for the current HQ tier (3 -> 4 -> 5 -> 6).
  */
 export function getMaxDispatchMissions() {
-  const lvl = state.commanderState?.station?.level || 1;
+  const lvl = getStationLevel();
   const tier = HQ_TIERS.find((t) => t.level === lvl) || HQ_TIERS[0];
   return tier.maxMissions || CONFIG.DISPATCH_COUNT || 3;
 }
@@ -422,11 +430,17 @@ export function ensureDispatchMapPositions() {
  */
 export function generateIncidentReport(templateOverride = null, existingReports = null, options = {}) {
   const isTutorialMode = Boolean(templateOverride?.isTutorial || (!templateOverride && isFirstMissionTutorialActive()));
+  const hqLevel = getStationLevel();
+  const hqTier = HQ_TIERS.find((t) => t.level === hqLevel) || HQ_TIERS[0];
   let tpl = templateOverride;
 
   if (!tpl) {
     if (isTutorialMode) {
       tpl = pick(TUTORIAL_EVENT_TEMPLATES);
+    } else if (hqLevel === 0) {
+      // HQ Level 0 (Canvas Command Tent): strictly Low / Easy local calls only
+      const lowLocalPool = EVENT_TEMPLATES.filter((t) => !t.isRegional && t.urgency === 'low');
+      tpl = pick(lowLocalPool.length > 0 ? lowLocalPool : TUTORIAL_EVENT_TEMPLATES);
     } else {
       const currentInf = state.commanderState?.influence || 0;
       const standardPool = EVENT_TEMPLATES.filter((t) => !t.isRegional);
@@ -437,9 +451,6 @@ export function generateIncidentReport(templateOverride = null, existingReports 
         : pick(standardPool);
     }
   }
-
-  const hqLevel = state.commanderState?.station?.level || 1;
-  const hqTier = HQ_TIERS.find((t) => t.level === hqLevel) || HQ_TIERS[0];
 
   // Night Operations unlock at HQ Level 2+ (never during starter tutorial calls; keep >= 1 daytime call)
   const peerReports = Array.isArray(existingReports) ? existingReports : state.dispatchReports;
@@ -674,7 +685,7 @@ export function loadSavedGame() {
       defaultOperationMode: rawSettings.defaultOperationMode === 'auto_search' ? 'auto_search' : 'check_in',
       matureContent: rawSettings.matureContent === true
     };
-    parsed.rank = getCommanderRank(parsed.influence).title;
+    parsed.rank = getCommanderRank(getStationLevel(parsed)).title;
 
     // Ensure clean stamina baseline and no temporary mission-only overrides leak across loads
     parsed.roster.forEach((v) => {

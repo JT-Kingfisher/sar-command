@@ -13,7 +13,6 @@ import {
   RADIO_CLUE_EXTRA_FOUND,
   RADIO_ARRIVAL_STORIES,
   TH_ENTRY_RISK_BY_CAP,
-  getCommanderRank,
   getCarryTierForCondition,
   inferGenderFromName,
   pick,
@@ -458,7 +457,6 @@ export function generatePullOutTransmission(vol, tile, wasTileCleared = false, f
         if (curInf < overrideCost) return false;
 
         state.commanderState.influence = Math.max(0, curInf - overrideCost);
-        state.commanderState.rank = getCommanderRank(state.commanderState.influence).title;
         if (state.missionState?.telemetry) {
           state.missionState.telemetry.influenceOverrides = (state.missionState.telemetry.influenceOverrides || 0) + 1;
         }
@@ -731,7 +729,6 @@ export function generateTrailheadPullOutTransmission(vol, resumeAsThDuty = false
         if (curInf < overrideCost) return false;
 
         state.commanderState.influence = Math.max(0, curInf - overrideCost);
-        state.commanderState.rank = getCommanderRank(state.commanderState.influence).title;
         if (state.missionState?.telemetry) {
           state.missionState.telemetry.influenceOverrides = (state.missionState.telemetry.influenceOverrides || 0) + 1;
         }

@@ -405,7 +405,7 @@ export function renderVictoryScreen() {
   document.getElementById('victory-signature').textContent = `— Agency Administrator, ${cmd.townName} County SAR Oversight`;
   document.getElementById('victory-commander').textContent = cmd.commanderName;
   document.getElementById('victory-town').textContent = cmd.townName;
-  document.getElementById('victory-rank').textContent = cmd.rank || getCommanderRank(cmd.influence).title;
+  document.getElementById('victory-rank').textContent = getCommanderRank(cmd.station?.level ?? 0).title;
 
   const diffEl = document.getElementById('victory-difficulty');
   if (diffEl) {
@@ -415,7 +415,8 @@ export function renderVictoryScreen() {
       : 'text-[9px] font-mono-tac font-extrabold uppercase px-2 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-600/60';
   }
 
-  document.getElementById('victory-hq-tier').textContent = `Level ${cmd.station?.level || 1} — ${cmd.station?.name || 'Small Operations Shack'}`;
+  const vicLvl = Number.isFinite(Number(cmd.station?.level)) ? Number(cmd.station.level) : 0;
+  document.getElementById('victory-hq-tier').textContent = `Level ${vicLvl} — ${cmd.station?.name || 'Canvas Command Tent'}`;
   document.getElementById('victory-missions').textContent = String(cmd.missionsCompleted || 0);
   document.getElementById('victory-patients').textContent = String(cmd.patientsRescued || 0);
   const moneyEl = document.getElementById('victory-money');
@@ -459,7 +460,7 @@ export function renderGameOverScreen() {
   document.getElementById('gameover-signature').textContent = `— Agency Administrator, ${cmd.townName} County SAR Oversight`;
   document.getElementById('gameover-commander').textContent = cmd.commanderName;
   document.getElementById('gameover-town').textContent = cmd.townName;
-  document.getElementById('gameover-rank').textContent = cmd.rank || getCommanderRank(cmd.influence).title;
+  document.getElementById('gameover-rank').textContent = getCommanderRank(cmd.station?.level ?? 0).title;
 
   const isHard = cmd.difficulty === 'hard';
   const diffEl = document.getElementById('gameover-difficulty');
@@ -478,7 +479,8 @@ export function renderGameOverScreen() {
   const causeEl = document.getElementById('gameover-cause');
   if (causeEl) causeEl.textContent = causeText;
 
-  document.getElementById('gameover-hq-tier').textContent = `Level ${cmd.station?.level || 1} — ${cmd.station?.name || 'Small Operations Shack'}`;
+  const goLvl = Number.isFinite(Number(cmd.station?.level)) ? Number(cmd.station.level) : 0;
+  document.getElementById('gameover-hq-tier').textContent = `Level ${goLvl} — ${cmd.station?.name || 'Canvas Command Tent'}`;
   document.getElementById('gameover-missions').textContent = `${cmd.missionsCompleted || 0} Won / ${cmd.missionsFailed || 0} Failed`;
   document.getElementById('gameover-patients').textContent = String(cmd.patientsRescued || 0);
   const goMoneyEl = document.getElementById('gameover-money');

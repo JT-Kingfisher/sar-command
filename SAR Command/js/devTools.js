@@ -65,7 +65,7 @@ function ensureCommanderForDev() {
 
 function syncAgenciesAndRank(cmd) {
   if (!cmd) return;
-  cmd.rank = getCommanderRank(cmd.influence).title;
+  cmd.rank = getCommanderRank(cmd.station?.level ?? 0).title;
   if (!cmd.agencies || typeof cmd.agencies !== 'object') {
     cmd.agencies = {};
   }
@@ -156,8 +156,9 @@ function renderDevDrawerState() {
       const diff = cmd.difficulty === 'hard' ? 'HARD' : 'EASY';
       const maxStand = CONFIG.AGENCY_STANDING_MAX ?? 15;
       const moneyStr = formatMoney(cmd.money);
+      const lvlVal = Number.isFinite(Number(cmd.station?.level)) ? Number(cmd.station.level) : 0;
       summaryEl.textContent =
-        `HQ Lvl ${cmd.station?.level || 1} • ${moneyStr} • ${cmd.influence} Inf • Stand ${cmd.agencyStanding ?? 3}/${maxStand} • Strikes ${cmd.consecutiveFailures || 0}/4 • ${diff}${missionLive ? ' • IN MISSION' : ''}`;
+        `HQ Lvl ${lvlVal} • ${moneyStr} • ${cmd.influence} Inf • Stand ${cmd.agencyStanding ?? 3}/${maxStand} • Strikes ${cmd.consecutiveFailures || 0}/4 • ${diff}${missionLive ? ' • IN MISSION' : ''}`;
     }
   }
 
@@ -200,7 +201,7 @@ function toggleDevDrawer() {
 
 function applyCareerPreset(level) {
   const cmd = ensureCommanderForDev();
-  const tier = HQ_TIERS.find((t) => t.level === level) || HQ_TIERS[1];
+  const tier = HQ_TIERS.find((t) => t.level === level) || HQ_TIERS[0];
 
   cmd.station = {
     name: tier.name,

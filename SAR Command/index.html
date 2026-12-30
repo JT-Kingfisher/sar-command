@@ -94,13 +94,13 @@
           </button>
         </div>
         <h2 id="intro-town-name" class="text-2xl font-extrabold text-white tracking-tight">Alder Pass</h2>
-        <p class="text-xs text-emerald-400/90 font-mono-tac mt-0.5">Base: Small Operations Shack (Lvl 1)</p>
+        <p class="text-xs text-emerald-400/90 font-mono-tac mt-0.5">Base: Canvas Command Tent (Lvl 0)</p>
       </div>
 
       <!-- Backstory Narrative -->
       <div class="bg-[#141b22] border border-slate-800 rounded-2xl p-4 mb-4 space-y-2.5 text-sm leading-relaxed text-slate-300">
         <p>
-          After the county slashed its backcountry budget, the previous Incident Commander packed up and left <span id="story-town-name" class="text-white font-semibold">Alder Pass</span> without a replacement. With hunting season and summer trail traffic colliding, the town council handed you the keys to the pitiful, leaky <span class="text-amber-300 font-medium">Small Operations Shack</span> behind the volunteer fire hall.
+          After the county slashed its backcountry budget, the previous Incident Commander packed up and left <span id="story-town-name" class="text-white font-semibold">Alder Pass</span> without a replacement. With hunting season and summer trail traffic colliding, the town council set you up with a weathered <span class="text-amber-300 font-medium">Canvas Command Tent</span> and a folding radio table at the edge of town.
         </p>
         <p>
           You are starting from rock bottom: <span class="font-mono-tac text-emerald-400 font-bold">$0</span> in the operating fund, <span id="story-starting-influence" class="font-mono-tac text-amber-400 font-bold">2 Influence</span> with county agencies, <span class="font-mono-tac text-sky-300 font-bold">3/15</span> Agency Standing, and just <span class="text-white font-semibold">2 local volunteers</span> willing to answer the radio. Prove you can bring people home alive, and the town will back you.
@@ -166,7 +166,7 @@
             </div>
             <div class="flex items-center gap-1.5 mt-0.5 min-w-0">
               <span id="hq-rank-badge" class="text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700 shrink-0">Volunteer Lead</span>
-              <p id="hq-station-name" class="text-[10px] font-mono-tac text-slate-400 truncate">Small Operations Shack</p>
+              <p id="hq-station-name" class="text-[10px] font-mono-tac text-slate-400 truncate">Canvas Command Tent</p>
             </div>
           </div>
           <div class="flex items-center gap-2 shrink-0">
@@ -215,45 +215,45 @@
       <div class="relative w-full flex-1 bg-[#14263f] overflow-hidden">
         <canvas id="hq-interior-canvas" width="160" height="192" class="pixel-canvas w-full h-full block"></canvas>
 
-        <!-- 2x2 Interactive Exterior Compound Hotspot Overlay -->
+        <!-- 2x2 Interactive Exterior Compound Hotspot Overlay (Fixed Functional Labels) -->
         <div class="absolute inset-0 grid grid-cols-2 grid-rows-2 gap-2 p-2.5">
-          <!-- Top-Left: Main Operations Building -> Upgrades & Equipment -->
+          <!-- Top-Left: HQ Upgrades & Equipment -->
           <button id="btn-hq-workbench" type="button" class="flex flex-col justify-end items-start p-1 rounded-xl border border-transparent hover:border-amber-400/50 active:scale-[0.98] transition text-left focus:outline-none">
             <div class="w-full bg-slate-950/80 border border-amber-500/55 rounded-xl px-2.5 py-1.5 shadow-lg backdrop-blur-xs">
-              <div class="text-xs font-extrabold text-white leading-tight truncate">Operations HQ</div>
-              <div class="text-[10px] font-mono-tac text-orange-300 mt-0.5 truncate">Upgrades &amp; Gear</div>
+              <div class="text-xs font-extrabold text-white leading-tight truncate">HQ Upgrades</div>
+              <div class="text-[10px] font-mono-tac text-orange-300 mt-0.5 truncate">Base &amp; Gear</div>
             </div>
           </button>
 
-          <!-- Top-Right: Open Crew Garage / Lounge -> Crew Roster -->
+          <!-- Top-Right: Crew Roster -->
           <button id="btn-hq-radio" type="button" class="flex flex-col justify-end items-start p-1 rounded-xl border border-transparent hover:border-amber-400/50 active:scale-[0.98] transition text-left focus:outline-none">
             <div class="w-full bg-slate-950/80 border border-amber-500/55 rounded-xl px-2.5 py-1.5 shadow-lg backdrop-blur-xs">
               <div class="flex items-center justify-between gap-1">
-                <div class="text-xs font-extrabold text-white leading-tight truncate">Crew Lounge</div>
+                <div class="text-xs font-extrabold text-white leading-tight truncate">Crew Roster</div>
                 <span id="hq-radio-badge" class="text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded bg-emerald-950/90 text-emerald-300 border border-emerald-600/60 shrink-0 whitespace-nowrap">2/2 Crew</span>
               </div>
-              <div class="text-[10px] font-mono-tac text-emerald-300 mt-0.5 truncate">Crew Roster</div>
+              <div class="text-[10px] font-mono-tac text-emerald-300 mt-0.5 truncate">Hire &amp; Manage</div>
             </div>
           </button>
 
-          <!-- Bottom-Left: Parked Truck / Response Rig -> Dispatch Board -->
+          <!-- Bottom-Left: Dispatch Board -->
           <button id="btn-hq-computer" type="button" class="flex flex-col justify-end items-start p-1 rounded-xl border border-transparent hover:border-amber-400/50 active:scale-[0.98] transition text-left focus:outline-none">
             <div class="w-full bg-slate-950/80 border border-amber-500/55 rounded-xl px-2.5 py-1.5 shadow-lg backdrop-blur-xs">
               <div class="flex items-center justify-between gap-1">
-                <div class="text-xs font-extrabold text-white leading-tight truncate">Parked Truck</div>
+                <div class="text-xs font-extrabold text-white leading-tight truncate">Dispatch Board</div>
                 <span class="inline-flex items-center gap-1 text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded bg-amber-950/90 text-amber-300 border border-amber-500/60 shrink-0">
                   <span class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
                   <span id="hq-computer-badge">3 Reports</span>
                 </span>
               </div>
-              <div class="text-[10px] font-mono-tac text-sky-300 mt-0.5 truncate">Dispatch Board</div>
+              <div class="text-[10px] font-mono-tac text-sky-300 mt-0.5 truncate">Active Calls</div>
             </div>
           </button>
 
-          <!-- Bottom-Right: Standalone County Sign & Flagpole -> County Services -->
+          <!-- Bottom-Right: County Services -->
           <button id="btn-hq-corkboard" type="button" class="flex flex-col justify-end items-start p-1 rounded-xl border border-transparent hover:border-amber-400/50 active:scale-[0.98] transition text-left focus:outline-none">
             <div class="w-full bg-slate-950/80 border border-amber-500/55 rounded-xl px-2.5 py-1.5 shadow-lg backdrop-blur-xs">
-              <div class="text-xs font-extrabold text-white leading-tight truncate">County Sign</div>
+              <div class="text-xs font-extrabold text-white leading-tight truncate">County Services</div>
               <div class="text-[10px] font-mono-tac text-amber-300 mt-0.5 truncate">Agencies</div>
             </div>
           </button>
@@ -356,40 +356,17 @@
 
       <!-- Scrollable Upgrades & Equipment Content -->
       <div class="flex-1 scroll-area px-4 py-3.5 space-y-5">
-        <!-- Current HQ Tier Card -->
-        <div class="bg-[#19212a] border border-amber-500/40 rounded-2xl p-4 space-y-3 shadow-md">
-          <div class="flex items-start justify-between gap-2">
-            <div>
-              <span class="text-[10px] font-mono-tac uppercase tracking-wider text-amber-400 font-bold">Current HQ Tier</span>
-              <h3 id="upgrades-station-name" class="text-lg font-extrabold text-white leading-tight mt-0.5">Small Operations Shack</h3>
-            </div>
-            <span id="upgrades-station-level" class="text-[11px] font-mono-tac font-bold px-2.5 py-1 rounded-lg bg-amber-950/70 text-amber-300 border border-amber-700/60 shrink-0">
-              Level 1
-            </span>
-          </div>
-          <div class="grid grid-cols-2 gap-2">
-            <div class="bg-[#11161c] border border-slate-800 rounded-xl p-2.5">
-              <div class="text-[10px] font-mono-tac uppercase text-slate-500">Crew Capacity</div>
-              <div id="upgrades-crew-cap" class="text-xs font-mono-tac font-bold text-emerald-400 mt-0.5">2 Volunteers</div>
-            </div>
-            <div class="bg-[#11161c] border border-slate-800 rounded-xl p-2.5">
-              <div class="text-[10px] font-mono-tac uppercase text-slate-500">Vehicle Bays</div>
-              <div id="upgrades-vehicle-bays" class="text-xs font-mono-tac font-bold text-slate-300 mt-0.5">0 Bays</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Shack Upgrades & HQ Tiers (Sequential Progression Catalog) -->
+        <!-- HQ Facility Progression (Current -> Next Tier / MAX) -->
         <div class="space-y-2.5">
           <div class="flex items-center justify-between gap-2">
-            <h3 class="text-xs font-mono-tac uppercase tracking-wider text-slate-200 font-bold">Shack Upgrades &amp; HQ Tiers</h3>
+            <h3 class="text-xs font-mono-tac uppercase tracking-wider text-slate-200 font-bold">HQ Facility Tiers</h3>
             <span class="text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 shrink-0">
-              LVL 1&ndash;4
+              LVL 0&ndash;4
             </span>
           </div>
 
-          <div id="upgrades-hq-tiers-list" class="space-y-2.5">
-            <!-- HQ tier upgrade cards injected by renderUpgradesScreen() -->
+          <div id="upgrades-hq-tiers-list" class="space-y-2">
+            <!-- Current -> Arrow -> Next Tier (or MAX) injected by renderUpgradesScreen() -->
           </div>
         </div>
 
@@ -455,7 +432,7 @@
         <div class="flex items-center justify-between gap-2">
           <div class="min-w-0">
             <h2 id="disp-town-name" class="text-base font-extrabold text-white truncate">Alder Pass</h2>
-            <p id="disp-station-name" class="text-[11px] font-mono-tac text-slate-400 truncate">Small Operations Shack</p>
+            <p id="disp-station-name" class="text-[11px] font-mono-tac text-slate-400 truncate">Canvas Command Tent</p>
           </div>
           <div class="flex items-center gap-2 shrink-0">
             <div class="bg-[#0f141a] border border-slate-700/80 rounded-lg px-2.5 py-1 text-right">
@@ -625,7 +602,7 @@
           <canvas id="staging-canvas" width="160" height="42" class="pixel-canvas block w-full h-[62px]"></canvas>
           <div class="absolute top-1 left-1.5 right-1.5 flex items-center justify-between pointer-events-none gap-1">
             <span id="staging-hq-label" class="text-[9px] font-mono-tac font-bold uppercase tracking-wider text-amber-300 bg-slate-950/80 px-1.5 py-0.5 rounded border border-slate-700/70 truncate">
-              HQ STAGING: Small Operations Shack
+              HQ STAGING: Canvas Command Tent
             </span>
             <span id="staging-vol-count" class="text-[9px] font-mono-tac font-bold text-emerald-300 bg-slate-950/80 px-1.5 py-0.5 rounded border border-slate-700/70 shrink-0">
               2 AT HQ
@@ -950,7 +927,7 @@
             </div>
             <div class="bg-[#0f141a] border border-slate-800/90 rounded-xl p-2.5 col-span-2">
               <div class="text-[9px] font-mono-tac uppercase text-slate-500">HQ Tier Reached</div>
-              <div id="gameover-hq-tier" class="font-mono-tac font-bold text-amber-300 truncate mt-0.5">Level 1 — Small Operations Shack</div>
+              <div id="gameover-hq-tier" class="font-mono-tac font-bold text-amber-300 truncate mt-0.5">Level 0 — Canvas Command Tent</div>
             </div>
             <div class="bg-[#0f141a] border border-slate-800/90 rounded-xl p-2.5">
               <div class="text-[9px] font-mono-tac uppercase text-slate-500">Missions (Won / Lost)</div>
@@ -1157,7 +1134,7 @@
           </div>
           <div>
             <h4 class="text-amber-400 font-mono-tac uppercase font-bold mb-1">7. Regional Director &amp; Multi-Casualty Missions</h4>
-            <p>As your Influence grows, your <strong>Commander Rank</strong> advances from <em>Volunteer Lead</em> &rarr; <em>Operations Chief</em> &rarr; <em>County Coordinator</em> &rarr; <em>Regional Director</em>, unlocking high-paying <strong>Regional Emergencies</strong> (5x5 and 6x6 grids with 2–3 independently timed patients). Saving some patients awards a <strong>Partial Success</strong> payout; saving everyone earns the full Regional reward.</p>
+            <p>Upgrading your HQ advances your <strong>Commander Rank</strong> across 5 tiers (<em>Volunteer Lead</em> &rarr; <em>Field Captain</em> &rarr; <em>Operations Chief</em> &rarr; <em>County Coordinator</em> &rarr; <em>Regional Director</em>), while growing Influence unlocks high-paying <strong>Regional Emergencies</strong> (5x5 and 6x6 grids with 2–3 independently timed patients). Saving some patients awards a <strong>Partial Success</strong> payout; saving everyone earns the full Regional reward.</p>
           </div>
           <div>
             <h4 class="text-amber-400 font-mono-tac uppercase font-bold mb-1">8. SAR Agency Standing (0–15), Campaign Victory &amp; 4-Strike Policy</h4>

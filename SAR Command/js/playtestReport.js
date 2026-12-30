@@ -93,7 +93,7 @@ function resolveReportData(mode = 'auto') {
         commanderName: cmd.commanderName || 'Commander',
         townName: cmd.townName || 'Unknown',
         difficulty: cmd.difficulty === 'hard' ? 'Hard' : 'Easy',
-        hqLevel: cmd.station?.level || 1,
+        hqLevel: Number.isFinite(Number(cmd.station?.level)) ? Number(cmd.station.level) : 0,
         agencyStanding: cmd.agencyStanding ?? (CONFIG.AGENCY_STANDING_START ?? 3),
         standingMax: CONFIG.AGENCY_STANDING_MAX ?? 15,
         standingDelta: null,

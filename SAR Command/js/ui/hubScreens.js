@@ -16,7 +16,9 @@ import {
   generateHireableCandidates,
   createVolunteerCandidate,
   generateVolunteerCandidates,
+  getStationLevel,
   getMaxDispatchMissions,
+  populateDispatchBoard,
   topUpDispatchBoard,
   saveGame,
   loadSavedGame,
@@ -110,7 +112,7 @@ export function renderHqHub() {
   hqMoneyEl.className = `text-xs font-mono-tac font-bold mt-0.5 ${state.commanderState.money < 0 ? 'text-rose-400' : 'text-emerald-400'}`;
   document.getElementById('hq-influence').textContent = state.commanderState.influence;
 
-  const rank = getCommanderRank(state.commanderState.influence);
+  const rank = getCommanderRank(getStationLevel());
   state.commanderState.rank = rank.title;
   const rankBadge = document.getElementById('hq-rank-badge');
   if (rankBadge) {
@@ -614,16 +616,23 @@ export function confirmDismissCrew() {
 }
 
 export function renderUpgradesScreen() {
-  const station = state.commanderState.station || { name: 'Small Operations Shack', level: 1, maxVolunteers: 2, vehicleBays: 0 };
-  const bays = typeof station.vehicleBays === 'number' ? station.vehicleBays : 0;
+  const currentLvl = getStationLevel();
+  const currentTier = HQ_TIERS.find((t) => t.level === currentLvl) || HQ_TIERS[0];
+  const nextTier = HQ_TIERS.find((t) => t.level === currentLvl + 1) || null;
+  const isMaxTier = !nextTier || currentLvl >= 4;
+  const station = state.commanderState.station || {
+    name: currentTier.name,
+    level: currentLvl,
+    maxVolunteers: currentTier.maxVolunteers,
+    vehicleBays: currentTier.vehicleBays,
+    intelBonus: currentTier.intelBonus
+  };
+  const bays = typeof station.vehicleBays === 'number' ? station.vehicleBays : (currentTier.vehicleBays || 0);
   const usedBays = getUsedVehicleBays();
+  const intelBonus = typeof station.intelBonus === 'number' ? station.intelBonus : (currentTier.intelBonus || 0);
   const upgMoneyEl = document.getElementById('upgrades-money');
   upgMoneyEl.textContent = formatMoney(state.commanderState.money);
   upgMoneyEl.className = `text-xs font-mono-tac font-bold mt-0.5 ${state.commanderState.money < 0 ? 'text-rose-400' : 'text-emerald-400'}`;
-  document.getElementById('upgrades-station-name').textContent = station.name;
-  document.getElementById('upgrades-station-level').textContent = `Level ${station.level}`;
-  document.getElementById('upgrades-crew-cap').textContent = `${station.maxVolunteers} Crew • ${getMaxDispatchMissions()} Active Calls`;
-  document.getElementById('upgrades-vehicle-bays').textContent = `${usedBays}/${bays} Bay${bays === 1 ? '' : 's'} Used`;
 
   const baysBadge = document.getElementById('upgrades-bays-badge');
   if (baysBadge) {
@@ -634,54 +643,81 @@ export function renderUpgradesScreen() {
   if (!listEl) return;
   listEl.innerHTML = '';
 
-  // Render Levels 2, 3, and 4 sequentially
-  HQ_TIERS.filter((t) => t.level > 1).forEach((tier) => {
-    const isOwned = station.level >= tier.level;
-    const isNext = tier.level === station.level + 1;
-    const canAfford = state.commanderState.money >= tier.cost;
+  // 1. Current Tier Card (always shown; crisp emerald MAX badge at Level 4)
+  const currentCard = document.createElement('article');
+  currentCard.className = isMaxTier
+    ? 'bg-[#19212a] border border-emerald-500/60 rounded-2xl p-4 space-y-3 shadow-md'
+    : 'bg-[#19212a] border border-amber-500/45 rounded-2xl p-4 space-y-3 shadow-md';
 
-    let badgeHtml = '';
-    let buttonHtml = '';
-    let cardBorder = 'border-slate-800';
+  const currentBadgeHtml = isMaxTier
+    ? `<span class="text-[10px] font-mono-tac font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-emerald-950/90 text-emerald-300 border border-emerald-400/75 shrink-0">MAX</span>`
+    : `<span class="text-[10px] font-mono-tac font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-amber-950/80 text-amber-300 border border-amber-600/65 shrink-0">CURRENT &bull; LVL ${currentLvl}</span>`;
 
-    if (isOwned) {
-      cardBorder = 'border-emerald-700/60';
-      badgeHtml = `<span class="text-[10px] font-mono-tac font-bold uppercase px-2 py-0.5 rounded bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 shrink-0">Owned</span>`;
-      buttonHtml = `<button type="button" disabled class="btn-secondary w-full py-2 rounded-xl text-[11px] font-mono-tac uppercase tracking-wider text-emerald-400">Upgraded &#10003;</button>`;
-    } else if (isNext) {
-      cardBorder = canAfford ? 'border-amber-500/60' : 'border-slate-700/80';
-      badgeHtml = `<span class="text-[11px] font-mono-tac font-bold px-2 py-0.5 rounded bg-[#0f141a] text-emerald-400 border border-slate-700 shrink-0">${formatMoney(tier.cost)}</span>`;
-      if (canAfford) {
-        buttonHtml = `<button type="button" data-upgrade-level="${tier.level}" class="btn-primary w-full py-2.5 rounded-xl text-xs uppercase tracking-wider">Upgrade to Level ${tier.level} &mdash; ${formatMoney(tier.cost)}</button>`;
-      } else {
-        const needed = tier.cost - state.commanderState.money;
-        buttonHtml = `<button type="button" disabled class="btn-secondary w-full py-2 rounded-xl text-[11px] font-mono-tac uppercase tracking-wider">Need ${formatMoney(needed)} More</button>`;
-      }
-    } else {
-      badgeHtml = `<span class="text-[10px] font-mono-tac font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700 shrink-0">${formatMoney(tier.cost)}</span>`;
-      buttonHtml = `<button type="button" disabled class="btn-secondary w-full py-2 rounded-xl text-[11px] font-mono-tac uppercase tracking-wider">Requires Level ${tier.level - 1} HQ</button>`;
-    }
-
-    const card = document.createElement('article');
-    card.className = `bg-[#141b22] border ${cardBorder} rounded-2xl p-3.5 space-y-2.5 ${!isOwned && !isNext ? 'opacity-70' : ''}`;
-    card.innerHTML = `
-      <div class="flex items-start justify-between gap-2">
-        <div>
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <span class="text-[10px] font-mono-tac uppercase text-amber-400/90 font-bold">Level ${tier.level} HQ Tier</span>
-            <span class="text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded bg-sky-950/80 text-sky-300 border border-sky-700/60">${tier.maxMissions} Active Calls</span>
-          </div>
-          <h4 class="text-sm font-extrabold text-white leading-tight mt-0.5">${tier.name}</h4>
-        </div>
-        ${badgeHtml}
+  currentCard.innerHTML = `
+    <div class="flex items-start justify-between gap-2">
+      <div class="min-w-0">
+        <span class="text-[10px] font-mono-tac uppercase tracking-wider ${isMaxTier ? 'text-emerald-400' : 'text-amber-400'} font-bold">${isMaxTier ? 'Max HQ Facility Reached' : 'Current HQ Facility'}</span>
+        <h4 class="text-base font-extrabold text-white leading-tight mt-0.5">${station.name || currentTier.name}</h4>
       </div>
-      <p class="text-xs text-slate-400 leading-relaxed">
-        <strong class="text-slate-200">Unlocks:</strong> ${tier.unlocksText}
+      ${currentBadgeHtml}
+    </div>
+    <div class="grid grid-cols-2 gap-2">
+      <div class="bg-[#11161c] border border-slate-800 rounded-xl p-2">
+        <div class="text-[9px] font-mono-tac uppercase text-slate-500">Crew &amp; Dispatch</div>
+        <div class="text-[11px] font-mono-tac font-bold text-emerald-400 mt-0.5">${station.maxVolunteers} Crew &bull; ${getMaxDispatchMissions()} Calls</div>
+      </div>
+      <div class="bg-[#11161c] border border-slate-800 rounded-xl p-2">
+        <div class="text-[9px] font-mono-tac uppercase text-slate-500">Bays &amp; Intel</div>
+        <div class="text-[11px] font-mono-tac font-bold text-sky-300 mt-0.5">${usedBays}/${bays} Bay${bays === 1 ? '' : 's'} &bull; +${intelBonus} Intel</div>
+      </div>
+    </div>
+    <p class="text-[11px] text-slate-300 leading-relaxed">${currentTier.unlocksText}</p>
+  `;
+  listEl.appendChild(currentCard);
+
+  // 2. Centered Downward Arrow + Next Tier Card ONLY when station.level < 4
+  if (!isMaxTier && nextTier) {
+    const arrowEl = document.createElement('div');
+    arrowEl.className = 'flex items-center justify-center py-0.5';
+    arrowEl.innerHTML = `
+      <span class="inline-flex items-center justify-center w-7 h-7 rounded-full bg-[#11161c] border border-amber-500/45 text-amber-400 text-sm font-mono-tac font-extrabold shadow-sm" aria-hidden="true">&#8595;</span>
+    `;
+    listEl.appendChild(arrowEl);
+
+    const canAfford = state.commanderState.money >= nextTier.cost;
+    const needed = nextTier.cost - state.commanderState.money;
+    const nextBorder = canAfford ? 'border-amber-500/70' : 'border-slate-700/85';
+    const buttonHtml = canAfford
+      ? `<button type="button" data-upgrade-level="${nextTier.level}" class="btn-primary w-full py-2.5 rounded-xl text-xs uppercase tracking-wider">Upgrade to Level ${nextTier.level} &mdash; ${formatMoney(nextTier.cost)}</button>`
+      : `<button type="button" disabled class="btn-secondary w-full py-2.5 rounded-xl text-[11px] font-mono-tac uppercase tracking-wider">Need ${formatMoney(needed)} More</button>`;
+
+    const highlightBanner = nextTier.level === 1
+      ? `<div class="text-[11px] font-mono-tac font-bold text-amber-300 bg-amber-950/50 border border-amber-500/45 rounded-lg px-2.5 py-1.5">&#9733; Unlocks Medium &amp; High Difficulty Calls</div>`
+      : nextTier.level === 2
+        ? `<div class="text-[11px] font-mono-tac font-bold text-indigo-200 bg-indigo-950/60 border border-indigo-400/50 rounded-lg px-2.5 py-1.5">&#127769; Unlocks Night Operations &amp; First Vehicle Bay</div>`
+        : '';
+
+    const nextCard = document.createElement('article');
+    nextCard.className = `bg-[#141b22] border ${nextBorder} rounded-2xl p-3.5 space-y-2.5 shadow-md`;
+    nextCard.innerHTML = `
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="text-[10px] font-mono-tac uppercase font-extrabold px-2 py-0.5 rounded bg-sky-950/85 text-sky-300 border border-sky-500/55">NEXT TIER &bull; LVL ${nextTier.level}</span>
+            <span class="text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded bg-slate-800/90 text-slate-200 border border-slate-700">${nextTier.maxMissions} Active Calls</span>
+          </div>
+          <h4 class="text-sm font-extrabold text-white leading-tight mt-1">${nextTier.name}</h4>
+        </div>
+        <span class="text-[11px] font-mono-tac font-bold px-2 py-0.5 rounded bg-[#0f141a] text-emerald-400 border border-slate-700 shrink-0">${formatMoney(nextTier.cost)}</span>
+      </div>
+      ${highlightBanner}
+      <p class="text-xs text-slate-300 leading-relaxed">
+        <strong class="text-white">Unlocks:</strong> ${nextTier.unlocksText}
       </p>
       ${buttonHtml}
     `;
-    listEl.appendChild(card);
-  });
+    listEl.appendChild(nextCard);
+  }
 
   // Render Purchasable Field Gear & Vehicles
   const equipEl = document.getElementById('upgrades-equipment-list');
@@ -781,7 +817,7 @@ export function purchaseEquipment(itemId) {
  */
 export function purchaseHqUpgrade(targetLevel) {
   if (!state.commanderState || !state.commanderState.station) return;
-  const currentLevel = state.commanderState.station.level || 1;
+  const currentLevel = getStationLevel();
   if (targetLevel !== currentLevel + 1) return;
 
   const tier = HQ_TIERS.find((t) => t.level === targetLevel);
@@ -798,6 +834,7 @@ export function purchaseHqUpgrade(targetLevel) {
   state.commanderState.station.maxVolunteers = tier.maxVolunteers;
   state.commanderState.station.vehicleBays = tier.vehicleBays;
   state.commanderState.station.intelBonus = tier.intelBonus;
+  state.commanderState.rank = getCommanderRank(tier.level).title;
   if (!Array.isArray(state.commanderState.station.upgrades)) {
     state.commanderState.station.upgrades = [];
   }
@@ -805,17 +842,26 @@ export function purchaseHqUpgrade(targetLevel) {
     state.commanderState.station.upgrades.push(tier.name);
   }
 
-  // Immediately generate newly unlocked Dispatch call slot(s) without erasing existing calls
-  const addedCalls = topUpDispatchBoard();
+  // Level 0 -> Level 1 unlocks Medium & High calls immediately on Dispatch; higher tiers top up new slots
+  let addedCalls = 0;
+  if (currentLevel === 0 && tier.level === 1) {
+    populateDispatchBoard();
+  } else {
+    addedCalls = topUpDispatchBoard();
+  }
 
   saveGame(false);
   renderUpgradesScreen();
   renderHqHub();
-  showToast(
-    addedCalls > 0
-      ? `Upgraded HQ to ${tier.name}! (+${addedCalls} Dispatch slot${addedCalls === 1 ? '' : 's'} unlocked)`
-      : `Upgraded HQ to ${tier.name}!`
-  );
+  if (currentLevel === 0 && tier.level === 1) {
+    showToast(`Upgraded to ${tier.name}! Medium & High difficulty calls unlocked!`, 'emerald');
+  } else {
+    showToast(
+      addedCalls > 0
+        ? `Upgraded HQ to ${tier.name}! (+${addedCalls} Dispatch slot${addedCalls === 1 ? '' : 's'} unlocked)`
+        : `Upgraded HQ to ${tier.name}!`
+    );
+  }
 }
 
 /**
