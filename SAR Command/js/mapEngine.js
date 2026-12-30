@@ -285,7 +285,8 @@ export function computeRouteStaminaCost(waypoints) {
       ((tile.terrain === 'trail' || tile.terrain === 'meadow') && hasEquipment('trail_atv'));
     total += isEasyStep ? 0.1 : 0.2;
   }
-  return total;
+  const stmRed = getActiveSupportEffects().staminaDrainReductionPct || 0;
+  return total * (1 - stmRed);
 }
 
 /**
@@ -300,7 +301,26 @@ export function getQuadrantSearchStaminaCost(tile) {
   } else if (tile.terrain === 'meadow' || tile.terrain === 'trail') {
     cost = Math.max(0.60, cost - 0.05);
   }
-  return cost;
+  const stmRed = getActiveSupportEffects().staminaDrainReductionPct || 0;
+  return cost * (1 - stmRed);
+}
+
+/**
+ * Returns active County Services mission-wide support effects object (safe fallback).
+ */
+export function getActiveSupportEffects() {
+  return state.missionState?.activeSupportEffects || {};
+}
+
+/**
+ * Returns true if active County Fire risk-reduction support applies to the given quadrant.
+ */
+function doesFireRiskSupportApply(tile) {
+  if (!tile) return false;
+  const eff = getActiveSupportEffects();
+  if (!(eff.fireRiskReductionPct > 0)) return false;
+  const terrains = Array.isArray(eff.fireRiskTerrains) ? eff.fireRiskTerrains : [];
+  return terrains.includes(tile.terrain) || (terrains.includes('fire') && isFireMission());
 }
 
 /**
@@ -370,6 +390,10 @@ export function getTerrainStepCostMinutes(tile) {
       mins *= (1 - climbStats.travelReduction);
     }
   }
+  const supEff = getActiveSupportEffects();
+  if (tile.terrain !== 'trail' && supEff.offTrailTravelReductionPct > 0) {
+    mins *= (1 - supEff.offTrailTravelReductionPct);
+  }
   const wxTravelMult = state.missionState?.currentWeather?.travelMult ?? 1.0;
   const hlStats = getFieldGearStats('headlamps', getGearLevel('headlamps'));
   const nightTravelMult = isNightMission() ? (1 + hlStats.nightTravelPenalty) : 1.0;
@@ -378,23 +402,30 @@ export function getTerrainStepCostMinutes(tile) {
 
 /**
  * Step cost (minutes) while carrying/escorting a patient across a quadrant.
- * Applies Carry Tier slowdown, level-scaled Climbing Rig mitigation on Ridge/Cave, ATV -25% on Trail/Meadow,
- * weather, and Night Ops darkness penalty (mitigated by Advanced Headlamps level).
+ * Applies Carry Tier slowdown, level-scaled Climbing Rig mitigation on Ridge/Cave, EMS T3 carry mitigation,
+ * Fire T2 off-trail reduction, ATV -25% on Trail/Meadow, weather, and Night Ops darkness penalty.
  */
 export function getExtractionStepCostMinutes(tile, carryTier = 'assisted') {
   if (!tile) return 55;
   const tier = CARRY_TIERS[carryTier] || CARRY_TIERS.assisted;
+  const supEff = getActiveSupportEffects();
   let mins = getBaseTerrainStepMinutes(tile);
   const isRoughClimb = tile.terrain === 'ridge' || tile.terrain === 'cave';
+  let carryPenalty = Math.max(0, (tier.travelMult || 1) - 1);
   if (isRoughClimb) {
     const climbStats = getFieldGearStats('climbing_rig', getGearLevel('climbing_rig'));
-    const effectiveCarryMult = 1 + (tier.travelMult - 1) * (1 - climbStats.carryPenaltyMitigation);
-    mins *= effectiveCarryMult * (1 - climbStats.travelReduction);
+    carryPenalty *= (1 - climbStats.carryPenaltyMitigation);
+    if (supEff.carrySlowdownHalved) carryPenalty *= 0.5;
+    mins *= (1 + carryPenalty) * (1 - climbStats.travelReduction);
   } else {
-    mins *= tier.travelMult;
+    if (supEff.carrySlowdownHalved) carryPenalty *= 0.5;
+    mins *= (1 + carryPenalty);
   }
   if ((tile.terrain === 'trail' || tile.terrain === 'meadow') && hasEquipment('trail_atv')) {
     mins *= 0.75;
+  }
+  if (tile.terrain !== 'trail' && supEff.offTrailTravelReductionPct > 0) {
+    mins *= (1 - supEff.offTrailTravelReductionPct);
   }
   const wxTravelMult = state.missionState?.currentWeather?.travelMult ?? 1.0;
   const hlStats = getFieldGearStats('headlamps', getGearLevel('headlamps'));
@@ -403,8 +434,8 @@ export function getExtractionStepCostMinutes(tile, carryTier = 'assisted') {
 }
 
 /**
- * Search progress gained per minute (% of 100), modified by Search Speed, gear/vehicles, weather,
- * Stamina fatigue, High Standing, and Night Operation darkness (mitigated by Advanced Headlamps level).
+ * Search progress gained per minute (% of 100), modified by Search Speed, gear/vehicles, Police K-9 support,
+ * weather, Stamina fatigue, High Standing, and Night Operation darkness (mitigated by Advanced Headlamps level).
  */
 export function getSearchGainPerMinute(volunteer, tile) {
   const baseHourlyMap = { 1: 100, 2: 68, 3: 52, 4: 42, 5: 34 };
@@ -416,6 +447,10 @@ export function getSearchGainPerMinute(volunteer, tile) {
   if ((tile.terrain === 'timber' || tile.terrain === 'ridge') && hasEquipment('thermal_drone')) {
     mult *= 1.35;
   }
+  const supSearchBonus = getActiveSupportEffects().searchSpeedBonusPct || 0;
+  if (supSearchBonus > 0) {
+    mult *= (1 + supSearchBonus);
+  }
   const wxSearchMult = state.missionState?.currentWeather?.searchMult ?? 1.0;
   const stmSearchMult = getStaminaModifiers(volunteer).searchMult;
   const standingSearchMult = hasHighStandingBonus() ? 1.10 : 1.0;
@@ -426,7 +461,7 @@ export function getSearchGainPerMinute(volunteer, tile) {
 }
 
 /**
- * Effective hourly injury probability, modified by Capability, gear, Fire Support, weather,
+ * Effective hourly injury probability, modified by Capability, gear, County Fire support, weather,
  * Stamina fatigue, High Standing, and Night Operation darkness (mitigated by Advanced Headlamps level).
  */
 export function getEffectiveHourlyRisk(volunteer, tile) {
@@ -442,11 +477,8 @@ export function getEffectiveHourlyRisk(volunteer, tile) {
       eff *= (1 - climbStats.riskReduction);
     }
   }
-  if (
-    state.missionState?.agencySupport?.fire &&
-    (isFireMission() || tile.terrain === 'ridge' || tile.terrain === 'timber')
-  ) {
-    eff *= 0.50;
+  if (doesFireRiskSupportApply(tile)) {
+    eff *= (1 - (getActiveSupportEffects().fireRiskReductionPct || 0));
   }
   const wxRiskMult = state.missionState?.currentWeather?.riskMult ?? 1.0;
   const stmRiskMult = getStaminaModifiers(volunteer).riskMult;
@@ -590,11 +622,18 @@ export function buildAssignmentPreview(vol, tileId) {
     const ms = getFieldGearStats('trauma_med_kits', medLvl);
     activeBonuses.push(`Med Kits Lv.${medLvl} (-${Math.round(ms.riskReduction * 100)}% Risk)`);
   }
-  if (
-    state.missionState?.agencySupport?.fire &&
-    (isFireMission() || tile.terrain === 'ridge' || tile.terrain === 'timber')
-  ) {
-    activeBonuses.push('Fire Dept -50% Risk');
+  const supEff = getActiveSupportEffects();
+  if (supEff.searchSpeedBonusPct > 0) {
+    activeBonuses.push(`K-9 Unit (+${Math.round(supEff.searchSpeedBonusPct * 100)}% Search)`);
+  }
+  if (doesFireRiskSupportApply(tile)) {
+    activeBonuses.push(`Fire Support (-${Math.round(supEff.fireRiskReductionPct * 100)}% Risk)`);
+  }
+  if (supEff.offTrailTravelReductionPct > 0 && pathTiles.some((t) => t.terrain !== 'trail')) {
+    activeBonuses.push(`Fire Support (-${Math.round(supEff.offTrailTravelReductionPct * 100)}% Off-Trail)`);
+  }
+  if (supEff.staminaDrainReductionPct > 0) {
+    activeBonuses.push(`Fire Support (-${Math.round(supEff.staminaDrainReductionPct * 100)}% STM Drain)`);
   }
   if (hasHighStandingBonus()) {
     activeBonuses.push('Standing 8+: +10% Stats');
@@ -661,6 +700,13 @@ export function buildReturnToTrailheadPreview(vol) {
   const climbLvl = getGearLevel('climbing_rig');
   if (climbLvl >= 1 && pathTiles.some((t) => t.terrain === 'ridge' || t.terrain === 'cave')) {
     activeBonuses.push(`Climbing Rig Lv.${climbLvl}`);
+  }
+  const supEff = getActiveSupportEffects();
+  if (supEff.offTrailTravelReductionPct > 0 && pathTiles.some((t) => t.terrain !== 'trail')) {
+    activeBonuses.push(`Fire Support (-${Math.round(supEff.offTrailTravelReductionPct * 100)}% Off-Trail)`);
+  }
+  if (supEff.staminaDrainReductionPct > 0) {
+    activeBonuses.push(`Fire Support (-${Math.round(supEff.staminaDrainReductionPct * 100)}% STM Drain)`);
   }
   if (hasHighStandingBonus()) {
     activeBonuses.push('Standing 8+: +10% Stats');
@@ -865,7 +911,8 @@ export function getCarryStepStaminaCost(tile, carryTier = 'assisted', teamSize =
   const tier = CARRY_TIERS[carryTier] || CARRY_TIERS.assisted;
   const clampedTeam = Math.max(1, Math.min(3, teamSize || 1));
   const teamBonus = LITTER_TEAM_BONUSES[clampedTeam] || LITTER_TEAM_BONUSES[1];
-  return baseCost * tier.staminaMult * teamBonus.staminaMult;
+  const stmRed = getActiveSupportEffects().staminaDrainReductionPct || 0;
+  return baseCost * tier.staminaMult * teamBonus.staminaMult * (1 - stmRed);
 }
 
 /**
@@ -941,6 +988,16 @@ export function buildExtractionPreview(vol, patient) {
     const cs = getFieldGearStats('climbing_rig', climbLvl);
     const mitPct = Math.round(cs.carryPenaltyMitigation * 100);
     activeBonuses.push(mitPct >= 100 ? `Climbing Rig Lv.${climbLvl} (No Carry Penalty)` : `Climbing Rig Lv.${climbLvl} (-${mitPct}% Carry Penalty)`);
+  }
+  const supEff = getActiveSupportEffects();
+  if (supEff.carrySlowdownHalved) {
+    activeBonuses.push('Flight Medics (-50% Carry Slowdown)');
+  }
+  if (supEff.offTrailTravelReductionPct > 0 && routeTiles.some((t) => t.terrain !== 'trail')) {
+    activeBonuses.push(`Fire Support (-${Math.round(supEff.offTrailTravelReductionPct * 100)}% Off-Trail)`);
+  }
+  if (supEff.staminaDrainReductionPct > 0) {
+    activeBonuses.push(`Fire Support (-${Math.round(supEff.staminaDrainReductionPct * 100)}% STM Drain)`);
   }
   if (hasHighStandingBonus()) {
     activeBonuses.push('Standing 8+: +10% Stats');
@@ -1141,11 +1198,21 @@ export function getSectorModifiers(tile) {
     mods.push({ label: 'Thermal Drone (+35% Search)', tone: 'emerald' });
   }
 
-  if (
-    state.missionState.agencySupport?.fire &&
-    (isFireMission() || tile.terrain === 'ridge' || tile.terrain === 'timber')
-  ) {
-    mods.push({ label: 'Fire Dept (-50% Risk)', tone: 'emerald' });
+  const supEff = getActiveSupportEffects();
+  if (supEff.searchSpeedBonusPct > 0) {
+    mods.push({ label: `🚓 K-9 Unit (+${Math.round(supEff.searchSpeedBonusPct * 100)}% Search)`, tone: 'sky' });
+  }
+  if (doesFireRiskSupportApply(tile)) {
+    mods.push({ label: `🚒 Fire Support (-${Math.round(supEff.fireRiskReductionPct * 100)}% Risk)`, tone: 'emerald' });
+  }
+  if (supEff.offTrailTravelReductionPct > 0 && tile.terrain !== 'trail') {
+    mods.push({ label: `🚒 Fire Support (-${Math.round(supEff.offTrailTravelReductionPct * 100)}% Off-Trail)`, tone: 'sky' });
+  }
+  if (supEff.staminaDrainReductionPct > 0) {
+    mods.push({ label: `🚒 Fire Support (-${Math.round(supEff.staminaDrainReductionPct * 100)}% STM Drain)`, tone: 'emerald' });
+  }
+  if (supEff.carrySlowdownHalved) {
+    mods.push({ label: '🚑 Flight Medics (-50% Carry Slowdown)', tone: 'emerald' });
   }
   if (hasHighStandingBonus()) {
     mods.push({ label: 'Standing 8+: +10% Stats', tone: 'sky' });

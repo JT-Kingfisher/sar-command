@@ -121,7 +121,11 @@ function resolveReportData(mode = 'auto') {
         influenceOverrides: tel.influenceOverrides || 0,
         thDutyRolls: Array.isArray(tel.thDutyRolls) ? [...tel.thDutyRolls] : [],
         litterAssists: tel.litterAssists || 0,
-        agenciesCalled: Array.isArray(tel.agenciesCalled) ? [...tel.agenciesCalled] : [],
+        agenciesCalled: Array.isArray(tel.agenciesCalled) && tel.agenciesCalled.length > 0
+          ? [...tel.agenciesCalled]
+          : (ms.agencySupportUsed
+              ? [`${ms.agencySupportUsed.agencyName} — ${ms.agencySupportUsed.tierName} (-${ms.agencySupportUsed.influenceCost} Inf)`]
+              : []),
         idleOverridesUsed: tel.idleOverridesUsed || 0
       },
       intelEnd: ms.intel || 0,

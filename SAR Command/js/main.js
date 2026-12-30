@@ -166,8 +166,24 @@ function initEventListeners() {
     showScreen('screen-upgrades');
   });
   document.getElementById('btn-hq-corkboard').addEventListener('click', () => {
+    state.selectedHqAgencyId = null;
     renderAgenciesScreen();
     showScreen('screen-agencies');
+  });
+
+  // HQ County Services Screen (2-step Agency Pills -> Focused 3-Tier Detail)
+  document.getElementById('agencies-list').addEventListener('click', (e) => {
+    const backBtn = e.target.closest('button[data-hq-agency-back]');
+    if (backBtn) {
+      state.selectedHqAgencyId = null;
+      renderAgenciesScreen();
+      return;
+    }
+    const agencyBtn = e.target.closest('button[data-hq-agency]');
+    if (agencyBtn) {
+      state.selectedHqAgencyId = agencyBtn.dataset.hqAgency;
+      renderAgenciesScreen();
+    }
   });
 
   // Crew Roster Screen
@@ -420,17 +436,31 @@ function initEventListeners() {
   document.getElementById('btn-search-support').addEventListener('click', () => {
     if (!state.missionState) return;
     stopExecutionLoop();
+    state.selectedSupportAgencyId = null;
     renderSearchScreen();
     renderAgencySupportModal();
     document.getElementById('modal-agency-support').classList.remove('hidden');
   });
   document.getElementById('btn-close-agency-support').addEventListener('click', () => {
+    state.selectedSupportAgencyId = null;
     document.getElementById('modal-agency-support').classList.add('hidden');
   });
   document.getElementById('agency-support-list').addEventListener('click', (e) => {
-    const btn = e.target.closest('button[data-deploy-agency]');
-    if (!btn) return;
-    deployAgencySupport(btn.dataset.deployAgency);
+    const backBtn = e.target.closest('button[data-support-agency-back]');
+    if (backBtn) {
+      state.selectedSupportAgencyId = null;
+      renderAgencySupportModal();
+      return;
+    }
+    const agencyBtn = e.target.closest('button[data-support-agency]');
+    if (agencyBtn) {
+      state.selectedSupportAgencyId = agencyBtn.dataset.supportAgency;
+      renderAgencySupportModal();
+      return;
+    }
+    const deployBtn = e.target.closest('button[data-deploy-agency][data-deploy-tier]');
+    if (!deployBtn || deployBtn.disabled) return;
+    deployAgencySupport(deployBtn.dataset.deployAgency, deployBtn.dataset.deployTier);
   });
 
   document.getElementById('btn-open-radio-modal').addEventListener('click', () => {

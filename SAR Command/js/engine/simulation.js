@@ -1,13 +1,15 @@
 import {
   CONFIG,
   WEATHER_TYPES,
-  COUNTY_AGENCIES,
   CARRY_TIERS,
   LITTER_TEAM_BONUSES,
   RADIO_SECTOR_CLEARED_LOGS,
   WEATHER_ATMOSPHERE_CUES,
   TH_INTEL_ODDS_BY_CAP,
   TH_INTEL_STORIES,
+  getAgencyById,
+  getAgencyTier,
+  isAgencyTierUnlocked,
   getStaminaTier,
   getFieldGearStats,
   getCarryTierForCondition,
@@ -17,6 +19,7 @@ import {
 } from '../config.js';
 import {
   state,
+  saveGame,
   hasEquipment,
   getGearLevel,
   getMissionPace,
@@ -246,12 +249,8 @@ export function startMission(report) {
     forecastWeather,
     weatherShiftMinute,
     weatherShifted: false,
-    agencySupport: {
-      police: false,
-      fire: false,
-      ems: false,
-      nationalGuard: false
-    },
+    agencySupportUsed: null,
+    activeSupportEffects: createDefaultSupportEffects(),
     telemetry: {
       intelStart: initialIntel,
       weatherStart: currentWeather.name,
@@ -276,97 +275,63 @@ export function startMission(report) {
 }
 
 /**
- * Deploys an unlocked County Services agency during an active mission (once per mission).
+ * Returns a clean, zeroed mission-wide County Services support effects object.
  */
-export function deployAgencySupport(agencyKey) {
-  if (!state.missionState || !state.commanderState) return;
-  const def = COUNTY_AGENCIES.find((a) => a.key === agencyKey);
-  if (!def) return;
+export function createDefaultSupportEffects() {
+  return {
+    searchSpeedBonusPct: 0,
+    fireRiskReductionPct: 0,
+    fireRiskTerrains: [],
+    offTrailTravelReductionPct: 0,
+    staminaDrainReductionPct: 0,
+    carrySlowdownHalved: false
+  };
+}
 
-  if (!state.missionState.agencySupport) {
-    state.missionState.agencySupport = { police: false, fire: false, ems: false, nationalGuard: false };
-  }
-  if (state.missionState.agencySupport[agencyKey]) {
-    showToast(`${def.name} has already been deployed on this mission.`);
-    return;
-  }
+/**
+ * Safely auto-clears up to `count` uncleared non-patient quadrants, prioritizing unassigned tiles
+ * and optional preferred terrain types (e.g., Trail/Meadow for Police T2).
+ */
+function autoClearEmptyQuadrants(count, preferredTerrains = null) {
+  if (!state.missionState || count <= 0) return [];
+  const patients = state.missionState.patients || [];
+  const missingTileIds = new Set(
+    patients.filter((p) => p.status === 'missing').map((p) => p.tileId)
+  );
+  const emptyUncleared = state.missionState.tiles.filter(
+    (t) => !t.cleared && !t.hasTarget && !missingTileIds.has(t.id)
+  );
+  if (emptyUncleared.length === 0) return [];
 
-  const agencyData = state.commanderState.agencies?.[agencyKey];
-  const effectiveInf = Math.max(state.commanderState.influence || 0, agencyData?.influence || 0);
-  const isUnlocked = Boolean(agencyData?.priority) || effectiveInf >= def.threshold;
-  if (!isUnlocked) {
-    showToast(`Requires ${def.threshold} Influence to unlock ${def.name}.`);
-    return;
-  }
-
-  state.missionState.agencySupport[agencyKey] = true;
-  if (state.missionState.telemetry) {
-    if (!Array.isArray(state.missionState.telemetry.agenciesCalled)) {
-      state.missionState.telemetry.agenciesCalled = [];
-    }
-    state.missionState.telemetry.agenciesCalled.push(def.name);
-  }
-  let logMsg = '';
-  const urgentPat = getMostUrgentMissingPatient(state.missionState.patients);
-  const urgentTile = urgentPat ? state.missionState.tiles.find((t) => t.id === urgentPat.tileId) : null;
-
-  if (agencyKey === 'police') {
-    state.missionState.intel = Math.min(10, (state.missionState.intel || 0) + 3);
-    recalculateAllPatientAssumedTiles();
-    let spedUpCount = 0;
-    state.commanderState.roster.forEach((v) => {
-      if (v.status === 'assigned' && v.assignedTileId === 'TH' && v.transitRemaining > 0) {
-        v.transitRemaining = Math.max(1, Math.round(v.transitRemaining * 0.5));
-        v.transitTotal = Math.max(v.transitRemaining, Math.round((v.transitTotal || v.transitRemaining) * 0.5));
-        spedUpCount++;
-      }
-    });
-    const transitNote = spedUpCount > 0 ? ' HQ → TH transit cut in half.' : '';
-    logMsg = `Police Support: Perimeter set! Intel boosted to ${state.missionState.intel}/10 (Lead: ${state.missionState.assumedTileId || '?'}).${transitNote}`;
-  } else if (agencyKey === 'fire') {
-    logMsg = `Fire Support: Brush & rope crews deployed — crew injury risk reduced by 50% on Fire, Ridge & Timber quadrants.`;
-  } else if (agencyKey === 'ems') {
-    const missingPatients = (state.missionState.patients || []).filter((p) => p.status === 'missing');
-    const extractingPatients = (state.missionState.patients || []).filter(
-      (p) => p.status === 'located' || p.status === 'extracting'
+  const isAssigned = (t) => state.commanderState.roster.some((v) => v.assignedTileId === t.id);
+  const buckets = [];
+  if (Array.isArray(preferredTerrains) && preferredTerrains.length > 0) {
+    const pref = emptyUncleared.filter((t) => preferredTerrains.includes(t.terrain));
+    const other = emptyUncleared.filter((t) => !preferredTerrains.includes(t.terrain));
+    buckets.push(
+      pref.filter((t) => !isAssigned(t)),
+      pref.filter((t) => isAssigned(t)),
+      other.filter((t) => !isAssigned(t)),
+      other.filter((t) => isAssigned(t))
     );
-    missingPatients.forEach((p) => {
-      p.minutesRemaining += 180;
-      p.maxMinutes += 180;
-    });
-    extractingPatients.forEach((p) => {
-      p.extractionMinutesRemaining = (p.extractionMinutesRemaining || 0) + 180;
-      p.extractionMinutesTotal = (p.extractionMinutesTotal || 0) + 180;
-    });
-    const refreshedUrgent = getMostUrgentActivePatient(state.missionState.patients);
-    if (refreshedUrgent) {
-      state.missionState.minutesRemaining = refreshedUrgent.remaining;
-      state.missionState.maxMinutes = refreshedUrgent.total;
-      state.missionState.activeTimerMode = refreshedUrgent.mode;
-    } else {
-      state.missionState.minutesRemaining += 180;
-      state.missionState.maxMinutes += 180;
-    }
-    const activeTotal = missingPatients.length + extractingPatients.length;
-    const targetDesc = activeTotal > 1 ? `all ${activeTotal} active patients` : state.missionState.report.victimName;
-    logMsg = `EMS Support: Paramedics stabilized ${targetDesc} — Search & Extraction timers extended by +3h!`;
-  } else if (agencyKey === 'nationalGuard') {
-    const emptyUncleared = state.missionState.tiles.filter((t) => !t.cleared && !t.hasTarget);
-    const unassignedEmpty = emptyUncleared.filter(
-      (t) => !state.commanderState.roster.some((v) => v.assignedTileId === t.id)
+  } else {
+    buckets.push(
+      emptyUncleared.filter((t) => !isAssigned(t)),
+      emptyUncleared.filter((t) => isAssigned(t))
     );
-    const sweepMin = state.missionState.gridSize >= 5 ? 4 : 3;
-    const sweepMax = state.missionState.gridSize >= 5 ? 5 : 4;
-    const sweepCount = Math.min(emptyUncleared.length, randInt(sweepMin, sweepMax));
-    const pool = unassignedEmpty.length >= sweepCount ? [...unassignedEmpty] : [...emptyUncleared];
-    const clearedIds = [];
+  }
 
-    for (let i = 0; i < sweepCount && pool.length > 0; i++) {
-      const pickIdx = Math.floor(Math.random() * pool.length);
-      const tile = pool.splice(pickIdx, 1)[0];
+  const clearedIds = [];
+  const pickedSet = new Set();
+  for (const bucket of buckets) {
+    const pool = bucket.filter((t) => !pickedSet.has(t.id));
+    while (clearedIds.length < count && pool.length > 0) {
+      const idx = Math.floor(Math.random() * pool.length);
+      const tile = pool.splice(idx, 1)[0];
+      pickedSet.add(tile.id);
       tile.cleared = true;
       tile.progress = 100;
-      state.missionState.clearedCount += 1;
+      state.missionState.clearedCount = (state.missionState.clearedCount || 0) + 1;
       clearedIds.push(tile.id);
 
       state.commanderState.roster.forEach((v) => {
@@ -375,19 +340,245 @@ export function deployAgencySupport(agencyKey) {
           v.assignedTileId = null;
           v.transitRemaining = 0;
           v.transitTotal = 0;
+          v.transitStaminaCost = 0;
           v.routeWaypoints = [];
         }
       });
     }
+    if (clearedIds.length >= count) break;
+  }
+  return clearedIds;
+}
 
+/**
+ * Extends Search & Extraction timers for all active patients by `deltaMinutes` and syncs header timer.
+ */
+function extendActivePatientTimers(deltaMinutes) {
+  const patients = state.missionState?.patients || [];
+  const missingPatients = patients.filter((p) => p.status === 'missing');
+  const extractingPatients = patients.filter((p) => p.status === 'located' || p.status === 'extracting');
+  missingPatients.forEach((p) => {
+    p.minutesRemaining += deltaMinutes;
+    p.maxMinutes += deltaMinutes;
+  });
+  extractingPatients.forEach((p) => {
+    p.extractionMinutesRemaining = (p.extractionMinutesRemaining || 0) + deltaMinutes;
+    p.extractionMinutesTotal = (p.extractionMinutesTotal || 0) + deltaMinutes;
+  });
+  const refreshedUrgent = getMostUrgentActivePatient(patients);
+  if (refreshedUrgent) {
+    state.missionState.minutesRemaining = refreshedUrgent.remaining;
+    state.missionState.maxMinutes = refreshedUrgent.total;
+    state.missionState.activeTimerMode = refreshedUrgent.mode;
+  } else if (state.missionState) {
+    state.missionState.minutesRemaining += deltaMinutes;
+    state.missionState.maxMinutes += deltaMinutes;
+  }
+  return missingPatients.length + extractingPatients.length;
+}
+
+/**
+ * Deploys an unlocked County Services tier during an active mission.
+ * Enforces permanent unlock threshold, in-mission Influence spend, and a hard limit of
+ * 1 agency support callout total per mission across all 4 agencies.
+ */
+export function deployAgencySupport(agencyId, tierId) {
+  if (!state.missionState || !state.commanderState) return false;
+  const agency = getAgencyById(agencyId);
+  const tier = getAgencyTier(agencyId, tierId);
+  if (!agency || !tier) return false;
+
+  if (state.missionState.agencySupportUsed) {
+    showToast('Mission support limit reached (1 callout total per mission).');
+    return false;
+  }
+  if (!isAgencyTierUnlocked(state.commanderState, tier)) {
+    showToast(`Locked — reach ${tier.unlockInfluence} Career Peak Influence to unlock ${tier.name}.`);
+    return false;
+  }
+
+  const cost = Number(tier.influenceCost) || 0;
+  const currentInf = Number(state.commanderState.influence) || 0;
+  if (currentInf < cost) {
+    showToast(`Insufficient Influence (need ${cost} Inf, have ${currentInf} Inf).`);
+    return false;
+  }
+
+  // Spend Influence (peakInfluence remains intact so unlocked tiers never re-lock)
+  state.commanderState.influence = Math.max(0, currentInf - cost);
+  saveGame(false);
+
+  if (!state.missionState.activeSupportEffects || typeof state.missionState.activeSupportEffects !== 'object') {
+    state.missionState.activeSupportEffects = createDefaultSupportEffects();
+  }
+  const eff = state.missionState.activeSupportEffects;
+
+  state.missionState.agencySupportUsed = {
+    agencyId: agency.id,
+    tierId: tier.id,
+    agencyName: agency.name,
+    tierName: tier.name,
+    influenceCost: cost
+  };
+
+  const labelStr = `${agency.name} — ${tier.name} (-${cost} Inf)`;
+  if (state.missionState.telemetry) {
+    if (!Array.isArray(state.missionState.telemetry.agenciesCalled)) {
+      state.missionState.telemetry.agenciesCalled = [];
+    }
+    state.missionState.telemetry.agenciesCalled.push(labelStr);
+  }
+
+  let logMsg = '';
+  let missionEndedByAirlift = false;
+  const patients = state.missionState.patients || [];
+
+  // ----- COUNTY POLICE -----
+  if (tier.id === 'police_t1') {
+    state.missionState.intel = Math.min(10, (state.missionState.intel || 0) + 2);
+    recalculateAllPatientAssumedTiles();
+    logMsg = `County Police (${tier.name}, -${cost} Inf): Cell ping & BOLO hit! Intel boosted to ${state.missionState.intel}/10 (Lead: ${state.missionState.assumedTileId || '?'}).`;
+  } else if (tier.id === 'police_t2') {
+    state.missionState.intel = Math.min(10, (state.missionState.intel || 0) + 2);
+    const clearedIds = autoClearEmptyQuadrants(1, ['trail', 'meadow']);
+    recalculateAllPatientAssumedTiles();
+    const clearedNote = clearedIds.length > 0 ? `cleared ${clearedIds.join(', ')}` : 'swept perimeter';
+    logMsg = `County Police (${tier.name}, -${cost} Inf): Deputies ${clearedNote} & boosted Intel to ${state.missionState.intel}/10 (Lead: ${state.missionState.assumedTileId || '?'}).`;
+  } else if (tier.id === 'police_t3') {
+    state.missionState.intel = Math.min(10, (state.missionState.intel || 0) + 4);
+    eff.searchSpeedBonusPct = 0.15;
+    recalculateAllPatientAssumedTiles();
+    logMsg = `County Police (${tier.name}, -${cost} Inf): K-9 teams on scent! Intel ${state.missionState.intel}/10 (Lead: ${state.missionState.assumedTileId || '?'}) & +15% Search Speed all terrain.`;
+
+  // ----- COUNTY FIRE -----
+  } else if (tier.id === 'fire_t1') {
+    eff.fireRiskReductionPct = 0.35;
+    eff.fireRiskTerrains = ['fire', 'ridge', 'timber'];
+    logMsg = `County Fire (${tier.name}, -${cost} Inf): Safety detail deployed — -35% crew injury risk on Fire, Ridge & Timber quadrants.`;
+  } else if (tier.id === 'fire_t2') {
+    eff.fireRiskReductionPct = 0.50;
+    eff.fireRiskTerrains = ['fire', 'ridge', 'timber'];
+    eff.offTrailTravelReductionPct = 0.15;
+    logMsg = `County Fire (${tier.name}, -${cost} Inf): Engine crews cutting access — -50% risk on Fire/Ridge/Timber & -15% off-trail travel time.`;
+  } else if (tier.id === 'fire_t3') {
+    eff.fireRiskReductionPct = 0.65;
+    eff.fireRiskTerrains = ['fire', 'ridge', 'timber', 'river', 'cave'];
+    eff.staminaDrainReductionPct = 0.25;
+    state.commanderState.roster.forEach((v) => {
+      if (Number(v.transitStaminaCost) > 0) {
+        v.transitStaminaCost = Number(v.transitStaminaCost) * 0.75;
+      }
+    });
+    logMsg = `County Fire (${tier.name}, -${cost} Inf): Heavy rescue deployed — -65% harsh-terrain risk & -25% travel/search stamina drain.`;
+
+  // ----- COUNTY EMS -----
+  } else if (tier.id === 'ems_t1') {
+    const cnt = extendActivePatientTimers(90);
+    const targetDesc = cnt > 1 ? `all ${cnt} active patients` : state.missionState.report.victimName;
+    logMsg = `County EMS (${tier.name}, -${cost} Inf): Remote medical relay stabilized ${targetDesc} (+1h 30m Search & Extraction timers).`;
+  } else if (tier.id === 'ems_t2') {
+    const cnt = extendActivePatientTimers(180);
+    let refreshedCrew = 0;
+    state.commanderState.roster.forEach((v) => {
+      if (v.status !== 'injured') {
+        const maxStm = v.maxStamina || 4;
+        const curStm = Number.isFinite(Number(v.currentStamina)) ? Number(v.currentStamina) : maxStm;
+        v.currentStamina = Math.min(maxStm, curStm + 2);
+        refreshedCrew++;
+      }
+    });
+    const targetDesc = cnt > 1 ? `all ${cnt} active patients` : state.missionState.report.victimName;
+    logMsg = `County EMS (${tier.name}, -${cost} Inf): Stabilized ${targetDesc} (+3h 00m timers) & restored +2 Stamina to ${refreshedCrew} active crew.`;
+  } else if (tier.id === 'ems_t3') {
+    const cnt = extendActivePatientTimers(270);
+    eff.carrySlowdownHalved = true;
+    patients.forEach((p) => {
+      if (p.status === 'extracting') {
+        syncPatientExtractionEta(p);
+      }
+    });
+    const targetDesc = cnt > 1 ? `all ${cnt} active patients` : state.missionState.report.victimName;
+    logMsg = `County EMS (${tier.name}, -${cost} Inf): Flight paramedics stabilized ${targetDesc} (+4h 30m timers) & halved patient carry slowdown (-50%).`;
+
+  // ----- NATIONAL GUARD -----
+  } else if (tier.id === 'guard_t1') {
+    const clearedIds = autoClearEmptyQuadrants(2);
+    const clearedText = clearedIds.length > 0 ? `cleared ${clearedIds.join(', ')}` : 'scanned remaining terrain';
+    logMsg = `National Guard (${tier.name}, -${cost} Inf): Recon overflight ${clearedText}!`;
+  } else if (tier.id === 'guard_t2') {
+    const clearedIds = autoClearEmptyQuadrants(4);
     state.missionState.intel = Math.min(10, (state.missionState.intel || 0) + 2);
     recalculateAllPatientAssumedTiles();
     const clearedText = clearedIds.length > 0 ? `cleared ${clearedIds.join(', ')}` : 'scanned remaining terrain';
-    logMsg = `National Guard: Thermal heli sweep ${clearedText}! Sector narrowed (Intel ${state.missionState.intel}/10 → ${state.missionState.assumedTileId || '?'}).`;
+    logMsg = `National Guard (${tier.name}, -${cost} Inf): FLIR thermal sweep ${clearedText} & boosted Intel to ${state.missionState.intel}/10 (Lead: ${state.missionState.assumedTileId || '?'}).`;
+  } else if (tier.id === 'guard_t3') {
+    const extractable = patients
+      .filter((p) => p.status === 'located' || p.status === 'extracting')
+      .sort((a, b) => (a.extractionMinutesRemaining ?? Infinity) - (b.extractionMinutesRemaining ?? Infinity));
+
+    if (extractable.length > 0) {
+      const targetPat = extractable[0];
+      const airliftTileId = targetPat.currentTileId || targetPat.tileId;
+      const airliftTile = state.missionState.tiles.find((t) => t.id === airliftTileId);
+      if (airliftTile) airliftTile.hasTarget = false;
+
+      targetPat.status = 'rescued';
+      targetPat.currentTileId = 'TH';
+      targetPat.assumedTileId = null;
+      targetPat.carrierIds = [];
+      targetPat.extractionRoute = [];
+      targetPat.extractionEtaMinutes = 0;
+
+      state.commanderState.roster.forEach((v) => {
+        if (v.extractingPatientId === targetPat.id || v.assistingPatientId === targetPat.id) {
+          if (v.status !== 'injured') {
+            v.status = 'ready';
+            if (v.extractingPatientId === targetPat.id) {
+              v.location = airliftTileId;
+            }
+          }
+          v.extractingPatientId = null;
+          v.assistingPatientId = null;
+          v.assignedTileId = null;
+          v.transitRemaining = 0;
+          v.transitTotal = 0;
+          v.transitStaminaCost = 0;
+          v.routeWaypoints = [];
+        }
+      });
+
+      recalculateAllPatientAssumedTiles();
+      const nextUrgent = getMostUrgentActivePatient(patients);
+      if (nextUrgent) {
+        state.missionState.minutesRemaining = nextUrgent.remaining;
+        state.missionState.maxMinutes = nextUrgent.total;
+        state.missionState.activeTimerMode = nextUrgent.mode;
+      }
+
+      logMsg = `National Guard (${tier.name}, -${cost} Inf): Blackhawk hoist airlifted ${targetPat.name} directly from ${airliftTileId} to Trauma Center — RESCUED!`;
+      if (patients.every((p) => p.status === 'rescued' || p.status === 'lost')) {
+        missionEndedByAirlift = true;
+      }
+    } else {
+      const clearedIds = autoClearEmptyQuadrants(6);
+      state.missionState.intel = Math.min(10, (state.missionState.intel || 0) + 3);
+      recalculateAllPatientAssumedTiles();
+      const clearedText = clearedIds.length > 0 ? `cleared ${clearedIds.join(', ')}` : 'scanned remaining terrain';
+      logMsg = `National Guard (${tier.name}, -${cost} Inf): Blackhawk aerial sweep ${clearedText} & boosted Intel to ${state.missionState.intel}/10 (Lead: ${state.missionState.assumedTileId || '?'}).`;
+    }
   }
 
   if (logMsg) {
     appendMissionRadioLog(logMsg);
+  }
+
+  if (missionEndedByAirlift) {
+    const modal = document.getElementById('modal-agency-support');
+    if (modal) modal.classList.add('hidden');
+    const rescuedCnt = patients.filter((p) => p.status === 'rescued').length;
+    const outcome = rescuedCnt === patients.length ? 'full' : rescuedCnt > 0 ? 'partial' : 'fail';
+    endMission(outcome);
+    return true;
   }
 
   if (state.pendingAssignment) {
@@ -402,7 +593,8 @@ export function deployAgencySupport(agencyKey) {
 
   renderSearchScreen();
   renderAgencySupportModal();
-  showToast(`${def.name} support deployed!`);
+  showToast(`${agency.name}: ${tier.name} deployed (-${cost} Inf)!`);
+  return true;
 }
 
 export function handleTileTap(tileId) {

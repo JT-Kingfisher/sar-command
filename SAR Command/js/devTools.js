@@ -7,6 +7,7 @@ import {
   EVENT_TEMPLATES,
   WEATHER_TYPES,
   getCommanderRank,
+  getEffectivePeakInfluence,
   getStaminaTier,
   generateTownName,
   pick,
@@ -20,6 +21,7 @@ import {
   getMaxDispatchMissions,
   generateIncidentReport,
   populateDispatchBoard,
+  syncPeakInfluence,
   saveGame
 } from './state.js';
 import {
@@ -30,11 +32,13 @@ import {
   renderCrewRoster,
   renderUpgradesScreen,
   renderAgenciesScreen,
+  renderAgencySupportModal,
   renderDispatchBoard,
   renderSearchScreen
 } from './ui.js';
 import {
   stopExecutionLoop,
+  createDefaultSupportEffects,
   appendMissionRadioLog,
   generatePullOutTransmission,
   generateWeatherAlert,
@@ -63,17 +67,22 @@ function ensureCommanderForDev() {
   return state.commanderState;
 }
 
-function syncAgenciesAndRank(cmd) {
+function syncAgenciesAndRank(cmd, resetPeak = false) {
   if (!cmd) return;
   cmd.rank = getCommanderRank(cmd.station?.level ?? 0).title;
+  if (resetPeak) {
+    cmd.peakInfluence = Math.max(0, Math.round(Number(cmd.influence) || 0));
+  }
+  const peakInf = syncPeakInfluence(cmd);
   if (!cmd.agencies || typeof cmd.agencies !== 'object') {
     cmd.agencies = {};
   }
+  delete cmd.agencies.nationalGuard;
   COUNTY_AGENCIES.forEach((def) => {
-    const unlocked = (cmd.influence || 0) >= def.threshold;
-    cmd.agencies[def.key] = {
-      influence: cmd.influence || 0,
-      priority: unlocked
+    const tier1Min = def.tiers?.[0]?.unlockInfluence ?? 0;
+    cmd.agencies[def.id] = {
+      influence: peakInf,
+      priority: peakInf >= tier1Min
     };
   });
 }
@@ -152,7 +161,10 @@ function refreshVisibleGameUI() {
   if (isVisible('screen-roster')) renderCrewRoster();
   if (isVisible('screen-upgrades')) renderUpgradesScreen();
   if (isVisible('screen-agencies')) renderAgenciesScreen();
-  if (isVisible('screen-search') && state.missionState) renderSearchScreen();
+  if (isVisible('screen-search') && state.missionState) {
+    renderSearchScreen();
+    if (isVisible('modal-agency-support')) renderAgencySupportModal();
+  }
 
   renderDevDrawerState();
 }
@@ -170,8 +182,9 @@ function renderDevDrawerState() {
       const maxStand = CONFIG.AGENCY_STANDING_MAX ?? 15;
       const moneyStr = formatMoney(cmd.money);
       const lvlVal = Number.isFinite(Number(cmd.station?.level)) ? Number(cmd.station.level) : 0;
+      const peakInf = getEffectivePeakInfluence(cmd);
       summaryEl.textContent =
-        `HQ Lvl ${lvlVal} • ${moneyStr} • ${cmd.influence} Inf • Stand ${cmd.agencyStanding ?? 3}/${maxStand} • Strikes ${cmd.consecutiveFailures || 0}/4 • ${diff}${missionLive ? ' • IN MISSION' : ''}`;
+        `HQ Lvl ${lvlVal} • ${moneyStr} • ${cmd.influence} Inf (Peak ${peakInf}) • Stand ${cmd.agencyStanding ?? 3}/${maxStand} • Strikes ${cmd.consecutiveFailures || 0}/4 • ${diff}${missionLive ? ' • IN MISSION' : ''}`;
     }
   }
 
@@ -259,7 +272,7 @@ function applyCareerPreset(level) {
     }
   }
 
-  syncAgenciesAndRank(cmd);
+  syncAgenciesAndRank(cmd, true);
 
   // Regenerate Dispatch Board tailored to preset up to the HQ tier's maxMissions (4, 5, or 6)
   state.dispatchReports = [];
@@ -384,18 +397,18 @@ export function initDevTools() {
   document.getElementById('dev-inf-add').addEventListener('click', () => {
     const cmd = ensureCommanderForDev();
     cmd.influence = (cmd.influence || 0) + 5;
-    syncAgenciesAndRank(cmd);
+    syncAgenciesAndRank(cmd, false);
     saveGame(false);
     refreshVisibleGameUI();
-    showToast(`DEV: +5 Influence (now ${cmd.influence}).`);
+    showToast(`DEV: +5 Influence (now ${cmd.influence}, Peak ${getEffectivePeakInfluence(cmd)}).`);
   });
   document.getElementById('dev-inf-sub').addEventListener('click', () => {
     const cmd = ensureCommanderForDev();
     cmd.influence = Math.max(0, (cmd.influence || 0) - 5);
-    syncAgenciesAndRank(cmd);
+    syncAgenciesAndRank(cmd, false);
     saveGame(false);
     refreshVisibleGameUI();
-    showToast(`DEV: -5 Influence (now ${cmd.influence}).`);
+    showToast(`DEV: -5 Influence (now ${cmd.influence}, Peak ${getEffectivePeakInfluence(cmd)}).`);
   });
 
   const setStanding = (val) => {
@@ -582,6 +595,15 @@ export function initDevTools() {
   });
 
   document.getElementById('dev-trigger-weather').addEventListener('click', triggerDevWeatherShift);
+  document.getElementById('dev-reset-support').addEventListener('click', () => {
+    if (!isMissionScreenActive() || !state.missionState) return;
+    state.missionState.agencySupportUsed = null;
+    state.missionState.activeSupportEffects = createDefaultSupportEffects();
+    renderSearchScreen();
+    renderAgencySupportModal();
+    renderDevDrawerState();
+    showToast('DEV: Mission agency support reset (1/1 callout available).');
+  });
   document.getElementById('dev-trigger-pullout-injury').addEventListener('click', () => triggerDevPullOut('injury'));
   document.getElementById('dev-trigger-pullout-funny').addEventListener('click', () => triggerDevPullOut('funny'));
 

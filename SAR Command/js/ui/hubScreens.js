@@ -4,6 +4,11 @@ import {
   EQUIPMENT_CATALOG,
   SPECIALIST_TEMPLATES,
   COUNTY_AGENCIES,
+  getAgencyById,
+  getEffectivePeakInfluence,
+  isAgencyTierUnlocked,
+  getUnlockedTierCount,
+  getNextLockedTier,
   getCommanderRank,
   getStaminaTier,
   getCrewCombinedRating,
@@ -985,133 +990,311 @@ export function purchaseHqUpgrade(targetLevel) {
 }
 
 /**
- * Renders the County Services Relations screen with current Influence
- * and standing cards for Police, Fire, EMS, and National Guard.
+ * Renders the HQ County Services screen in 2 clean steps:
+ * - Step 1 (selectedHqAgencyId === null): 4 clickable agency pills with unlock progress & chevron.
+ * - Step 2 (selectedHqAgencyId !== null): Focused 3-tier detail view with "← All Agencies" back button.
  */
 export function renderAgenciesScreen() {
-  if (!state.commanderState.agencies || typeof state.commanderState.agencies !== 'object') {
-    state.commanderState.agencies = {};
-  }
-  const defaultKeys = ['police', 'fire', 'ems', 'nationalGuard'];
-  defaultKeys.forEach((key) => {
-    if (!state.commanderState.agencies[key] || typeof state.commanderState.agencies[key] !== 'object') {
-      state.commanderState.agencies[key] = { influence: 0, priority: false };
-    }
-  });
+  const cmd = state.commanderState;
+  if (!cmd) return;
 
-  const currentInf = state.commanderState.influence || 0;
+  const currentInf = Number(cmd.influence) || 0;
+  const peakInf = getEffectivePeakInfluence(cmd);
+
   const infEl = document.getElementById('agencies-influence');
   if (infEl) infEl.textContent = currentInf;
+  const peakEl = document.getElementById('agencies-peak-influence');
+  if (peakEl) peakEl.textContent = peakInf;
 
   const listEl = document.getElementById('agencies-list');
   if (!listEl) return;
   listEl.innerHTML = '';
 
-  COUNTY_AGENCIES.forEach((def) => {
-    const agencyData = state.commanderState.agencies[def.key];
-    const effectiveInf = Math.max(currentInf, agencyData.influence || 0);
-    const pct = Math.min(100, Math.round((effectiveInf / def.threshold) * 100));
-    const isUnlocked = Boolean(agencyData.priority) || effectiveInf >= def.threshold;
+  const selectedAgency = state.selectedHqAgencyId ? getAgencyById(state.selectedHqAgencyId) : null;
 
-    let badgeText = 'No Standing';
+  // STEP 2: Focused 3-Tier Detail View
+  if (selectedAgency) {
+    const unlockedCnt = getUnlockedTierCount(cmd, selectedAgency);
+    const backRow = document.createElement('div');
+    backRow.className = 'flex items-center justify-between gap-2';
+    backRow.innerHTML = `
+      <button type="button" data-hq-agency-back="true" class="inline-flex items-center gap-1.5 text-xs font-mono-tac font-bold text-slate-200 hover:text-white px-3 py-1.5 rounded-xl bg-slate-800/90 border border-slate-700 active:scale-95">
+        &larr; All Agencies
+      </button>
+      <span class="text-[10px] font-mono-tac font-bold uppercase px-2 py-0.5 rounded-md border ${
+        unlockedCnt >= 3
+          ? 'bg-emerald-950/80 text-emerald-300 border-emerald-600/60'
+          : unlockedCnt > 0
+            ? 'bg-amber-950/75 text-amber-300 border-amber-600/60'
+            : 'bg-slate-800 text-slate-400 border-slate-700'
+      }">${unlockedCnt}/3 Unlocked</span>
+    `;
+    listEl.appendChild(backRow);
+
+    const headerCard = document.createElement('div');
+    headerCard.className = 'bg-[#19212a] border border-slate-700/90 rounded-2xl p-3.5 flex items-center gap-3 shadow-md';
+    headerCard.innerHTML = `
+      <div class="w-10 h-10 rounded-xl bg-[#0f141a] border border-slate-700/80 flex items-center justify-center text-xl shrink-0">${selectedAgency.icon}</div>
+      <div class="min-w-0">
+        <h3 class="text-sm font-extrabold text-white leading-tight">${selectedAgency.name}</h3>
+        <p class="text-[11px] font-mono-tac text-slate-400 mt-0.5">${selectedAgency.role}</p>
+      </div>
+    `;
+    listEl.appendChild(headerCard);
+
+    selectedAgency.tiers.forEach((tier) => {
+      const unlocked = isAgencyTierUnlocked(cmd, tier);
+      const pct = Math.min(100, Math.round((peakInf / Math.max(1, tier.unlockInfluence)) * 100));
+
+      const card = document.createElement('article');
+      card.className = `bg-[#19212a] border ${
+        unlocked ? 'border-emerald-700/70' : 'border-slate-700/80 opacity-90'
+      } rounded-2xl p-3.5 space-y-2.5 shadow-md`;
+      card.innerHTML = `
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="text-[9px] font-mono-tac font-extrabold uppercase px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">Tier ${tier.tier}</span>
+              <h4 class="text-xs font-extrabold text-white leading-tight">${tier.name}</h4>
+            </div>
+          </div>
+          <span class="text-[10px] font-mono-tac font-bold uppercase px-2 py-0.5 rounded-md border shrink-0 ${
+            unlocked
+              ? 'bg-emerald-950/80 text-emerald-300 border-emerald-600/60'
+              : 'bg-slate-800 text-slate-400 border-slate-700'
+          }">
+            ${unlocked ? 'UNLOCKED' : `Locked &mdash; ${tier.unlockInfluence} Inf`}
+          </span>
+        </div>
+
+        <p class="text-xs text-slate-300 leading-relaxed">${tier.description}</p>
+
+        <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-800/90 text-[10px] font-mono-tac">
+          <span class="text-slate-400">Permanent Unlock: <strong class="${unlocked ? 'text-emerald-300' : 'text-slate-200'}">${tier.unlockInfluence} Peak Inf</strong></span>
+          <span class="px-2 py-0.5 rounded-md bg-amber-950/75 border border-amber-600/50 text-amber-300 font-bold">Field Cost: ${tier.influenceCost} Inf</span>
+        </div>
+
+        ${!unlocked ? `
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-[10px] font-mono-tac text-slate-400">
+              <span>Unlock Progress</span>
+              <span class="text-amber-300 font-bold">${peakInf} / ${tier.unlockInfluence} Peak Inf</span>
+            </div>
+            <div class="h-1.5 w-full bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+              <div class="h-full bg-amber-400 rounded-full transition-all" style="width:${pct}%"></div>
+            </div>
+          </div>
+        ` : ''}
+      `;
+      listEl.appendChild(card);
+    });
+    return;
+  }
+
+  // STEP 1: 4 Clickable Agency Overview Pills
+  COUNTY_AGENCIES.forEach((def) => {
+    const unlockedCnt = getUnlockedTierCount(cmd, def);
+    const nextLocked = getNextLockedTier(cmd, def);
+    const pct = nextLocked
+      ? Math.min(100, Math.round((peakInf / Math.max(1, nextLocked.unlockInfluence)) * 100))
+      : 100;
+
     let badgeClass = 'bg-slate-800 text-slate-400 border-slate-700';
     let barClass = 'bg-slate-600';
-    if (isUnlocked) {
-      badgeText = 'Unlocked — Available in Field';
-      badgeClass = 'bg-emerald-950/70 text-emerald-300 border-emerald-700/60';
+    let borderClass = 'border-slate-700/80 hover:border-slate-500';
+    if (unlockedCnt >= 3) {
+      badgeClass = 'bg-emerald-950/80 text-emerald-300 border-emerald-600/70';
       barClass = 'bg-emerald-400';
-    } else if (effectiveInf > 0) {
-      badgeText = 'Building Standing';
-      badgeClass = 'bg-amber-950/70 text-amber-300 border-amber-700/60';
+      borderClass = 'border-emerald-700/65 hover:border-emerald-500/80';
+    } else if (unlockedCnt > 0) {
+      badgeClass = 'bg-amber-950/80 text-amber-300 border-amber-600/60';
       barClass = 'bg-amber-400';
+      borderClass = 'border-amber-700/50 hover:border-amber-500/70';
+    } else if (peakInf > 0) {
+      barClass = 'bg-amber-400/80';
     }
 
-    const card = document.createElement('article');
-    card.className = `bg-[#19212a] border ${isUnlocked ? 'border-emerald-700/60' : 'border-slate-700/80'} rounded-2xl p-3.5 space-y-3 shadow-md`;
-    card.innerHTML = `
-      <div class="flex items-start justify-between gap-2">
-        <div class="min-w-0">
-          <h3 class="text-sm font-extrabold text-white leading-tight">${def.name}</h3>
-          <p class="text-[11px] font-mono-tac text-slate-400 mt-0.5">${def.role}</p>
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.hqAgency = def.id;
+    btn.className = `w-full text-left bg-[#19212a] border ${borderClass} rounded-2xl p-3.5 space-y-2.5 shadow-md active:scale-[0.99] transition cursor-pointer`;
+    btn.innerHTML = `
+      <div class="flex items-center justify-between gap-2.5">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-[#0f141a] border border-slate-700/80 flex items-center justify-center text-lg shrink-0">${def.icon}</div>
+          <div class="min-w-0">
+            <h3 class="text-sm font-extrabold text-white leading-tight truncate">${def.name}</h3>
+            <p class="text-[11px] font-mono-tac text-slate-400 truncate mt-0.5">${def.role}</p>
+          </div>
         </div>
-        <span class="text-[10px] font-mono-tac font-bold px-2 py-0.5 rounded-md border shrink-0 ${badgeClass}">
-          ${badgeText}
-        </span>
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="text-[10px] font-mono-tac font-bold px-2 py-0.5 rounded-md border ${badgeClass}">
+            ${unlockedCnt}/3 Unlocked
+          </span>
+          <span class="text-slate-400 text-lg font-bold leading-none" aria-hidden="true">&rsaquo;</span>
+        </div>
       </div>
 
-      <div class="space-y-1.5">
-        <div class="flex items-center justify-between text-[11px] font-mono-tac">
-          <span class="text-slate-400">Standing Progress</span>
-          <span class="text-amber-300 font-bold">${effectiveInf} / ${def.threshold} Influence</span>
+      <div class="space-y-1">
+        <div class="flex items-center justify-between text-[10px] font-mono-tac">
+          <span class="text-slate-400">${nextLocked ? `Next: Tier ${nextLocked.tier} (${nextLocked.name})` : 'All 3 Tiers Permanently Unlocked'}</span>
+          <span class="${nextLocked ? 'text-amber-300' : 'text-emerald-300'} font-bold shrink-0 ml-2">${nextLocked ? `${peakInf}/${nextLocked.unlockInfluence} Inf` : 'MAX'}</span>
         </div>
-        <div class="h-2 w-full bg-slate-900 rounded-full overflow-hidden border border-slate-800">
+        <div class="h-1.5 w-full bg-slate-900 rounded-full overflow-hidden border border-slate-800">
           <div class="h-full ${barClass} rounded-full transition-all" style="width:${pct}%"></div>
         </div>
       </div>
-
-      <div class="bg-[#11161c] border border-slate-800 rounded-xl p-2.5 space-y-1.5">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-[10px] font-mono-tac uppercase tracking-wider text-slate-300 font-bold">Active Mission Support</span>
-          <span class="text-[9px] font-mono-tac uppercase ${isUnlocked ? 'text-emerald-400 font-bold' : 'text-slate-500'}">${def.cooldownLabel}</span>
-        </div>
-        <p class="text-xs text-slate-400 leading-relaxed">${def.assistance}</p>
-      </div>
     `;
-    listEl.appendChild(card);
+    listEl.appendChild(btn);
   });
 }
 
 /**
- * Renders the Request Agency Support Modal during an active mission.
+ * Renders the Active Search Request Agency Support Modal in 2 clean steps:
+ * - Step 1 (selectedSupportAgencyId === null): 4 clickable agency cards with unlock counts & deployed marker.
+ * - Step 2 (selectedSupportAgencyId !== null): Focused 3-tier detail view with "← All Agencies" & Deploy buttons.
  */
 export function renderAgencySupportModal() {
   if (!state.missionState || !state.commanderState) return;
-  const currentInf = state.commanderState.influence || 0;
+  const cmd = state.commanderState;
+  const currentInf = Number(cmd.influence) || 0;
+  const peakInf = getEffectivePeakInfluence(cmd);
+  const used = state.missionState.agencySupportUsed || null;
+
   const infEl = document.getElementById('agency-support-inf');
   if (infEl) infEl.textContent = `${currentInf} Inf`;
+
+  const bannerEl = document.getElementById('agency-support-status-banner');
+  if (bannerEl) {
+    if (used) {
+      bannerEl.innerHTML = `
+        <div class="bg-emerald-950/60 border border-emerald-600/60 rounded-xl px-3 py-2 text-[11px] font-mono-tac">
+          <div class="font-extrabold text-emerald-300 uppercase tracking-wide">SUPPORT DEPLOYED: ${used.agencyName} &mdash; ${used.tierName} (-${used.influenceCost} Inf)</div>
+          <div class="text-[10px] text-slate-300 mt-0.5">1 callout per mission limit reached.</div>
+        </div>
+      `;
+    } else {
+      bannerEl.innerHTML = `
+        <div class="bg-amber-950/40 border border-amber-600/45 rounded-xl px-3 py-2 text-[11px] font-mono-tac flex items-center justify-between gap-2">
+          <span class="font-bold text-amber-200">1 Support Callout Available This Mission</span>
+          <span class="text-[10px] text-slate-400 shrink-0">Peak: ${peakInf} Inf</span>
+        </div>
+      `;
+    }
+  }
 
   const listEl = document.getElementById('agency-support-list');
   if (!listEl) return;
   listEl.innerHTML = '';
 
-  const deployedMap = state.missionState.agencySupport || {};
+  const selectedAgency = state.selectedSupportAgencyId ? getAgencyById(state.selectedSupportAgencyId) : null;
 
+  // STEP 2: Focused 3-Tier Detail View inside Support Modal
+  if (selectedAgency) {
+    const unlockedCnt = getUnlockedTierCount(cmd, selectedAgency);
+    const topRow = document.createElement('div');
+    topRow.className = 'flex items-center justify-between gap-2';
+    topRow.innerHTML = `
+      <button type="button" data-support-agency-back="true" class="inline-flex items-center gap-1.5 text-xs font-mono-tac font-bold text-slate-200 hover:text-white px-2.5 py-1.5 rounded-lg bg-slate-800 border border-slate-700 active:scale-95">
+        &larr; All Agencies
+      </button>
+      <div class="flex items-center gap-1.5 min-w-0">
+        <span class="text-base shrink-0">${selectedAgency.icon}</span>
+        <span class="text-xs font-extrabold text-white truncate">${selectedAgency.name}</span>
+        <span class="text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300 shrink-0">${unlockedCnt}/3</span>
+      </div>
+    `;
+    listEl.appendChild(topRow);
+
+    selectedAgency.tiers.forEach((tier) => {
+      const unlocked = isAgencyTierUnlocked(cmd, tier);
+      const isThisDeployed = Boolean(used && used.tierId === tier.id);
+      const affordable = currentInf >= tier.influenceCost;
+
+      let borderCls = 'border-slate-800';
+      let statusBadge = '';
+      let actionBtnHtml = '';
+
+      if (!unlocked) {
+        statusBadge = `<span class="text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700 shrink-0">Locked</span>`;
+        actionBtnHtml = `<button type="button" disabled class="btn-secondary w-full py-2 rounded-xl text-[11px] font-mono-tac uppercase tracking-wider text-slate-400 opacity-70 cursor-not-allowed">Unlock at ${tier.unlockInfluence} Inf</button>`;
+      } else if (used) {
+        if (isThisDeployed) {
+          borderCls = 'border-emerald-600/75';
+          statusBadge = `<span class="text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-600/60 shrink-0">Active &#10003;</span>`;
+          actionBtnHtml = `<button type="button" disabled class="w-full py-2 rounded-xl text-[11px] font-mono-tac font-bold uppercase tracking-wider bg-emerald-950/80 border border-emerald-600/60 text-emerald-300 cursor-default">Deployed &#10003;</button>`;
+        } else {
+          statusBadge = `<span class="text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700 shrink-0">Unlocked</span>`;
+          actionBtnHtml = `<button type="button" disabled class="btn-secondary w-full py-2 rounded-xl text-[11px] font-mono-tac uppercase tracking-wider text-slate-400 opacity-65 cursor-not-allowed">Mission Limit Used</button>`;
+        }
+      } else if (affordable) {
+        borderCls = 'border-amber-500/65';
+        statusBadge = `<span class="text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-600/60 shrink-0">Ready</span>`;
+        actionBtnHtml = `<button type="button" data-deploy-agency="${selectedAgency.id}" data-deploy-tier="${tier.id}" class="btn-primary w-full py-2 rounded-xl text-xs font-extrabold uppercase tracking-wider">Deploy (-${tier.influenceCost} Inf)</button>`;
+      } else {
+        borderCls = 'border-rose-800/60';
+        statusBadge = `<span class="text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-950/70 text-emerald-300 border border-emerald-700/60 shrink-0">Unlocked</span>`;
+        actionBtnHtml = `<button type="button" disabled class="w-full py-2 rounded-xl text-[11px] font-mono-tac font-bold uppercase tracking-wider bg-rose-950/50 border border-rose-800/70 text-rose-300 opacity-85 cursor-not-allowed">Need ${tier.influenceCost} Inf</button>`;
+      }
+
+      const card = document.createElement('article');
+      card.className = `bg-[#11161c] border ${borderCls} rounded-xl p-3 space-y-2 ${!unlocked ? 'opacity-70' : ''}`;
+      card.innerHTML = `
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="text-[9px] font-mono-tac font-extrabold uppercase px-1.5 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">T${tier.tier}</span>
+              <h4 class="text-xs font-extrabold text-white leading-tight">${tier.name}</h4>
+            </div>
+          </div>
+          ${statusBadge}
+        </div>
+        <p class="text-[11px] text-slate-300 leading-snug">${tier.description}</p>
+        ${actionBtnHtml}
+      `;
+      listEl.appendChild(card);
+    });
+    return;
+  }
+
+  // STEP 1: 4 Clickable Agency Overview Cards inside Support Modal
   COUNTY_AGENCIES.forEach((def) => {
-    const agencyData = state.commanderState.agencies?.[def.key];
-    const effectiveInf = Math.max(currentInf, agencyData?.influence || 0);
-    const isUnlocked = Boolean(agencyData?.priority) || effectiveInf >= def.threshold;
-    const isDeployed = Boolean(deployedMap[def.key]);
+    const unlockedCnt = getUnlockedTierCount(cmd, def);
+    const isAgencyUsed = Boolean(used && used.agencyId === def.id);
+    const hasAffordableTier = !used && def.tiers.some(
+      (t) => isAgencyTierUnlocked(cmd, t) && currentInf >= t.influenceCost
+    );
 
-    let statusBadge = '';
-    let btnHtml = '';
-    let borderCls = 'border-slate-800';
-
-    if (isDeployed) {
-      borderCls = 'border-emerald-700/60';
-      statusBadge = `<span class="text-[10px] font-mono-tac font-bold uppercase px-2 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-700/60 shrink-0">Deployed &#10003;</span>`;
-      btnHtml = `<button type="button" disabled class="btn-secondary w-full py-2 rounded-xl text-[11px] font-mono-tac uppercase tracking-wider text-emerald-400">Active / Used This Mission</button>`;
-    } else if (isUnlocked) {
-      borderCls = 'border-amber-500/60';
-      statusBadge = `<span class="text-[10px] font-mono-tac font-bold uppercase px-2 py-0.5 rounded bg-amber-950/80 text-amber-300 border border-amber-600/60 shrink-0">Ready</span>`;
-      btnHtml = `<button type="button" data-deploy-agency="${def.key}" class="btn-primary w-full py-2 rounded-xl text-xs uppercase tracking-wider">Request ${def.name} Support</button>`;
-    } else {
-      statusBadge = `<span class="text-[10px] font-mono-tac font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700 shrink-0">Locked (${effectiveInf}/${def.threshold} Inf)</span>`;
-      btnHtml = `<button type="button" disabled class="btn-secondary w-full py-2 rounded-xl text-[11px] font-mono-tac uppercase tracking-wider">Requires ${def.threshold} Influence</button>`;
+    let borderCls = 'border-slate-700/80 hover:border-slate-500';
+    let badgeHtml = `<span class="text-[10px] font-mono-tac font-bold px-2 py-0.5 rounded-md border bg-slate-800 text-slate-400 border-slate-700">${unlockedCnt}/3 Unlocked</span>`;
+    if (isAgencyUsed) {
+      borderCls = 'border-emerald-600/75 hover:border-emerald-500';
+      badgeHtml = `<span class="text-[10px] font-mono-tac font-bold uppercase px-2 py-0.5 rounded-md border bg-emerald-950/85 text-emerald-300 border-emerald-600/70">Deployed &#10003;</span>`;
+    } else if (hasAffordableTier) {
+      borderCls = 'border-amber-500/60 hover:border-amber-400';
+      badgeHtml = `<span class="text-[10px] font-mono-tac font-bold px-2 py-0.5 rounded-md border bg-amber-950/80 text-amber-300 border-amber-600/60">${unlockedCnt}/3 Unlocked</span>`;
+    } else if (unlockedCnt > 0) {
+      borderCls = 'border-slate-700 hover:border-slate-500';
+      badgeHtml = `<span class="text-[10px] font-mono-tac font-bold px-2 py-0.5 rounded-md border bg-emerald-950/60 text-emerald-300 border-emerald-700/60">${unlockedCnt}/3 Unlocked</span>`;
     }
 
-    const card = document.createElement('article');
-    card.className = `bg-[#11161c] border ${borderCls} rounded-xl p-3 space-y-2 ${!isUnlocked && !isDeployed ? 'opacity-70' : ''}`;
-    card.innerHTML = `
-      <div class="flex items-start justify-between gap-2">
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.dataset.supportAgency = def.id;
+    btn.className = `w-full text-left bg-[#11161c] border ${borderCls} rounded-xl p-3 flex items-center justify-between gap-2.5 active:scale-[0.99] transition cursor-pointer`;
+    btn.innerHTML = `
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-9 h-9 rounded-lg bg-[#0c1117] border border-slate-800 flex items-center justify-center text-lg shrink-0">${def.icon}</div>
         <div class="min-w-0">
-          <h4 class="text-xs font-extrabold text-white leading-tight">${def.name}</h4>
-          <p class="text-[10px] font-mono-tac text-slate-400">${def.role}</p>
+          <h4 class="text-xs font-extrabold text-white leading-tight truncate">${def.name}</h4>
+          <p class="text-[10px] font-mono-tac text-slate-400 truncate mt-0.5">${isAgencyUsed ? used.tierName : def.role}</p>
         </div>
-        ${statusBadge}
       </div>
-      <p class="text-[11px] text-slate-300 leading-snug">${def.abilityShort}</p>
-      ${btnHtml}
+      <div class="flex items-center gap-1.5 shrink-0">
+        ${badgeHtml}
+        <span class="text-slate-400 text-base font-bold leading-none" aria-hidden="true">&rsaquo;</span>
+      </div>
     `;
-    listEl.appendChild(card);
+    listEl.appendChild(btn);
   });
 }

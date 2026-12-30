@@ -12,6 +12,7 @@ import {
   state,
   saveGame,
   clearSavedGame,
+  syncPeakInfluence,
   getMaxDispatchMissions,
   generateIncidentReport,
   populateDispatchBoard
@@ -282,17 +283,19 @@ export function endMission(outcomeOrBool, reason) {
   }
 
   cmd.rank = getCommanderRank(stationLvl).title;
+  const peakInf = syncPeakInfluence(cmd);
   if (cmd.agencies && typeof cmd.agencies === 'object') {
     COUNTY_AGENCIES.forEach((def) => {
-      if (!cmd.agencies[def.key]) {
-        cmd.agencies[def.key] = { influence: 0, priority: false };
+      if (!cmd.agencies[def.id]) {
+        cmd.agencies[def.id] = { influence: 0, priority: false };
       }
-      cmd.agencies[def.key].influence = Math.max(
-        cmd.agencies[def.key].influence || 0,
-        cmd.influence
+      cmd.agencies[def.id].influence = Math.max(
+        cmd.agencies[def.id].influence || 0,
+        peakInf
       );
-      if (cmd.influence >= def.threshold) {
-        cmd.agencies[def.key].priority = true;
+      const tier1Min = def.tiers?.[0]?.unlockInfluence ?? 0;
+      if (peakInf >= tier1Min) {
+        cmd.agencies[def.id].priority = true;
       }
     });
   }

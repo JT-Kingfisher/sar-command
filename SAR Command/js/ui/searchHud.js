@@ -59,6 +59,20 @@ export function renderSearchScreen() {
   const displayRemaining = urgentActive ? urgentActive.remaining : state.missionState.minutesRemaining;
   const displayTotal = urgentActive ? urgentActive.total : Math.max(1, state.missionState.maxMinutes);
 
+  const supportBtn = document.getElementById('btn-search-support');
+  if (supportBtn) {
+    const usedSupport = state.missionState.agencySupportUsed;
+    if (usedSupport) {
+      supportBtn.textContent = 'Support ✓';
+      supportBtn.title = `Deployed: ${usedSupport.agencyName} — ${usedSupport.tierName}`;
+      supportBtn.className = 'px-2 py-2 rounded-lg bg-emerald-950/75 border border-emerald-500/65 text-[11px] font-bold text-emerald-300 active:scale-95';
+    } else {
+      supportBtn.textContent = 'Support';
+      supportBtn.title = 'Request County Agency Support (1 per mission)';
+      supportBtn.className = 'px-2 py-2 rounded-lg bg-amber-950/70 border border-amber-500/60 text-[11px] font-bold text-amber-300 active:scale-95';
+    }
+  }
+
   if (isMulti) {
     const rescuedCnt = patients.filter((p) => p.status === 'rescued').length;
     document.getElementById('search-event-title').textContent = `${rep.type} (${rescuedCnt}/${patients.length} Saved)`;

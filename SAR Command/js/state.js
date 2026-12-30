@@ -15,6 +15,7 @@ import {
   getStaminaTier,
   getFieldGearLevel,
   normalizeFieldGearId,
+  getEffectivePeakInfluence,
   randInt,
   pick,
   generatePersonName,
@@ -45,8 +46,21 @@ export const state = {
   holdRequestedInBatch: false,
   selectedReportId: null,
   inspectedTileId: null,
+  selectedHqAgencyId: null,
+  selectedSupportAgencyId: null,
   devRevealPatients: false
 };
+
+/**
+ * Keeps commanderState.peakInfluence monotonically >= current influence so
+ * permanent County Services tier unlocks never re-lock when Influence is spent.
+ */
+export function syncPeakInfluence(cmd = state.commanderState) {
+  if (!cmd) return 0;
+  const peak = getEffectivePeakInfluence(cmd);
+  cmd.peakInfluence = peak;
+  return peak;
+}
 
 let toastNotifier = null;
 
@@ -135,6 +149,7 @@ export function createNewCommanderState(commanderName, townName, difficulty = 'e
     rank: getCommanderRank(0).title,
     money: 0,
     influence: startInfluence,
+    peakInfluence: startInfluence,
     agencyStanding: CONFIG.AGENCY_STANDING_START ?? 3,
     victoryAchieved: false,
     consecutiveFailures: 0,
@@ -178,7 +193,7 @@ export function createNewCommanderState(commanderName, townName, difficulty = 'e
       police: { influence: startInfluence, priority: false },
       fire: { influence: startInfluence, priority: false },
       ems: { influence: startInfluence, priority: false },
-      nationalGuard: { influence: startInfluence, priority: false }
+      guard: { influence: startInfluence, priority: false }
     }
   };
 }
@@ -623,6 +638,7 @@ export function topUpDispatchBoard() {
    ======================================================= */
 export function saveGame(showFeedback = false) {
   if (!state.commanderState) return;
+  syncPeakInfluence(state.commanderState);
   try {
     localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify(state.commanderState));
     if (showFeedback && typeof toastNotifier === 'function') toastNotifier('Progress saved to device.');
@@ -745,17 +761,32 @@ export function loadSavedGame() {
     if (!parsed.agencies || typeof parsed.agencies !== 'object') {
       parsed.agencies = {};
     }
+    // Preserve highest historical Influence from legacy agency records as well as current/saved peakInfluence
+    let historicalPeak = Math.max(
+      Number.isFinite(Number(parsed.peakInfluence)) ? Math.max(0, Math.round(Number(parsed.peakInfluence))) : 0,
+      parsed.influence
+    );
+    Object.values(parsed.agencies).forEach((entry) => {
+      if (entry && typeof entry === 'object' && Number.isFinite(Number(entry.influence))) {
+        historicalPeak = Math.max(historicalPeak, Math.round(Number(entry.influence)));
+      }
+    });
+    parsed.peakInfluence = historicalPeak;
+    if (parsed.agencies.nationalGuard && !parsed.agencies.guard) {
+      parsed.agencies.guard = parsed.agencies.nationalGuard;
+    }
+    delete parsed.agencies.nationalGuard;
     COUNTY_AGENCIES.forEach((def) => {
-      const existing = parsed.agencies[def.key];
+      const existing = parsed.agencies[def.id];
+      const tier1Min = def.tiers?.[0]?.unlockInfluence ?? 0;
       if (!existing || typeof existing !== 'object') {
-        parsed.agencies[def.key] = {
-          influence: parsed.influence,
-          priority: parsed.influence >= def.threshold
+        parsed.agencies[def.id] = {
+          influence: parsed.peakInfluence,
+          priority: parsed.peakInfluence >= tier1Min
         };
       } else {
-        const effInf = Math.max(parsed.influence, Number(existing.influence) || 0);
-        existing.influence = effInf;
-        existing.priority = Boolean(existing.priority) || effInf >= def.threshold;
+        existing.influence = Math.max(parsed.peakInfluence, Number(existing.influence) || 0);
+        existing.priority = Boolean(existing.priority) || parsed.peakInfluence >= tier1Min;
       }
     });
 

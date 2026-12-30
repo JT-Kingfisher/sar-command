@@ -496,45 +496,193 @@ export const WEATHER_TYPES = [
   }
 ];
 
-// County Services Agencies & Active Field Support Abilities
+// County Services Agencies & 3-Tier Tactical Field Support
 export const COUNTY_AGENCIES = [
   {
+    id: 'police',
     key: 'police',
-    name: 'Police',
-    threshold: 5,
-    cooldownLabel: 'Once / Mission',
-    role: 'Trailhead & Perimeter Containment',
-    abilityShort: '+3 Intel (recalculates lead) & -50% remaining HQ → TH transit.',
-    assistance: 'Boosts mission Intel (+3 Intel, recalculates assumed quadrant) and cuts remaining HQ-to-Trailhead transit time in half.'
+    icon: '🚓',
+    name: 'County Police',
+    role: 'Perimeter, Intel & K-9 Tracking',
+    accent: 'sky',
+    tiers: [
+      {
+        tier: 1,
+        id: 'police_t1',
+        name: 'Trailhead BOLO & Cell Ping',
+        unlockInfluence: 4,
+        influenceCost: 1,
+        shortSummary: '+2 Intel & updates Assumed Quadrant.',
+        description: 'Immediately grants +2 Intel (clamped 0–10) via cell-tower triangulation and updates the Assumed Quadrant.'
+      },
+      {
+        tier: 2,
+        id: 'police_t2',
+        name: 'Deputy Perimeter Sweep',
+        unlockInfluence: 10,
+        influenceCost: 2,
+        shortSummary: '+2 Intel & clears 1 Trail/Meadow sector.',
+        description: 'Immediately grants +2 Intel and auto-clears 1 uncleared non-patient Trail or Meadow quadrant (fallback: any uncleared empty quadrant).'
+      },
+      {
+        tier: 3,
+        id: 'police_t3',
+        name: 'K-9 Scent Unit',
+        unlockInfluence: 18,
+        influenceCost: 4,
+        shortSummary: '+4 Intel & +15% Search Speed (all terrain).',
+        description: 'Immediately grants +4 Intel and deploys scent-tracking teams for +15% Search Speed across all terrain for the rest of the mission.'
+      }
+    ]
   },
   {
+    id: 'fire',
     key: 'fire',
-    name: 'Fire',
-    threshold: 10,
-    cooldownLabel: 'Once / Mission',
-    role: 'Wildfire & Heavy Terrain Support',
-    abilityShort: '-50% crew injury risk on Fire, Ridge & Timber quadrants.',
-    assistance: 'Deploys brush crews and technical rope teams to reduce crew injury risk by 50% on Fire, Ridge, and Timber quadrants for the rest of the mission.'
+    icon: '🚒',
+    name: 'County Fire',
+    role: 'Hazard Mitigation & Technical Rescue',
+    accent: 'rose',
+    tiers: [
+      {
+        tier: 1,
+        id: 'fire_t1',
+        name: 'Hazard Safety Detail',
+        unlockInfluence: 6,
+        influenceCost: 2,
+        shortSummary: '-35% injury risk on Fire, Ridge & Timber.',
+        description: 'Reduces crew injury risk by 35% on Fire, Ridge, and Timber quadrants for the rest of the mission.'
+      },
+      {
+        tier: 2,
+        id: 'fire_t2',
+        name: 'Engine & Trail Clearing',
+        unlockInfluence: 14,
+        influenceCost: 3,
+        shortSummary: '-50% risk (Fire/Ridge/Timber) & -15% off-trail travel.',
+        description: 'Reduces crew injury risk by 50% on Fire, Ridge, and Timber quadrants and cuts off-trail travel time by 15% across all non-trail terrain for the rest of the mission.'
+      },
+      {
+        tier: 3,
+        id: 'fire_t3',
+        name: 'Heavy Technical Rescue',
+        unlockInfluence: 22,
+        influenceCost: 5,
+        shortSummary: '-65% harsh-terrain risk & -25% stamina drain.',
+        description: 'Reduces crew injury risk by 65% on all harsh terrain (Fire, Ridge, Timber, River, Cave) and reduces travel & search stamina drain by 25% for the rest of the mission.'
+      }
+    ]
   },
   {
+    id: 'ems',
     key: 'ems',
-    name: 'EMS',
-    threshold: 15,
-    cooldownLabel: 'Once / Mission',
-    role: 'Trauma Stabilization & Medevac',
-    abilityShort: 'Stabilizes missing & extracting patients (+3h Search & Extraction timers).',
-    assistance: 'Stages paramedics to stabilize all missing and located/extracting patients, extending both Search and Extraction timers by +3h.'
+    icon: '🚑',
+    name: 'County EMS',
+    role: 'Medical Stabilization & Field Rehab',
+    accent: 'emerald',
+    tiers: [
+      {
+        tier: 1,
+        id: 'ems_t1',
+        name: 'Remote Medical Relay',
+        unlockInfluence: 8,
+        influenceCost: 2,
+        shortSummary: '+1h 30m to active Search & Extraction timers.',
+        description: 'Adds +1h 30m (+90m) to all active patients\' Search and Extraction timers.'
+      },
+      {
+        tier: 2,
+        id: 'ems_t2',
+        name: 'Trailhead Rehab & Medics',
+        unlockInfluence: 16,
+        influenceCost: 3,
+        shortSummary: '+3h 00m timers & +2 Stamina to active crew.',
+        description: 'Adds +3h 00m (+180m) to all active patients\' Search and Extraction timers and restores +2 Stamina (up to max) to all active non-sidelined crew.'
+      },
+      {
+        tier: 3,
+        id: 'ems_t3',
+        name: 'Flight Paramedic Unit',
+        unlockInfluence: 24,
+        influenceCost: 5,
+        shortSummary: '+4h 30m timers & -50% carry travel slowdown.',
+        description: 'Adds +4h 30m (+270m) to all active patients\' Search and Extraction timers and halves patient carry travel slowdown (-50% carry penalty) for the rest of the mission.'
+      }
+    ]
   },
   {
-    key: 'nationalGuard',
+    id: 'guard',
+    key: 'guard',
+    icon: '🚁',
     name: 'National Guard',
-    threshold: 22,
-    cooldownLabel: 'Once / Mission',
-    role: 'Aerial Search & Regional Airlift',
-    abilityShort: 'Thermal heli sweep clears 3–5 empty quads & narrows sector (+2 Intel).',
-    assistance: 'Runs an aerial helicopter thermal sweep that instantly clears 3–5 empty quadrants and narrows down the patient\'s sector (+2 Intel).'
+    role: 'Aerial Recon & Blackhawk Airlift',
+    accent: 'amber',
+    tiers: [
+      {
+        tier: 1,
+        id: 'guard_t1',
+        name: 'Recon Overflight',
+        unlockInfluence: 14,
+        influenceCost: 3,
+        shortSummary: 'Instantly clears 2 empty quadrants.',
+        description: 'Runs a fast reconnaissance overflight that instantly clears 2 uncleared non-patient quadrants.'
+      },
+      {
+        tier: 2,
+        id: 'guard_t2',
+        name: 'FLIR Thermal Sweep',
+        unlockInfluence: 22,
+        influenceCost: 5,
+        shortSummary: 'Clears 4 empty quadrants & grants +2 Intel.',
+        description: 'Runs a FLIR thermal helicopter sweep that instantly clears 4 uncleared non-patient quadrants and grants +2 Intel.'
+      },
+      {
+        tier: 3,
+        id: 'guard_t3',
+        name: 'Blackhawk Air Wing',
+        unlockInfluence: 30,
+        influenceCost: 8,
+        shortSummary: 'Airlifts urgent located patient OR clears 6 quads +3 Intel.',
+        description: 'If any patient is Located or Extracting, immediately airlifts the most urgent one straight to Rescued (returning carriers to Ready); otherwise instantly clears 6 empty quadrants and grants +3 Intel.'
+      }
+    ]
   }
 ];
+
+export function normalizeAgencyId(agencyId) {
+  return agencyId === 'nationalGuard' ? 'guard' : agencyId;
+}
+
+export function getAgencyById(agencyId) {
+  const norm = normalizeAgencyId(agencyId);
+  return COUNTY_AGENCIES.find((a) => a.id === norm) || null;
+}
+
+export function getAgencyTier(agencyId, tierId) {
+  const agency = getAgencyById(agencyId);
+  if (!agency || !Array.isArray(agency.tiers)) return null;
+  return agency.tiers.find((t) => t.id === tierId) || null;
+}
+
+export function getEffectivePeakInfluence(cmd) {
+  const cur = Number.isFinite(Number(cmd?.influence)) ? Math.max(0, Math.round(Number(cmd.influence))) : 0;
+  const peak = Number.isFinite(Number(cmd?.peakInfluence)) ? Math.max(0, Math.round(Number(cmd.peakInfluence))) : 0;
+  return Math.max(cur, peak);
+}
+
+export function isAgencyTierUnlocked(cmd, tier) {
+  if (!tier) return false;
+  return getEffectivePeakInfluence(cmd) >= (Number(tier.unlockInfluence) || 0);
+}
+
+export function getUnlockedTierCount(cmd, agency) {
+  if (!agency || !Array.isArray(agency.tiers)) return 0;
+  return agency.tiers.filter((t) => isAgencyTierUnlocked(cmd, t)).length;
+}
+
+export function getNextLockedTier(cmd, agency) {
+  if (!agency || !Array.isArray(agency.tiers)) return null;
+  return agency.tiers.find((t) => !isAgencyTierUnlocked(cmd, t)) || null;
+}
 
 /* =======================================================
    2. PROCEDURAL GENERATION DATA POOLS
