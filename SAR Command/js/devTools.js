@@ -313,20 +313,47 @@ function triggerDevWeatherShift() {
   if (!isMissionScreenActive()) return;
   stopExecutionLoop();
 
-  const curWx = state.missionState.currentWeather || WEATHER_TYPES[0];
-  let nextWx = state.missionState.forecastWeather;
+  const ms = state.missionState;
+  const curWx = ms.currentWeather || WEATHER_TYPES[0];
+  const schedule = Array.isArray(ms.weatherSchedule) ? ms.weatherSchedule : [];
+  const nextIdx = Number(ms.weatherShiftIndex) || 0;
+
+  let nextWx = null;
+  if (nextIdx < schedule.length) {
+    const shift = schedule[nextIdx];
+    nextWx = shift.weather || WEATHER_TYPES.find((w) => w.id === shift.weatherKey) || null;
+    ms.weatherShiftIndex = nextIdx + 1;
+  }
   if (!nextWx || nextWx.id === curWx.id) {
     const pool = WEATHER_TYPES.filter((w) => w.id !== curWx.id);
     nextWx = pick(pool.length ? pool : WEATHER_TYPES);
   }
-  state.missionState.currentWeather = nextWx;
-  state.missionState.weatherShifted = true;
-  const followPool = WEATHER_TYPES.filter((w) => w.id !== nextWx.id);
-  state.missionState.forecastWeather = pick(followPool.length ? followPool : WEATHER_TYPES);
+
+  ms.currentWeather = nextWx;
+  ms.weatherShifted = true;
+  if (!Array.isArray(ms.weatherHistory)) {
+    ms.weatherHistory = [curWx.id, nextWx.id];
+  } else {
+    ms.weatherHistory.push(nextWx.id);
+  }
+
+  const upcomingShift = schedule[ms.weatherShiftIndex] || null;
+  ms.forecastWeather = upcomingShift
+    ? (upcomingShift.weather || WEATHER_TYPES.find((w) => w.id === upcomingShift.weatherKey) || null)
+    : null;
+  ms.weatherShiftMinute = upcomingShift ? upcomingShift.minute : null;
+
+  if (ms.telemetry) {
+    ms.telemetry.weatherEnd = nextWx.name;
+    if (!Array.isArray(ms.telemetry.weatherHistory)) {
+      ms.telemetry.weatherHistory = [ms.telemetry.weatherStart || curWx.name];
+    }
+    ms.telemetry.weatherHistory.push(nextWx.name);
+  }
 
   const logMsg = `WEATHER SHIFT: ${nextWx.name} moved in (${nextWx.effectText}).`;
   appendMissionRadioLog(logMsg);
-  const wxAlert = generateWeatherAlert(nextWx, state.missionState.report?.location);
+  const wxAlert = generateWeatherAlert(nextWx, ms.report?.location);
 
   closeDevDrawer();
   renderSearchScreen();

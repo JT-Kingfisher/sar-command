@@ -115,6 +115,9 @@ function resolveReportData(mode = 'auto') {
         intelStart: tel.intelStart ?? (rep.intel || 0),
         weatherStart: tel.weatherStart || ms.currentWeather?.name || 'Clear Skies',
         weatherEnd: tel.weatherEnd || ms.currentWeather?.name || 'Clear Skies',
+        weatherHistory: Array.isArray(tel.weatherHistory) && tel.weatherHistory.length > 0
+          ? [...tel.weatherHistory]
+          : [tel.weatherStart || ms.currentWeather?.name || 'Clear Skies'],
         restsTaken: tel.restsTaken || 0,
         pullOutsFunny: tel.pullOutsFunny || 0,
         injuries: tel.injuries || 0,
@@ -192,13 +195,22 @@ export function buildPlaytestReport(mode = 'auto') {
     ? String(document.getElementById('debrief-ic-notes')?.value ?? '').trim()
     : '';
 
+  const wxHist = Array.isArray(t.weatherHistory) && t.weatherHistory.length > 0
+    ? t.weatherHistory
+    : (t.weatherStart && t.weatherEnd && t.weatherStart !== t.weatherEnd
+        ? [t.weatherStart, t.weatherEnd]
+        : [t.weatherStart || 'Clear Skies']);
+  const weatherSummaryLine = wxHist.length <= 1
+    ? `${wxHist[0]} (Steady)`
+    : wxHist.join(' → ');
+
   const lines = [
     `=== SAR COMMAND PLAYTEST REPORT (${PLAYTEST_VERSION}) ===`,
     `Commander: ${c.commanderName} | Town: ${c.townName} | Difficulty: ${c.difficulty} | HQ Lvl: ${c.hqLevel}`,
     `Standing: ${c.agencyStanding}/${standMax} (Delta: ${deltaStr}) | Strikes: ${c.strikes}/${c.maxStrikes} | Funds: ${formatMoney(c.money)} | Inf: ${c.influence}`,
     `Mission: ${r.type} (${r.gridSize}x${r.gridSize}, ${dayNight}) | Location: ${r.location}`,
     `Back-to-Back Callout: ${backToBackText}`,
-    `Weather: ${t.weatherStart} → ${t.weatherEnd} | Intel Start→End: ${t.intelStart}/10 → ${snap.intelEnd}/10`,
+    `Weather: ${weatherSummaryLine} | Intel Start→End: ${t.intelStart}/10 → ${snap.intelEnd}/10`,
     `Outcome: ${snap.outcomeLabel} | Elapsed: ${formatDuration(snap.minutesElapsed)} | Search Limit: ${formatSearchLimitHours(r.maxMinutes)}`,
     'Patients:',
     ...patientLines,

@@ -2,6 +2,7 @@ import {
   CONFIG,
   COMMANDER_RANKS,
   HQ_TIERS,
+  HQ_DIFFICULTY_WEIGHTS,
   SPECIALIST_TEMPLATES,
   COUNTY_AGENCIES,
   LOCATION_NAMES,
@@ -361,12 +362,13 @@ export function generateVolunteerCandidates() {
 }
 
 /**
- * Returns true when the player is still on their first-mission tutorial dispatch cycle.
+ * Returns true when the player is still on their first-mission tutorial dispatch cycle at HQ Level 0.
+ * Upgrading to HQ Level 1+ immediately unlocks normal weighted dispatch generation.
  */
 export function isFirstMissionTutorialActive() {
   const cmd = state.commanderState;
   if (!cmd) return false;
-  return !cmd.firstMissionDone && (cmd.missionsCompleted || 0) === 0 && (cmd.missionsFailed || 0) === 0;
+  return getStationLevel(cmd) === 0 && !cmd.firstMissionDone && (cmd.missionsCompleted || 0) === 0 && (cmd.missionsFailed || 0) === 0;
 }
 
 const WORLD_MAP_HQ_ANCHOR = { x: 0.48, y: 0.84 };
@@ -511,21 +513,30 @@ export function generateIncidentReport(templateOverride = null, existingReports 
   if (!tpl) {
     if (isTutorialMode) {
       tpl = pick(TUTORIAL_EVENT_TEMPLATES);
-    } else if (hqLevel === 0) {
-      // HQ Level 0 (Canvas Command Tent): strictly Low / Easy local calls only
-      const lowLocalPool = EVENT_TEMPLATES.filter((t) => !t.isRegional && t.urgency === 'low');
-      tpl = pick(lowLocalPool.length > 0 ? lowLocalPool : TUTORIAL_EVENT_TEMPLATES);
     } else {
       const currentInf = state.commanderState?.influence || 0;
-      const standardPool = EVENT_TEMPLATES.filter((t) => !t.isRegional);
       const regionalAllowed = hqLevel >= (CONFIG.REGIONAL_UNLOCK_HQ_LEVEL ?? 3);
-      const regionalPool = regionalAllowed
-        ? EVENT_TEMPLATES.filter((t) => t.isRegional && currentInf >= (t.minInfluence || 0))
-        : [];
+      const eligibleTemplates = EVENT_TEMPLATES.filter(
+        (t) => !t.isRegional || (regionalAllowed && currentInf >= (t.minInfluence || 0))
+      );
 
-      tpl = (regionalPool.length > 0 && Math.random() < 0.45)
-        ? pick(regionalPool)
-        : pick(standardPool);
+      const clampedHq = Math.max(0, Math.min(4, Math.floor(hqLevel)));
+      const weights = HQ_DIFFICULTY_WEIGHTS[clampedHq] || HQ_DIFFICULTY_WEIGHTS[0];
+      let targetUrgency = options.forceUrgency || null;
+      if (!targetUrgency) {
+        const roll = Math.random();
+        targetUrgency = roll < weights.easy
+          ? 'low'
+          : roll < (weights.easy + weights.medium)
+            ? 'medium'
+            : 'high';
+      }
+
+      const bandPool = eligibleTemplates.filter((t) => t.urgency === targetUrgency);
+      const fallbackPool = bandPool.length > 0
+        ? bandPool
+        : (eligibleTemplates.length > 0 ? eligibleTemplates : TUTORIAL_EVENT_TEMPLATES);
+      tpl = pick(fallbackPool);
     }
   }
 
@@ -662,6 +673,20 @@ export function populateDispatchBoard() {
   }
   for (let i = 0; i < targetCount; i++) {
     state.dispatchReports.push(generateIncidentReport(null, state.dispatchReports));
+  }
+
+  // Safeguard for HQ Level 1+: never leave a freshly generated board with 100% Easy calls
+  const hqLevel = getStationLevel();
+  if (hqLevel >= 1 && state.dispatchReports.length > 0 && state.dispatchReports.every((r) => r && r.urgency === 'low')) {
+    const clampedHq = Math.max(0, Math.min(4, Math.floor(hqLevel)));
+    const w = HQ_DIFFICULTY_WEIGHTS[clampedHq] || HQ_DIFFICULTY_WEIGHTS[1];
+    const nonEasyTotal = (w.medium || 0) + (w.hard || 0);
+    if (nonEasyTotal > 0) {
+      const pickUrgency = Math.random() < ((w.medium || 0) / nonEasyTotal) ? 'medium' : 'high';
+      const replaceIdx = Math.floor(Math.random() * state.dispatchReports.length);
+      const peers = state.dispatchReports.filter((_, idx) => idx !== replaceIdx);
+      state.dispatchReports[replaceIdx] = generateIncidentReport(null, peers, { forceUrgency: pickUrgency });
+    }
   }
 }
 

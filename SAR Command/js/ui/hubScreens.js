@@ -282,6 +282,9 @@ export function renderCrewRoster() {
 
   const activeTab = state.rosterTab === 'employees' ? 'employees' : 'volunteers';
   state.rosterTab = activeTab;
+  const paidUnlockLvl = CONFIG.PAID_EMPLOYEES_UNLOCK_HQ_LEVEL ?? 2;
+  const paidUnlocked = getStationLevel() >= paidUnlockLvl;
+  const paidLockedView = activeTab === 'employees' && !paidUnlocked;
 
   const crewCount = state.commanderState.roster.length;
   const maxCrew = state.commanderState.station.maxVolunteers || 2;
@@ -300,10 +303,15 @@ export function renderCrewRoster() {
     const refreshCost = CONFIG.ROSTER_REFRESH_COST || 100;
     const canAffordRefresh = state.commanderState.money >= refreshCost;
     refreshBtn.textContent = `Refresh ($${refreshCost})`;
-    refreshBtn.disabled = !canAffordRefresh;
-    refreshBtn.className = canAffordRefresh
-      ? 'text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/50 active:scale-95 transition'
-      : 'text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-slate-900 text-slate-500 border border-slate-800 opacity-50 cursor-not-allowed';
+    if (paidLockedView) {
+      refreshBtn.disabled = true;
+      refreshBtn.className = 'hidden text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-slate-900 text-slate-500 border border-slate-800 opacity-50 cursor-not-allowed';
+    } else {
+      refreshBtn.disabled = !canAffordRefresh;
+      refreshBtn.className = canAffordRefresh
+        ? 'text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/50 active:scale-95 transition'
+        : 'text-[10px] font-mono-tac font-bold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-slate-900 text-slate-500 border border-slate-800 opacity-50 cursor-not-allowed';
+    }
   }
 
   const tabVolBtn = document.getElementById('btn-roster-tab-volunteers');
@@ -312,6 +320,7 @@ export function renderCrewRoster() {
     tabVolBtn.className = activeTab === 'volunteers'
       ? 'py-2 px-2 rounded-lg text-[11px] font-mono-tac font-bold uppercase tracking-wider bg-emerald-500 text-slate-950 shadow transition'
       : 'py-2 px-2 rounded-lg text-[11px] font-mono-tac font-bold uppercase tracking-wider text-slate-400 hover:text-slate-200 transition';
+    tabEmpBtn.textContent = paidUnlocked ? 'Paid Employees' : 'Paid Employees 🔒';
     tabEmpBtn.className = activeTab === 'employees'
       ? 'py-2 px-2 rounded-lg text-[11px] font-mono-tac font-bold uppercase tracking-wider bg-sky-500 text-slate-950 shadow transition'
       : 'py-2 px-2 rounded-lg text-[11px] font-mono-tac font-bold uppercase tracking-wider text-slate-400 hover:text-slate-200 transition';
@@ -320,7 +329,10 @@ export function renderCrewRoster() {
   const recTitle = document.getElementById('roster-recruit-title');
   const recSub = document.getElementById('roster-recruit-sub');
   if (recTitle && recSub) {
-    if (activeTab === 'employees') {
+    if (paidLockedView) {
+      recTitle.textContent = 'Paid Employees (Locked)';
+      recSub.textContent = 'Unlocks at HQ Level 2 — Reinforced Operations Cabin';
+    } else if (activeTab === 'employees') {
       recTitle.textContent = 'Recruit Paid Employees';
       recSub.textContent = 'Trained SAR specialists (3–5 stats)';
     } else {
@@ -412,6 +424,25 @@ export function renderCrewRoster() {
   const candEl = document.getElementById('roster-candidates-list');
   if (candEl) {
     candEl.innerHTML = '';
+    if (paidLockedView) {
+      const lockCard = document.createElement('div');
+      lockCard.className = 'bg-[#11161c] border border-amber-500/45 rounded-2xl p-4 space-y-2 text-center';
+      lockCard.innerHTML = `
+        <div class="inline-flex items-center gap-1.5 text-[10px] font-mono-tac font-extrabold uppercase tracking-wider px-2.5 py-1 rounded-lg bg-amber-950/75 border border-amber-500/60 text-amber-300">
+          <span>&#128274;</span>
+          <span>PAID SPECIALISTS LOCKED</span>
+        </div>
+        <h4 class="text-xs font-extrabold text-white leading-snug">
+          Unlocks at HQ Level ${paidUnlockLvl} (Reinforced Operations Cabin)
+        </h4>
+        <p class="text-[11px] text-slate-400 leading-relaxed">
+          Hiring trained paid SAR specialists requires upgrading your Headquarters to Level ${paidUnlockLvl}. Until then, recruit community responders under the <strong class="text-emerald-300">Local Volunteers</strong> tab.
+        </p>
+      `;
+      candEl.appendChild(lockCard);
+      return;
+    }
+
     const hasSlot = crewCount < maxCrew;
     const pool = activeTab === 'employees' ? state.hireableCandidates : state.volunteerCandidates;
     const hireType = activeTab === 'employees' ? 'employee' : 'volunteer';
@@ -466,6 +497,11 @@ export function renderCrewRoster() {
 export function hireCandidate(candId, hireType = 'employee') {
   if (!state.commanderState) return;
   const isVolunteer = hireType === 'volunteer';
+  const paidUnlockLvl = CONFIG.PAID_EMPLOYEES_UNLOCK_HQ_LEVEL ?? 2;
+  if (!isVolunteer && getStationLevel() < paidUnlockLvl) {
+    showToast(`Paid Specialists unlock at HQ Level ${paidUnlockLvl} (Reinforced Operations Cabin).`);
+    return;
+  }
   const pool = isVolunteer ? state.volunteerCandidates : state.hireableCandidates;
   const idx = pool.findIndex((c) => c.id === candId);
   if (idx === -1) return;
@@ -553,6 +589,11 @@ export function hireCandidate(candId, hireType = 'employee') {
  */
 export function requestRosterRefresh() {
   if (!state.commanderState) return;
+  const paidUnlockLvl = CONFIG.PAID_EMPLOYEES_UNLOCK_HQ_LEVEL ?? 2;
+  if (state.rosterTab === 'employees' && getStationLevel() < paidUnlockLvl) {
+    showToast(`Paid Specialists unlock at HQ Level ${paidUnlockLvl} (Reinforced Operations Cabin).`);
+    return;
+  }
   const cost = CONFIG.ROSTER_REFRESH_COST || 100;
   if (state.commanderState.money < cost) {
     showToast(`Insufficient funds ($${cost} required to refresh candidates).`);
@@ -571,6 +612,11 @@ export function requestRosterRefresh() {
 export function confirmRosterRefresh() {
   document.getElementById('modal-roster-refresh').classList.add('hidden');
   if (!state.commanderState) return;
+  const paidUnlockLvl = CONFIG.PAID_EMPLOYEES_UNLOCK_HQ_LEVEL ?? 2;
+  if (state.rosterTab === 'employees' && getStationLevel() < paidUnlockLvl) {
+    showToast(`Paid Specialists unlock at HQ Level ${paidUnlockLvl} (Reinforced Operations Cabin).`);
+    return;
+  }
   const cost = CONFIG.ROSTER_REFRESH_COST || 100;
   if (state.commanderState.money < cost) {
     showToast(`Insufficient funds ($${cost} required to refresh candidates).`);

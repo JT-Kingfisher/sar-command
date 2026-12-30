@@ -89,6 +89,66 @@ import {
    ======================================================= */
 
 /**
+ * Builds a dynamic 0, 1, or 2-shift weather schedule across the mission's search window
+ * (strict maximum of 2 shifts; every consecutive weather state is guaranteed distinct).
+ */
+function buildWeatherSchedule(initialWeather, previewForecast, searchLimitMinutes) {
+  const limit = Math.max(180, Number(searchLimitMinutes) || 600);
+  const pickNextWeather = (prevWx, preferred = null) => {
+    if (preferred && preferred.id && preferred.id !== prevWx.id) {
+      const match = WEATHER_TYPES.find((w) => w.id === preferred.id);
+      if (match && match.id !== prevWx.id) return match;
+    }
+    const pool = WEATHER_TYPES.filter((w) => w.id !== prevWx.id);
+    return pick(pool.length > 0 ? pool : WEATHER_TYPES);
+  };
+
+  const roll = Math.random();
+  // ~15% chance: 0 shifts (weather holds steady all mission)
+  if (roll < 0.15) {
+    return [];
+  }
+
+  const makeSingleShift = () => {
+    const minM = Math.max(90, Math.round(limit * 0.15));
+    const maxM = Math.min(limit - 45, Math.round(limit * 0.85));
+    const shiftMin = maxM >= minM ? randInt(minM, maxM) : Math.max(45, Math.round(limit * 0.5));
+    const wx1 = pickNextWeather(initialWeather, previewForecast);
+    return [{ minute: shiftMin, weatherKey: wx1.id, weather: wx1 }];
+  };
+
+  // ~50% chance: 1 shift anytime between 15% and 85% of search window
+  if (roll < 0.65) {
+    return makeSingleShift();
+  }
+
+  // ~35% chance: 2 shifts (Shift 1 in 15%-50%, Shift 2 in 55%-88%, >= 120m apart; fallback to 1 if too short)
+  const s1Min = Math.max(90, Math.round(limit * 0.15));
+  const s1Max = Math.round(limit * 0.50);
+  const s2Min = Math.round(limit * 0.55);
+  const s2Max = Math.min(limit - 45, Math.round(limit * 0.88));
+
+  if (s1Min > s1Max || s2Min > s2Max || (s2Max - s1Min) < 120) {
+    return makeSingleShift();
+  }
+
+  const m1Cap = Math.min(s1Max, s2Max - 120);
+  const m1 = randInt(s1Min, Math.max(s1Min, m1Cap));
+  const m2Floor = Math.max(s2Min, m1 + 120);
+  if (m2Floor > s2Max) {
+    return makeSingleShift();
+  }
+  const m2 = randInt(m2Floor, s2Max);
+
+  const wx1 = pickNextWeather(initialWeather, previewForecast);
+  const wx2 = pickNextWeather(wx1, null);
+  return [
+    { minute: m1, weatherKey: wx1.id, weather: wx1 },
+    { minute: m2, weatherKey: wx2.id, weather: wx2 }
+  ];
+}
+
+/**
  * Initializes missionState and 2D search quadrant grid from a report.
  * Normal missions start all crew rested at HQ mobilizing to Trailhead;
  * HQ Level 4 Back-to-Back chained missions carry over exact remaining stamina,
@@ -236,9 +296,10 @@ export function startMission(report, options = {}) {
 
   const currentWeather = (report.currentWeather && WEATHER_TYPES.find((w) => w.id === report.currentWeather.id))
     || pick(WEATHER_TYPES);
-  const forecastWeather = (report.forecastWeather && WEATHER_TYPES.find((w) => w.id === report.forecastWeather.id && w.id !== currentWeather.id))
-    || pick(WEATHER_TYPES.filter((w) => w.id !== currentWeather.id));
-  const weatherShiftMinute = randInt(120, 240);
+  const searchLimitMinutes = urgentPat ? urgentPat.maxMinutes : maxMinutes;
+  const weatherSchedule = buildWeatherSchedule(currentWeather, report.forecastWeather, searchLimitMinutes);
+  const forecastWeather = weatherSchedule.length > 0 ? weatherSchedule[0].weather : null;
+  const weatherShiftMinute = weatherSchedule.length > 0 ? weatherSchedule[0].minute : null;
   state.selectedReportId = null;
 
   const isNight = Boolean(report.isNight);
@@ -257,10 +318,11 @@ export function startMission(report, options = {}) {
   const chainLog = isChainedMission
     ? `BACK-TO-BACK PRIORITY CALLOUT: Rolling immediately with ${activeDeployCount} active crew${carriedUnavailableCount > 0 ? ` (${carriedUnavailableCount} sidelined RTB from prior call)` : ''} — stamina & field injuries carried over; 1 fresh County Support callout authorized.`
     : null;
+  const forecastSummaryText = forecastWeather ? forecastWeather.name : 'Holding Steady';
   const openingLogs = [
     ...(chainLog ? [chainLog] : []),
     ...(nightLog ? [nightLog] : []),
-    `Weather: ${currentWeather.name} (${currentWeather.effectText})${openWxCue ? ` — ${openWxCue}` : '.'} Forecast: ${forecastWeather.name}.`,
+    `Weather: ${currentWeather.name} (${currentWeather.effectText})${openWxCue ? ` — ${openWxCue}` : '.'} Forecast: ${forecastSummaryText}.`,
     `Mobilizing crew HQ → Trailhead (${formatDuration(baseHqTransit)}${truckNote}).`,
     ...(missionPatients.length > 1 ? [`REGIONAL MULTI-CASUALTY: ${missionPatients.length} patients require rescue across the ${size}x${size} grid.`] : []),
     intelLog
@@ -288,6 +350,9 @@ export function startMission(report, options = {}) {
     assumedTileId: initialAssumedTileId,
     currentWeather,
     forecastWeather,
+    weatherSchedule,
+    weatherShiftIndex: 0,
+    weatherHistory: [currentWeather.id],
     weatherShiftMinute,
     weatherShifted: false,
     agencySupportUsed: null,
@@ -296,6 +361,7 @@ export function startMission(report, options = {}) {
       intelStart: initialIntel,
       weatherStart: currentWeather.name,
       weatherEnd: currentWeather.name,
+      weatherHistory: [currentWeather.name],
       restsTaken: 0,
       pullOutsFunny: 0,
       injuries: 0,
@@ -811,22 +877,42 @@ export function resolveOneMinute() {
     }
   });
 
-  // Procedural weather transition
-  if (!state.missionState.weatherShifted && state.missionState.minutesElapsed >= state.missionState.weatherShiftMinute) {
-    state.missionState.currentWeather = state.missionState.forecastWeather;
+  // Procedural weather transitions (0, 1, or 2 dynamic shifts across the mission window)
+  const wxSchedule = Array.isArray(state.missionState.weatherSchedule) ? state.missionState.weatherSchedule : [];
+  const nextWxIdx = Number(state.missionState.weatherShiftIndex) || 0;
+  if (nextWxIdx < wxSchedule.length && state.missionState.minutesElapsed >= wxSchedule[nextWxIdx].minute) {
+    const shift = wxSchedule[nextWxIdx];
+    const nextWx = shift.weather || WEATHER_TYPES.find((w) => w.id === shift.weatherKey) || WEATHER_TYPES[0];
+    state.missionState.currentWeather = nextWx;
+    state.missionState.weatherShiftIndex = nextWxIdx + 1;
     state.missionState.weatherShifted = true;
-    if (state.missionState.telemetry) {
-      state.missionState.telemetry.weatherEnd = state.missionState.currentWeather.name;
+    if (!Array.isArray(state.missionState.weatherHistory)) {
+      state.missionState.weatherHistory = [nextWx.id];
+    } else {
+      state.missionState.weatherHistory.push(nextWx.id);
     }
-    const wxCuePool = WEATHER_ATMOSPHERE_CUES[state.missionState.currentWeather.id];
-    const wxCue = wxCuePool ? pickNoRepeat(wxCuePool, `wx_cue_${state.missionState.currentWeather.id}`) : '';
+    const upcomingShift = wxSchedule[state.missionState.weatherShiftIndex] || null;
+    state.missionState.forecastWeather = upcomingShift
+      ? (upcomingShift.weather || WEATHER_TYPES.find((w) => w.id === upcomingShift.weatherKey) || null)
+      : null;
+    state.missionState.weatherShiftMinute = upcomingShift ? upcomingShift.minute : null;
+
+    if (state.missionState.telemetry) {
+      state.missionState.telemetry.weatherEnd = nextWx.name;
+      if (!Array.isArray(state.missionState.telemetry.weatherHistory)) {
+        state.missionState.telemetry.weatherHistory = [state.missionState.telemetry.weatherStart || nextWx.name];
+      }
+      state.missionState.telemetry.weatherHistory.push(nextWx.name);
+    }
+    const wxCuePool = WEATHER_ATMOSPHERE_CUES[nextWx.id];
+    const wxCue = wxCuePool ? pickNoRepeat(wxCuePool, `wx_cue_${nextWx.id}`) : '';
     eventLogs.push(
-      `Weather shift: ${state.missionState.currentWeather.icon} ${state.missionState.currentWeather.name} (${state.missionState.currentWeather.effectText})${wxCue ? ` — ${wxCue}` : '.'}`
+      `Weather shift: ${nextWx.icon} ${nextWx.name} (${nextWx.effectText})${wxCue ? ` — ${wxCue}` : '.'}`
     );
     if (getWeatherAlertsEnabled()) {
       eventOccurred = true;
       radioAlerts.push(
-        generateWeatherAlert(state.missionState.currentWeather, state.missionState.report?.location)
+        generateWeatherAlert(nextWx, state.missionState.report?.location)
       );
     }
   }

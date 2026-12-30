@@ -93,7 +93,7 @@ export function renderDispatchReportOverlay(rep) {
     medium: 'bg-amber-950/80 text-amber-300 border-amber-600/70',
     high: 'bg-rose-950/80 text-rose-300 border-rose-600/70'
   };
-  const urgencyLabels = { low: 'LOW URGENCY', medium: 'MED URGENCY', high: 'HIGH URGENCY' };
+  const urgencyLabels = { low: 'EASY', medium: 'MEDIUM', high: 'HARD' };
   const intelVal = Math.max(0, Math.min(10, Number(rep.intel) || 0));
   const intelBadgeClass = intelVal >= 6
     ? 'bg-emerald-950/70 text-emerald-300 border-emerald-700/60'

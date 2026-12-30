@@ -29,6 +29,7 @@ export const CONFIG = {
   AGENCY_STANDING_PAY_BONUS_MIN: 10,
   AGENCY_STANDING_VICTORY_MIN: 15,
   NIGHT_UNLOCK_HQ_LEVEL: 2,
+  PAID_EMPLOYEES_UNLOCK_HQ_LEVEL: 2,
   REGIONAL_UNLOCK_HQ_LEVEL: 3,
   NIGHT_MISSION_CHANCE: 0.38,
   REST_QUICK_MINUTES: 20,
@@ -184,7 +185,7 @@ export const HQ_TIERS = [
     vehicleBays: 1,
     intelBonus: 1,
     cost: 650,
-    unlocksText: '4 Crew Cap, 4 Active Calls, 1 Vehicle Bay, +1 Starting Intel, Night Ops.'
+    unlocksText: 'Unlocks Paid Specialists & Night Ops • 4 Crew Cap, 4 Active Calls, 1 Vehicle Bay, +1 Starting Intel.'
   },
   {
     level: 3,
@@ -207,6 +208,15 @@ export const HQ_TIERS = [
     unlocksText: 'Unlocks Back-to-Back Priority Callouts • 10 Crew Cap, 6 Active Calls, 4 Vehicle Bays, +3 Starting Intel.'
   }
 ];
+
+// Phase 4.9.6: Explicit HQ-Tier Mission Difficulty Weights (easy -> low, medium -> medium, hard -> high)
+export const HQ_DIFFICULTY_WEIGHTS = {
+  0: { easy: 0.90, medium: 0.09, hard: 0.01 },
+  1: { easy: 0.80, medium: 0.15, hard: 0.05 },
+  2: { easy: 0.15, medium: 0.65, hard: 0.20 },
+  3: { easy: 0.10, medium: 0.45, hard: 0.45 },
+  4: { easy: 0.05, medium: 0.35, hard: 0.60 }
+};
 
 // Purchasable Field Gear (4-level linear upgrades, no bays) and Vehicles (single-tier, require HQ Vehicle Bays)
 export const EQUIPMENT_CATALOG = [

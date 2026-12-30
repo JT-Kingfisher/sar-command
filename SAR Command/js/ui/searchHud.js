@@ -417,10 +417,11 @@ export function renderSearchScreen() {
     gridEl.appendChild(div);
   });
 
-  // Field Radio Log
+  // Field Radio Log (compact 2-line preview: newest on top, previous below)
   document.getElementById('search-turn-counter').textContent = `ELAPSED ${formatDuration(state.missionState.minutesElapsed)}`;
   const logEl = document.getElementById('radio-log-lines');
-  logEl.innerHTML = state.missionState.radioLog.map((line) => `<div class="truncate">${line}</div>`).join('');
+  const recentLines = [...(state.missionState.radioLog || [])].reverse();
+  logEl.innerHTML = recentLines.map((line) => `<div class="truncate">${line}</div>`).join('');
 
   // Selectable Quadrant / Sector Info Inspector (UI-Driven & Phase 5 Hex-Ready)
   const sectorCard = document.getElementById('sector-info-card');
@@ -1090,20 +1091,23 @@ export function renderRadioModal() {
   }
 
   const curWx = state.missionState.currentWeather || WEATHER_TYPES[0];
-  const fcWx = state.missionState.forecastWeather || WEATHER_TYPES[0];
+  const fcWx = state.missionState.forecastWeather || null;
   document.getElementById('radio-modal-wx-current-name').textContent = `${curWx.icon} ${curWx.name}`;
   document.getElementById('radio-modal-wx-current-fx').textContent = curWx.effectText;
-  document.getElementById('radio-modal-wx-forecast-name').textContent = `${fcWx.icon} ${fcWx.name}`;
-  document.getElementById('radio-modal-wx-forecast-fx').textContent = fcWx.effectText;
 
+  const fcNameEl = document.getElementById('radio-modal-wx-forecast-name');
+  const fcFxEl = document.getElementById('radio-modal-wx-forecast-fx');
   const etaEl = document.getElementById('radio-modal-wx-eta');
-  if (state.missionState.weatherShifted) {
-    etaEl.textContent = 'Active Now';
-    etaEl.className = 'text-[9px] font-mono-tac text-emerald-400 font-bold';
+  if (fcWx) {
+    fcNameEl.textContent = `${fcWx.icon} ${fcWx.name}`;
+    fcFxEl.textContent = fcWx.effectText;
+    etaEl.textContent = 'Expected Later';
+    etaEl.className = 'text-[9px] font-mono-tac text-amber-300 font-semibold';
   } else {
-    const minsUntil = Math.max(1, (state.missionState.weatherShiftMinute || 180) - (state.missionState.minutesElapsed || 0));
-    etaEl.textContent = `In ${formatDuration(minsUntil)}`;
-    etaEl.className = 'text-[9px] font-mono-tac text-slate-400';
+    fcNameEl.textContent = 'Holding Steady';
+    fcFxEl.textContent = 'No further weather shifts forecast';
+    etaEl.textContent = 'Steady';
+    etaEl.className = 'text-[9px] font-mono-tac text-emerald-400 font-bold';
   }
 
   const logs = Array.isArray(state.missionState.fullRadioLog) && state.missionState.fullRadioLog.length > 0
@@ -1111,18 +1115,20 @@ export function renderRadioModal() {
     : (state.missionState.radioLog || []);
   document.getElementById('radio-modal-log-count').textContent = `${logs.length} ${logs.length === 1 ? 'entry' : 'entries'}`;
 
+  // Display newest transmission at the top without mutating chronological fullRadioLog
+  const displayLogs = [...logs].reverse();
   const transcriptEl = document.getElementById('radio-modal-transcript');
-  transcriptEl.innerHTML = logs
+  transcriptEl.innerHTML = displayLogs
     .map((line, i) => {
       const raw = String(line ?? '');
       const m = raw.match(/^(\[\d{2,}:\d{2}\])\s+(.*)$/);
       const formatted = m
         ? `<span class="text-emerald-400/90 font-bold mr-1">${m[1]}</span><span>${m[2]}</span>`
         : raw;
-      return `<div class="pb-1.5 ${i < logs.length - 1 ? 'border-b border-slate-800/70' : ''}">${formatted}</div>`;
+      return `<div class="pb-1.5 ${i < displayLogs.length - 1 ? 'border-b border-slate-800/70' : ''}">${formatted}</div>`;
     })
     .join('');
-  transcriptEl.scrollTop = transcriptEl.scrollHeight;
+  transcriptEl.scrollTop = 0;
 
   const radioCopyBtn = document.getElementById('btn-radio-copy-report');
   if (radioCopyBtn) {

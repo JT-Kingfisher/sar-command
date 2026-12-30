@@ -450,6 +450,9 @@ export function endMission(outcomeOrBool, reason) {
       intelStart: tel.intelStart ?? (rep.intel || 0),
       weatherStart: tel.weatherStart || state.missionState.currentWeather?.name || 'Clear Skies',
       weatherEnd: tel.weatherEnd || state.missionState.currentWeather?.name || 'Clear Skies',
+      weatherHistory: Array.isArray(tel.weatherHistory) && tel.weatherHistory.length > 0
+        ? [...tel.weatherHistory]
+        : [tel.weatherStart || state.missionState.currentWeather?.name || 'Clear Skies'],
       restsTaken: tel.restsTaken || 0,
       pullOutsFunny: tel.pullOutsFunny || 0,
       injuries: tel.injuries || 0,
