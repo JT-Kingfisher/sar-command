@@ -9,7 +9,8 @@ import {
   getCommanderRank,
   getStaminaTier,
   generateTownName,
-  pick
+  pick,
+  formatMoney
 } from './config.js';
 import {
   state,
@@ -154,7 +155,7 @@ function renderDevDrawerState() {
     } else {
       const diff = cmd.difficulty === 'hard' ? 'HARD' : 'EASY';
       const maxStand = CONFIG.AGENCY_STANDING_MAX ?? 15;
-      const moneyStr = cmd.money < 0 ? `-$${Math.abs(cmd.money).toLocaleString()}` : `$${cmd.money.toLocaleString()}`;
+      const moneyStr = formatMoney(cmd.money);
       summaryEl.textContent =
         `HQ Lvl ${cmd.station?.level || 1} • ${moneyStr} • ${cmd.influence} Inf • Stand ${cmd.agencyStanding ?? 3}/${maxStand} • Strikes ${cmd.consecutiveFailures || 0}/4 • ${diff}${missionLive ? ' • IN MISSION' : ''}`;
     }

@@ -5,7 +5,8 @@ import {
   AGENCY_ADMIN_REVIEWS,
   getCommanderRank,
   getStaminaTier,
-  pick
+  pick,
+  formatMoney
 } from '../config.js';
 import {
   state,
@@ -216,7 +217,7 @@ export function endMission(outcomeOrBool, reason) {
       cmd.influence = Math.max(0, (cmd.influence || 0) - infLoss);
       infDelta = -infLoss;
       penaltyNotes.push(
-        `Strike 2 of 4: Agency Oversight Fine (-$${fineAmount.toLocaleString()}${isNight ? ', +50% Night Ops' : ''}) deducted from unit funds${cmd.money < 0 ? ' (account now in debt)' : ''}.`
+        `Strike 2 of 4: Agency Oversight Fine (${formatMoney(-fineAmount)}${isNight ? ', +50% Night Ops' : ''}) deducted from unit funds${cmd.money < 0 ? ' (account now in debt)' : ''}.`
       );
       if (infLoss > 0) penaltyNotes.push(`-${infLoss} Influence (${isNight ? 'oversight + Night Ops penalty' : 'oversight penalty'}).`);
     } else if (strikes === 3) {
@@ -243,7 +244,7 @@ export function endMission(outcomeOrBool, reason) {
         cmd.influence = Math.max(0, (cmd.influence || 0) - infLoss);
         infDelta = -infLoss;
         penaltyNotes.push(
-          `Strike 3 of 4 (Final Warning): ${nearWalkoutCrew} nearly walked out over safety concerns. Agency Probation Fine (-$${fineAmount.toLocaleString()}${isNight ? ', +50% Night Ops' : ''}) deducted${cmd.money < 0 ? ' (account now in debt)' : ''}.`
+          `Strike 3 of 4 (Final Warning): ${nearWalkoutCrew} nearly walked out over safety concerns. Agency Probation Fine (${formatMoney(-fineAmount)}${isNight ? ', +50% Night Ops' : ''}) deducted${cmd.money < 0 ? ' (account now in debt)' : ''}.`
         );
         if (infLoss > 0) penaltyNotes.push(`-${infLoss} Influence (${isNight ? 'probation + Night Ops penalty' : 'probation penalty'}).`);
       }

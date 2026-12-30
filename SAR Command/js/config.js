@@ -198,6 +198,8 @@ export const EQUIPMENT_CATALOG = [
   {
     id: 'vhf_radios',
     name: 'Upgraded VHF Radios',
+    icon: '📻',
+    shortLabel: 'VHF Radios',
     category: 'gear',
     storageKey: 'gear',
     usesBay: false,
@@ -208,6 +210,8 @@ export const EQUIPMENT_CATALOG = [
   {
     id: 'trauma_med_kits',
     name: 'Trauma Med Kits',
+    icon: '🩹',
+    shortLabel: 'Med Kits',
     category: 'gear',
     storageKey: 'gear',
     usesBay: false,
@@ -218,6 +222,8 @@ export const EQUIPMENT_CATALOG = [
   {
     id: 'headlamps',
     name: 'Advanced Headlamps',
+    icon: '🔦',
+    shortLabel: 'Headlamps',
     category: 'gear',
     storageKey: 'gear',
     usesBay: false,
@@ -228,6 +234,8 @@ export const EQUIPMENT_CATALOG = [
   {
     id: 'climbing_rig',
     name: 'Technical Climbing Rig',
+    icon: '🧗',
+    shortLabel: 'Climbing Rig',
     category: 'gear',
     storageKey: 'gear',
     usesBay: false,
@@ -238,6 +246,8 @@ export const EQUIPMENT_CATALOG = [
   {
     id: 'trail_atv',
     name: '4x4 Trail ATV',
+    icon: '🛻',
+    shortLabel: '4x4 ATV',
     category: 'vehicle',
     storageKey: 'atvs',
     usesBay: true,
@@ -248,6 +258,8 @@ export const EQUIPMENT_CATALOG = [
   {
     id: 'thermal_drone',
     name: 'Thermal Recon Drone',
+    icon: '🛸',
+    shortLabel: 'Thermal Drone',
     category: 'vehicle',
     storageKey: 'drones',
     usesBay: true,
@@ -258,6 +270,8 @@ export const EQUIPMENT_CATALOG = [
   {
     id: 'command_truck',
     name: '4WD Command Truck',
+    icon: '🚒',
+    shortLabel: '4WD Truck',
     category: 'vehicle',
     storageKey: 'trucks',
     usesBay: true,

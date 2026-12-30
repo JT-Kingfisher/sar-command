@@ -842,6 +842,3 @@ export function renderHqCompoundCanvas() {
     drawPixelResponder(ctx, cx, cy, isPro ? '#0284c7' : '#ea580c', isPro ? '#f8fafc' : '#facc15');
   });
 }
-
-// Preserve backwards-compatible export name used by ui.js
-export const renderHqInteriorCanvas = renderHqCompoundCanvas;

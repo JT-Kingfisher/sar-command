@@ -319,6 +319,13 @@ export function isNightMission() {
   return Boolean(state.missionState?.isNight);
 }
 
+function isFireMission(report = state.missionState?.report) {
+  return Boolean(
+    report?.type &&
+    (report.type.includes('Fire') || report.type.includes('Wildfire'))
+  );
+}
+
 /**
  * Effective transit minutes adjusted by volunteer Travel Speed (1-5), Stamina fatigue,
  * and High SAR Agency Standing (8-10: -10% travel time).
@@ -425,13 +432,9 @@ export function getEffectiveHourlyRisk(volunteer, tile) {
   if ((tile.terrain === 'ridge' || tile.terrain === 'cave') && hasEquipment('climbing_rig')) {
     eff *= 0.70;
   }
-  const isFireMission = Boolean(
-    state.missionState?.report?.type &&
-    (state.missionState.report.type.includes('Fire') || state.missionState.report.type.includes('Wildfire'))
-  );
   if (
     state.missionState?.agencySupport?.fire &&
-    (isFireMission || tile.terrain === 'ridge' || tile.terrain === 'timber')
+    (isFireMission() || tile.terrain === 'ridge' || tile.terrain === 'timber')
   ) {
     eff *= 0.50;
   }
@@ -572,13 +575,9 @@ export function buildAssignmentPreview(vol, tileId) {
   if (hasEquipment('trauma_med_kits')) {
     activeBonuses.push('Med Kits -25% Risk');
   }
-  const isFireMission = Boolean(
-    state.missionState?.report?.type &&
-    (state.missionState.report.type.includes('Fire') || state.missionState.report.type.includes('Wildfire'))
-  );
   if (
     state.missionState?.agencySupport?.fire &&
-    (isFireMission || tile.terrain === 'ridge' || tile.terrain === 'timber')
+    (isFireMission() || tile.terrain === 'ridge' || tile.terrain === 'timber')
   ) {
     activeBonuses.push('Fire Dept -50% Risk');
   }
@@ -1083,13 +1082,9 @@ export function getSectorModifiers(tile) {
     mods.push({ label: 'Thermal Drone (+35% Search)', tone: 'emerald' });
   }
 
-  const isFireMission = Boolean(
-    state.missionState.report?.type &&
-    (state.missionState.report.type.includes('Fire') || state.missionState.report.type.includes('Wildfire'))
-  );
   if (
     state.missionState.agencySupport?.fire &&
-    (isFireMission || tile.terrain === 'ridge' || tile.terrain === 'timber')
+    (isFireMission() || tile.terrain === 'ridge' || tile.terrain === 'timber')
   ) {
     mods.push({ label: 'Fire Dept (-50% Risk)', tone: 'emerald' });
   }
