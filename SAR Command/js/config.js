@@ -1,7 +1,7 @@
 /* =======================================================
    1. CONFIGURATION & CONSTANTS
    ======================================================= */
-export const DEV_MODE = false;
+export const DEV_MODE = true;
 export const PLAYTEST_VERSION = 'v0.5.5';
 export const MATURE_CONTENT_CHANCE = 0.17; // ~1 in 6 eligible events
 
