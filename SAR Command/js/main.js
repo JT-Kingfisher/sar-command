@@ -6,7 +6,9 @@ import {
   populateDispatchBoard,
   saveGame,
   loadSavedGame,
-  clearSavedGame
+  clearSavedGame,
+  isTutorialEnabled,
+  hasSeenTutorialTip
 } from './state.js';
 import {
   showScreen,
@@ -39,6 +41,12 @@ import {
   setWeatherAlertsSetting,
   setDefaultOperationModeSetting,
   setMatureContentSetting,
+  setTutorialTipsSetting,
+  renderWelcomeSetupToggles,
+  openWelcomeBriefModal,
+  completeWelcomeBrief,
+  openTutorialTipModal,
+  dismissTutorialTipModal,
   handleCopyPlaytestReport,
   handleDownloadPlaytestReport
 } from './ui.js';
@@ -150,6 +158,39 @@ function initEventListeners() {
     populateDispatchBoard();
     renderHqHub();
     showScreen('screen-hq');
+    if (!state.commanderState.tutorial?.welcomeShown) {
+      openWelcomeBriefModal();
+    }
+  });
+
+  // Agency Administrator Command Briefing Modal Controls (Welcome Brief & Contextual Tips)
+  document.getElementById('btn-welcome-pace-1x').addEventListener('click', () => {
+    setMissionPaceSetting(1);
+    renderWelcomeSetupToggles();
+  });
+  document.getElementById('btn-welcome-pace-2x').addEventListener('click', () => {
+    setMissionPaceSetting(2);
+    renderWelcomeSetupToggles();
+  });
+  document.getElementById('btn-welcome-weather-on').addEventListener('click', () => {
+    setWeatherAlertsSetting(true);
+    renderWelcomeSetupToggles();
+  });
+  document.getElementById('btn-welcome-weather-off').addEventListener('click', () => {
+    setWeatherAlertsSetting(false);
+    renderWelcomeSetupToggles();
+  });
+  document.getElementById('btn-tutorial-skip').addEventListener('click', () => {
+    completeWelcomeBrief(false);
+  });
+  document.getElementById('btn-tutorial-start').addEventListener('click', () => {
+    completeWelcomeBrief(true);
+  });
+  document.getElementById('btn-tutorial-got-it').addEventListener('click', () => {
+    dismissTutorialTipModal(false);
+  });
+  document.getElementById('btn-tutorial-disable-all').addEventListener('click', () => {
+    dismissTutorialTipModal(true);
   });
 
   // Operations HQ Hub Screen
@@ -160,20 +201,24 @@ function initEventListeners() {
     state.selectedReportId = null;
     renderDispatchBoard();
     showScreen('screen-dispatch');
+    openTutorialTipModal('dispatch');
   });
   document.getElementById('btn-hq-radio').addEventListener('click', () => {
     state.rosterTab = 'volunteers';
     renderCrewRoster();
     showScreen('screen-roster');
+    openTutorialTipModal('crew_roster');
   });
   document.getElementById('btn-hq-workbench').addEventListener('click', () => {
     renderUpgradesScreen();
     showScreen('screen-upgrades');
+    openTutorialTipModal('hq_upgrades');
   });
   document.getElementById('btn-hq-corkboard').addEventListener('click', () => {
     state.selectedHqAgencyId = null;
     renderAgenciesScreen();
     showScreen('screen-agencies');
+    openTutorialTipModal('county_services');
   });
 
   // HQ County Services Screen (2-step Agency Pills -> Focused 3-Tier Detail)
@@ -267,6 +312,7 @@ function initEventListeners() {
     closeDispatchReport();
     stopWorldMapAnimation();
     startMission(rep);
+    openTutorialTipModal('mission_start');
   });
 
   // Dispatch Menu Modal
@@ -319,6 +365,12 @@ function initEventListeners() {
   document.getElementById('btn-setting-mature-on').addEventListener('click', () => {
     setMatureContentSetting(true);
   });
+  document.getElementById('btn-setting-tutorial-on').addEventListener('click', () => {
+    setTutorialTipsSetting(true);
+  });
+  document.getElementById('btn-setting-tutorial-off').addEventListener('click', () => {
+    setTutorialTipsSetting(false);
+  });
   document.getElementById('btn-menu-help').addEventListener('click', () => {
     document.getElementById('modal-menu').classList.add('hidden');
     document.getElementById('modal-help').classList.remove('hidden');
@@ -337,6 +389,13 @@ function initEventListeners() {
     const tileEl = e.target.closest('.quad-tile[data-tile-id]');
     if (!tileEl) return;
     handleTileTap(tileEl.dataset.tileId);
+    if (isTutorialEnabled(state.commanderState) && !hasSeenTutorialTip(state.commanderState, 'map_quadrant')) {
+      if (state.executionTimer !== null) {
+        stopExecutionLoop();
+        renderSearchScreen();
+      }
+      openTutorialTipModal('map_quadrant');
+    }
   });
   document.getElementById('btn-execute-turn').addEventListener('click', () => toggleExecuteMission());
   document.getElementById('btn-execute-run-anyway').addEventListener('click', () => toggleExecuteMission({ forceRun: true }));
@@ -380,6 +439,13 @@ function initEventListeners() {
     if (!card) return;
     e.stopPropagation();
     handleCrewCardClick(card.dataset.volId);
+    if (isTutorialEnabled(state.commanderState) && !hasSeenTutorialTip(state.commanderState, 'searcher_card')) {
+      if (state.executionTimer !== null) {
+        stopExecutionLoop();
+        renderSearchScreen();
+      }
+      openTutorialTipModal('searcher_card');
+    }
   });
 
   // Ready Crew Action Bar buttons (Quick/Full Rest + Return to TH / TH Standby + Assist Extract)
@@ -443,8 +509,14 @@ function initEventListeners() {
     stopExecutionLoop();
     state.selectedSupportAgencyId = null;
     renderSearchScreen();
-    renderAgencySupportModal();
-    document.getElementById('modal-agency-support').classList.remove('hidden');
+    const openSupport = () => {
+      renderAgencySupportModal();
+      document.getElementById('modal-agency-support').classList.remove('hidden');
+    };
+    if (isTutorialEnabled(state.commanderState) && !hasSeenTutorialTip(state.commanderState, 'county_support')) {
+      if (openTutorialTipModal('county_support', openSupport)) return;
+    }
+    openSupport();
   });
   document.getElementById('btn-close-agency-support').addEventListener('click', () => {
     state.selectedSupportAgencyId = null;
@@ -470,8 +542,18 @@ function initEventListeners() {
 
   document.getElementById('btn-open-radio-modal').addEventListener('click', () => {
     if (!state.missionState) return;
-    renderRadioModal();
-    document.getElementById('modal-radio').classList.remove('hidden');
+    const openRadio = () => {
+      renderRadioModal();
+      document.getElementById('modal-radio').classList.remove('hidden');
+    };
+    if (isTutorialEnabled(state.commanderState) && !hasSeenTutorialTip(state.commanderState, 'field_radio')) {
+      if (state.executionTimer !== null) {
+        stopExecutionLoop();
+        renderSearchScreen();
+      }
+      if (openTutorialTipModal('field_radio', openRadio)) return;
+    }
+    openRadio();
   });
   document.getElementById('btn-close-radio-modal').addEventListener('click', () => {
     document.getElementById('modal-radio').classList.add('hidden');
@@ -544,7 +626,9 @@ function initEventListeners() {
     document.getElementById('modal-back-to-back').classList.add('hidden');
   });
   document.getElementById('btn-back-to-back-accept').addEventListener('click', () => {
-    acceptBackToBackCall();
+    if (acceptBackToBackCall()) {
+      openTutorialTipModal('mission_start');
+    }
   });
   document.getElementById('btn-back-to-back-deny').addEventListener('click', () => {
     denyBackToBackCall();

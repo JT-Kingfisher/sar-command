@@ -22,6 +22,7 @@ import {
   generateIncidentReport,
   populateDispatchBoard,
   syncPeakInfluence,
+  resetTutorialTips,
   saveGame
 } from './state.js';
 import {
@@ -34,7 +35,8 @@ import {
   renderAgenciesScreen,
   renderAgencySupportModal,
   renderDispatchBoard,
-  renderSearchScreen
+  renderSearchScreen,
+  renderGameSettingsModal
 } from './ui.js';
 import {
   stopExecutionLoop,
@@ -519,6 +521,14 @@ export function initDevTools() {
     saveGame(false);
     refreshVisibleGameUI();
     showToast(`DEV: Difficulty switched to ${nextDiff.toUpperCase()}.`);
+  });
+
+  document.getElementById('dev-reset-tutorial').addEventListener('click', () => {
+    ensureCommanderForDev();
+    resetTutorialTips();
+    renderGameSettingsModal();
+    refreshVisibleGameUI();
+    showToast('DEV: Tutorial tips & Welcome Brief reset (enabled).');
   });
 
   // Section C: Active Mission Shortcuts

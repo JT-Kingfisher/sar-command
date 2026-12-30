@@ -53,5 +53,11 @@ export {
   setMissionPaceSetting,
   setWeatherAlertsSetting,
   setDefaultOperationModeSetting,
-  setMatureContentSetting
+  setMatureContentSetting,
+  setTutorialTipsSetting,
+  renderWelcomeSetupToggles,
+  openWelcomeBriefModal,
+  completeWelcomeBrief,
+  openTutorialTipModal,
+  dismissTutorialTipModal
 } from './ui/modalsAndEndings.js';

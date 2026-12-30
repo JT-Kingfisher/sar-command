@@ -74,7 +74,7 @@ export function setToastNotifier(fn) {
 }
 
 /**
- * Returns default persistent Game Settings (backwards-compatible with v6 saves).
+ * Returns default persistent Game Settings (backwards-compatible with v6+ saves).
  */
 export function createDefaultSettings() {
   return {
@@ -83,6 +83,53 @@ export function createDefaultSettings() {
     defaultOperationMode: 'check_in',
     matureContent: false
   };
+}
+
+/**
+ * Returns default persistent Tutorial state for a brand-new career.
+ */
+export function createDefaultTutorialState() {
+  return {
+    enabled: true,
+    welcomeShown: false,
+    seen: {}
+  };
+}
+
+export function isTutorialEnabled(cmd = state.commanderState) {
+  return Boolean(cmd?.tutorial?.enabled);
+}
+
+export function hasSeenTutorialTip(cmd = state.commanderState, tipId) {
+  if (!tipId) return true;
+  return Boolean(cmd?.tutorial?.seen?.[tipId]);
+}
+
+export function markTutorialTipSeen(cmd = state.commanderState, tipId) {
+  if (!cmd || !tipId) return;
+  if (!cmd.tutorial || typeof cmd.tutorial !== 'object') {
+    cmd.tutorial = createDefaultTutorialState();
+  }
+  if (!cmd.tutorial.seen || typeof cmd.tutorial.seen !== 'object') {
+    cmd.tutorial.seen = {};
+  }
+  cmd.tutorial.seen[tipId] = true;
+  saveGame(false);
+}
+
+export function setTutorialEnabled(enabled) {
+  if (!state.commanderState) return;
+  if (!state.commanderState.tutorial || typeof state.commanderState.tutorial !== 'object') {
+    state.commanderState.tutorial = createDefaultTutorialState();
+  }
+  state.commanderState.tutorial.enabled = Boolean(enabled);
+  saveGame(false);
+}
+
+export function resetTutorialTips() {
+  if (!state.commanderState) return;
+  state.commanderState.tutorial = createDefaultTutorialState();
+  saveGame(false);
 }
 
 /**
@@ -163,6 +210,7 @@ export function createNewCommanderState(commanderName, townName, difficulty = 'e
     dispatchRefreshedThisCycle: false,
     standingOrders: 'checkin',
     settings: createDefaultSettings(),
+    tutorial: createDefaultTutorialState(),
     station: {
       name: 'Canvas Command Tent',
       level: 0,
@@ -715,6 +763,16 @@ export function loadSavedGame() {
       defaultOperationMode: rawSettings.defaultOperationMode === 'auto_search' ? 'auto_search' : 'check_in',
       matureContent: rawSettings.matureContent === true
     };
+    if (!parsed.tutorial || typeof parsed.tutorial !== 'object') {
+      // Backfill existing saves silently so returning players are not spammed with first-time tips
+      parsed.tutorial = { enabled: false, welcomeShown: true, seen: {} };
+    } else {
+      parsed.tutorial = {
+        enabled: Boolean(parsed.tutorial.enabled),
+        welcomeShown: Boolean(parsed.tutorial.welcomeShown),
+        seen: (parsed.tutorial.seen && typeof parsed.tutorial.seen === 'object') ? { ...parsed.tutorial.seen } : {}
+      };
+    }
     parsed.rank = getCommanderRank(getStationLevel(parsed)).title;
 
     // Ensure clean stamina baseline and no temporary mission-only overrides leak across loads

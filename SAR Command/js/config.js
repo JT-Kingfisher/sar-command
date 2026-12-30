@@ -1084,6 +1084,91 @@ export const SCREENS = [
   'screen-search', 'screen-debrief', 'screen-gameover', 'screen-victory'
 ];
 
+// Agency Administrator Once-Per-Career Contextual Tutorial Briefings
+export const TUTORIAL_TIPS = {
+  dispatch: {
+    id: 'dispatch',
+    title: 'Dispatch Board',
+    body: 'Tap any pulsing ! pin on the regional map to inspect the Search Limit, Starting Intel, and payouts, then Accept a call to deploy your squad.'
+  },
+  hq_upgrades: {
+    id: 'hq_upgrades',
+    title: 'Headquarters & Field Gear',
+    body: 'Upgrade your HQ Tier to unlock harder calls, bigger crews, and Vehicle Bays, and level up Field Gear (0/4 → MAX) for permanent field bonuses.'
+  },
+  crew_roster: {
+    id: 'crew_roster',
+    title: 'Crew Area & Roster',
+    body: 'Compare Travel (TRV), Search (SRC), and Capability (CAP) stats here, and recruit free Volunteers or high-skill Paid Specialists as your HQ grows.'
+  },
+  county_services: {
+    id: 'county_services',
+    title: 'County Services',
+    body: 'Tap any agency to inspect its 3 support tiers. Earning Influence permanently unlocks higher tiers that you can spend Influence to deploy during missions.'
+  },
+  mission_start: {
+    id: 'mission_start',
+    title: 'Active Search Operations',
+    body: 'Tap To Trailhead to deploy your squad. Once on site, select a searcher, tap a quadrant to preview their route and risk, then hit Execute to run the clock.',
+    detailsTitle: 'Trailhead Duty (TH Duty)',
+    bullets: [
+      {
+        label: '30m Intel Check',
+        tone: 'amber',
+        text: 'At the Trailhead (TH), a searcher can run a 30-minute witness & trail-register check that radios in +1, 0, or -1 Intel based on their Capability (CAP).'
+      },
+      {
+        label: 'Mission Cap',
+        tone: 'emerald',
+        text: 'Limited to 2 checks total per mission (1 per searcher) regardless of outcome—and whatever Intel result comes back stands.'
+      }
+    ]
+  },
+  searcher_card: {
+    id: 'searcher_card',
+    title: 'Crew Orders & Recovery',
+    body: 'With a searcher selected, tap an uncleared quadrant to assign a sweep, or use Rest, TH Duty, and Standby right from their controls.',
+    detailsTitle: 'Crew Stat Key',
+    bullets: [
+      {
+        label: 'TRV (Travel)',
+        tone: 'sky',
+        text: 'Reduces transit time to the Trailhead and across quadrants.'
+      },
+      {
+        label: 'SRC (Search)',
+        tone: 'emerald',
+        text: 'Speeds up clearing quadrants.'
+      },
+      {
+        label: 'CAP (Capability)',
+        tone: 'amber',
+        text: 'Reduces injury risk in harsh terrain and improves Trailhead Duty Intel reliability.'
+      },
+      {
+        label: 'STM (Stamina)',
+        tone: 'rose',
+        text: 'Drains while traveling & searching; use Rest 20m or Full Rest to recover (Standby pauses a searcher without recovering stamina).'
+      }
+    ]
+  },
+  map_quadrant: {
+    id: 'map_quadrant',
+    title: 'Quadrant Intel & Routing',
+    body: 'Tapping a quadrant inspects its terrain, search duration, and injury risk—or previews the shortest route and stamina cost when a Ready searcher is selected.'
+  },
+  field_radio: {
+    id: 'field_radio',
+    title: 'Field Radio & Weather',
+    body: 'Open Field Radio anytime to check live Intel (0–10), the highlighted Assumed Sector, Current & Forecasted Weather modifiers, and the full mission transcript.'
+  },
+  county_support: {
+    id: 'county_support',
+    title: 'Tactical Agency Support',
+    body: 'You get 1 County Support callout total per mission across all agencies—pick an agency and deploy whichever unlocked tier fits the crisis.'
+  }
+};
+
 // Re-export extracted static narrative pools so existing imports from ./config.js remain intact
 export {
   PATIENT_LOCATED_STORIES,

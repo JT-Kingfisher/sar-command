@@ -1,6 +1,7 @@
 import {
   CONFIG,
   HQ_TIERS,
+  TUTORIAL_TIPS,
   getCommanderRank,
   formatDuration,
   formatClockHHMM,
@@ -11,11 +12,19 @@ import {
   state,
   saveGame,
   createDefaultSettings,
+  createDefaultTutorialState,
   getMissionPace,
   getWeatherAlertsEnabled,
   getDefaultOperationMode,
-  getMatureContentEnabled
+  getMatureContentEnabled,
+  isTutorialEnabled,
+  hasSeenTutorialTip,
+  markTutorialTipSeen,
+  setTutorialEnabled
 } from '../state.js';
+import {
+  showToast
+} from './shared.js';
 
 /* =======================================================
    DEBRIEF, VICTORY, GAME OVER, RADIO ALERT & SETTINGS UI
@@ -1112,6 +1121,30 @@ export function renderGameSettingsModal() {
   if (matureDesc) {
     matureDesc.textContent = 'Occasional stronger language in field radio alerts & IC pull-out replies.';
   }
+
+  // Tutorial Tips toggle
+  const tutOn = isTutorialEnabled();
+  const tutBadge = document.getElementById('setting-tutorial-badge');
+  const btnTutOn = document.getElementById('btn-setting-tutorial-on');
+  const btnTutOff = document.getElementById('btn-setting-tutorial-off');
+  const tutDesc = document.getElementById('setting-tutorial-desc');
+  if (tutBadge) {
+    tutBadge.textContent = tutOn ? 'ON' : 'OFF';
+    tutBadge.className = tutOn
+      ? 'text-[10px] font-mono-tac font-bold uppercase px-2 py-0.5 rounded-md bg-emerald-950/80 text-emerald-300 border border-emerald-500/50 shrink-0'
+      : 'text-[10px] font-mono-tac font-bold uppercase px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-600/60 shrink-0';
+  }
+  if (btnTutOn && btnTutOff) {
+    btnTutOn.className = tutOn
+      ? 'py-2 px-2 rounded-lg text-[11px] font-mono-tac font-extrabold uppercase tracking-wide bg-emerald-400 text-slate-950 transition'
+      : 'py-2 px-2 rounded-lg text-[11px] font-mono-tac font-extrabold uppercase tracking-wide text-slate-400 hover:text-slate-200 transition';
+    btnTutOff.className = !tutOn
+      ? 'py-2 px-2 rounded-lg text-[11px] font-mono-tac font-extrabold uppercase tracking-wide bg-slate-600 text-white transition'
+      : 'py-2 px-2 rounded-lg text-[11px] font-mono-tac font-extrabold uppercase tracking-wide text-slate-400 hover:text-slate-200 transition';
+  }
+  if (tutDesc) {
+    tutDesc.textContent = 'First-time Agency Administrator briefings when opening new stations or mission controls.';
+  }
 }
 
 /**
@@ -1164,4 +1197,211 @@ export function setMatureContentSetting(enabled) {
   state.commanderState.settings.matureContent = Boolean(enabled);
   saveGame(false);
   renderGameSettingsModal();
+}
+
+/**
+ * Updates commanderState.tutorial.enabled (true/false), refreshes Game Settings UI, and auto-saves.
+ */
+export function setTutorialTipsSetting(enabled) {
+  setTutorialEnabled(Boolean(enabled));
+  renderGameSettingsModal();
+}
+
+/* =======================================================
+   AGENCY ADMINISTRATOR // COMMAND BRIEFING (TUTORIAL MODAL)
+   ======================================================= */
+let pendingTutorialContinue = null;
+
+function isHigherPriorityModalOpen() {
+  const blockingIds = ['modal-radio-alert', 'modal-abort', 'modal-back-to-back', 'modal-tutorial'];
+  return blockingIds.some((id) => {
+    const el = document.getElementById(id);
+    return Boolean(el && !el.classList.contains('hidden'));
+  });
+}
+
+/**
+ * Syncs the inline Mission Pace & Weather Alerts segmented toggles inside the Welcome Brief modal.
+ */
+export function renderWelcomeSetupToggles() {
+  const pace = getMissionPace();
+  const wxOn = getWeatherAlertsEnabled();
+
+  const paceBadge = document.getElementById('welcome-pace-badge');
+  const btn1x = document.getElementById('btn-welcome-pace-1x');
+  const btn2x = document.getElementById('btn-welcome-pace-2x');
+  if (paceBadge) paceBadge.textContent = pace === 2 ? '2x' : '1x';
+  if (btn1x && btn2x) {
+    btn1x.className = pace === 1
+      ? 'py-1.5 px-2 rounded-md text-[10px] font-mono-tac font-extrabold uppercase tracking-wide bg-amber-400 text-slate-950 transition'
+      : 'py-1.5 px-2 rounded-md text-[10px] font-mono-tac font-extrabold uppercase tracking-wide text-slate-400 hover:text-slate-200 transition';
+    btn2x.className = pace === 2
+      ? 'py-1.5 px-2 rounded-md text-[10px] font-mono-tac font-extrabold uppercase tracking-wide bg-amber-400 text-slate-950 transition'
+      : 'py-1.5 px-2 rounded-md text-[10px] font-mono-tac font-extrabold uppercase tracking-wide text-slate-400 hover:text-slate-200 transition';
+  }
+
+  const wxBadge = document.getElementById('welcome-weather-badge');
+  const btnWxOn = document.getElementById('btn-welcome-weather-on');
+  const btnWxOff = document.getElementById('btn-welcome-weather-off');
+  if (wxBadge) {
+    wxBadge.textContent = wxOn ? 'ON' : 'OFF';
+    wxBadge.className = wxOn
+      ? 'text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-500/50'
+      : 'text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-600/60';
+  }
+  if (btnWxOn && btnWxOff) {
+    btnWxOn.className = wxOn
+      ? 'py-1.5 px-2 rounded-md text-[10px] font-mono-tac font-extrabold uppercase tracking-wide bg-emerald-400 text-slate-950 transition'
+      : 'py-1.5 px-2 rounded-md text-[10px] font-mono-tac font-extrabold uppercase tracking-wide text-slate-400 hover:text-slate-200 transition';
+    btnWxOff.className = !wxOn
+      ? 'py-1.5 px-2 rounded-md text-[10px] font-mono-tac font-extrabold uppercase tracking-wide bg-slate-600 text-white transition'
+      : 'py-1.5 px-2 rounded-md text-[10px] font-mono-tac font-extrabold uppercase tracking-wide text-slate-400 hover:text-slate-200 transition';
+  }
+}
+
+function renderTutorialDetailsCard(tip = null) {
+  const bodyEl = document.getElementById('tutorial-modal-body');
+  const lcdBox = bodyEl?.parentElement;
+  const host = lcdBox?.parentElement;
+  if (!host || !lcdBox) return;
+
+  let detailsEl = host.querySelector('[data-tutorial-details]');
+  const bullets = Array.isArray(tip?.bullets) ? tip.bullets : [];
+  if (bullets.length === 0) {
+    if (detailsEl) {
+      detailsEl.classList.add('hidden');
+      detailsEl.innerHTML = '';
+    }
+    return;
+  }
+
+  if (!detailsEl) {
+    detailsEl = document.createElement('div');
+    detailsEl.setAttribute('data-tutorial-details', 'true');
+    lcdBox.insertAdjacentElement('afterend', detailsEl);
+  }
+
+  const toneMap = {
+    sky: 'text-sky-300',
+    emerald: 'text-emerald-300',
+    amber: 'text-amber-300',
+    rose: 'text-rose-300'
+  };
+
+  detailsEl.className = 'bg-[#0c1218]/95 border border-slate-700/80 rounded-xl p-2.5 space-y-1.5';
+  detailsEl.innerHTML = `
+    ${tip.detailsTitle ? `<div class="text-[9px] font-mono-tac font-extrabold uppercase tracking-wider text-amber-300/95 pb-1 border-b border-slate-800">${tip.detailsTitle}</div>` : ''}
+    <ul class="space-y-1.5">
+      ${bullets.map((b) => `
+        <li class="flex items-start gap-1.5 text-[11px] font-mono-tac leading-snug text-slate-300">
+          <span class="${toneMap[b.tone] || 'text-amber-300'} font-bold shrink-0">&bull;</span>
+          <span><strong class="${toneMap[b.tone] || 'text-amber-300'} font-extrabold">${b.label}:</strong> ${b.text}</span>
+        </li>
+      `).join('')}
+    </ul>
+  `;
+}
+
+/**
+ * Mode A: Opens the New Game Welcome & Initial Setup Brief modal once upon entering HQ.
+ */
+export function openWelcomeBriefModal() {
+  const cmd = state.commanderState;
+  const modal = document.getElementById('modal-tutorial');
+  if (!cmd || !modal) return false;
+  if (isHigherPriorityModalOpen()) return false;
+
+  pendingTutorialContinue = null;
+  document.getElementById('tutorial-modal-tag').textContent = 'INITIAL SETUP';
+  document.getElementById('tutorial-modal-eyebrow').textContent = `${cmd.townName} SAR Oversight`;
+  document.getElementById('tutorial-modal-title').textContent = `Welcome, Commander ${cmd.commanderName}`;
+  document.getElementById('tutorial-modal-body').textContent =
+    `Welcome to ${cmd.townName} Search & Rescue. Take live emergencies at Dispatch, guide crews to locate and extract subjects before time runs out, and grow your outfit through Headquarters, Crew Area, and County Services.`;
+  renderTutorialDetailsCard(null);
+
+  document.getElementById('tutorial-welcome-controls').classList.remove('hidden');
+  document.getElementById('tutorial-welcome-footer').classList.remove('hidden');
+  document.getElementById('tutorial-tip-footer').classList.add('hidden');
+
+  renderWelcomeSetupToggles();
+  modal.classList.remove('hidden');
+  return true;
+}
+
+/**
+ * Finalizes the Welcome Brief choice ("Skip Tutorial" vs. "Begin Command (Tutorial ON)").
+ */
+export function completeWelcomeBrief(enableTutorial) {
+  const cmd = state.commanderState;
+  if (cmd) {
+    if (!cmd.tutorial || typeof cmd.tutorial !== 'object') {
+      cmd.tutorial = createDefaultTutorialState();
+    }
+    cmd.tutorial.welcomeShown = true;
+    cmd.tutorial.enabled = Boolean(enableTutorial);
+    saveGame(false);
+  }
+  const modal = document.getElementById('modal-tutorial');
+  if (modal) modal.classList.add('hidden');
+  renderGameSettingsModal();
+  showToast(
+    enableTutorial
+      ? 'Command active — first-time briefing tips enabled.'
+      : 'Command active — tutorial tips skipped (re-enable anytime in Game Settings).'
+  );
+}
+
+/**
+ * Mode B: Opens a once-per-career contextual Agency Administrator briefing card.
+ * Returns true if shown, false if skipped (disabled, already seen, or higher-priority modal open).
+ */
+export function openTutorialTipModal(tipId, onContinue = null) {
+  const cmd = state.commanderState;
+  const tip = TUTORIAL_TIPS[tipId];
+  const modal = document.getElementById('modal-tutorial');
+  if (!cmd || !tip || !modal) return false;
+  if (!isTutorialEnabled(cmd) || hasSeenTutorialTip(cmd, tipId)) return false;
+  if (isHigherPriorityModalOpen()) return false;
+
+  // Mark seen immediately so the same briefing can never trigger twice
+  markTutorialTipSeen(cmd, tipId);
+  pendingTutorialContinue = typeof onContinue === 'function' ? onContinue : null;
+
+  document.getElementById('tutorial-modal-tag').textContent = 'FIELD BRIEF';
+  document.getElementById('tutorial-modal-eyebrow').textContent = `${cmd.townName} SAR Oversight`;
+  document.getElementById('tutorial-modal-title').textContent = tip.title;
+  document.getElementById('tutorial-modal-body').textContent = tip.body;
+  renderTutorialDetailsCard(tip);
+
+  document.getElementById('tutorial-welcome-controls').classList.add('hidden');
+  document.getElementById('tutorial-welcome-footer').classList.add('hidden');
+  document.getElementById('tutorial-tip-footer').classList.remove('hidden');
+
+  const gotItBtn = document.getElementById('btn-tutorial-got-it');
+  if (gotItBtn) {
+    gotItBtn.textContent = pendingTutorialContinue ? 'Got It — Continue' : 'Got It';
+  }
+
+  modal.classList.remove('hidden');
+  return true;
+}
+
+/**
+ * Dismisses a contextual briefing card, optionally disabling future tutorial tips,
+ * and immediately invokes any deferred follow-up action so the player's click is never lost.
+ */
+export function dismissTutorialTipModal(disableAll = false) {
+  if (disableAll) {
+    setTutorialEnabled(false);
+    renderGameSettingsModal();
+    showToast('Tutorial tips turned off (re-enable anytime in Game Settings).');
+  }
+  const modal = document.getElementById('modal-tutorial');
+  if (modal) modal.classList.add('hidden');
+
+  const cb = pendingTutorialContinue;
+  pendingTutorialContinue = null;
+  if (typeof cb === 'function') {
+    cb();
+  }
 }
