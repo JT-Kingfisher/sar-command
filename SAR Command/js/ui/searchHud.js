@@ -40,7 +40,8 @@ import {
 } from '../renderers/hqCanvas.js';
 import {
   copyPlaytestReport,
-  downloadPlaytestReport
+  downloadPlaytestReport,
+  sharePlaytestReport
 } from '../playtestReport.js';
 import {
   showToast
@@ -1428,10 +1429,10 @@ export function renderRadioModal() {
  * briefly flips the tapped button to "Copied ✓" for 2s, and shows an emerald toast.
  */
 export async function handleCopyPlaytestReport(btnEl, mode = 'auto') {
-  const defaultLabel = mode === 'live' ? 'Copy Playtest Log' : 'Copy Playtest Report';
+  const defaultLabel = mode === 'live' ? 'Copy Playtest Log' : 'Copy';
   const defaultCls = mode === 'live'
     ? 'btn-secondary w-full py-2 px-3 rounded-xl text-[11px] font-mono-tac font-bold uppercase tracking-wider text-sky-200 border-sky-500/50 hover:bg-slate-800'
-    : 'btn-secondary col-span-3 py-2 px-2.5 rounded-xl text-[11px] font-mono-tac font-bold uppercase tracking-wide text-sky-200 border-sky-500/50 hover:bg-slate-800';
+    : 'btn-secondary py-2 px-2 rounded-xl text-[11px] font-mono-tac font-bold uppercase tracking-wide text-sky-200 border-sky-500/50 hover:bg-slate-800';
 
   const res = await copyPlaytestReport(mode);
   if (res.ok) {
@@ -1440,7 +1441,7 @@ export async function handleCopyPlaytestReport(btnEl, mode = 'auto') {
       btnEl.textContent = 'Copied ✓';
       btnEl.className = mode === 'live'
         ? 'w-full py-2 px-3 rounded-xl text-[11px] font-mono-tac font-extrabold uppercase tracking-wider bg-emerald-950/90 border border-emerald-400/80 text-emerald-200 transition'
-        : 'col-span-3 py-2 px-2.5 rounded-xl text-[11px] font-mono-tac font-extrabold uppercase tracking-wide bg-emerald-950/90 border border-emerald-400/80 text-emerald-200 transition';
+        : 'py-2 px-2 rounded-xl text-[11px] font-mono-tac font-extrabold uppercase tracking-wide bg-emerald-950/90 border border-emerald-400/80 text-emerald-200 transition';
       btnEl._copyTimer = setTimeout(() => {
         btnEl.textContent = defaultLabel;
         btnEl.className = defaultCls;
@@ -1448,7 +1449,37 @@ export async function handleCopyPlaytestReport(btnEl, mode = 'auto') {
     }
     showToast('Playtest report copied — paste into text or Discord!', 'emerald');
   } else {
-    showToast('Could not copy automatically — try Download .txt instead.', 'amber');
+    showToast('Could not copy automatically — try .txt instead.', 'amber');
+  }
+}
+
+/**
+ * Triggers 1-tap native mobile Web Share API (attaching .txt File or plain text),
+ * silently ignoring user cancellation (AbortError), and falling back cleanly to
+ * .txt download + clipboard copy on desktop browsers.
+ */
+export async function handleSharePlaytestReport(btnEl, mode = 'auto') {
+  const defaultCls = 'py-2 px-2 rounded-xl text-[11px] font-mono-tac font-extrabold uppercase tracking-wide bg-sky-500/90 hover:bg-sky-400 text-slate-950 border border-sky-300/70 active:scale-95 transition';
+  const res = await sharePlaytestReport(mode);
+  if (res.aborted) return;
+
+  if (res.ok) {
+    if (btnEl) {
+      clearTimeout(btnEl._shareTimer);
+      btnEl.textContent = 'Shared ✓';
+      btnEl.className = 'py-2 px-2 rounded-xl text-[11px] font-mono-tac font-extrabold uppercase tracking-wide bg-emerald-500/90 text-slate-950 border border-emerald-300/80 transition';
+      btnEl._shareTimer = setTimeout(() => {
+        btnEl.textContent = 'Share';
+        btnEl.className = defaultCls;
+      }, 2000);
+    }
+    if (res.method === 'download_and_copy') {
+      showToast('Report downloaded (.txt) & copied to clipboard.', 'emerald');
+    } else {
+      showToast('Playtest report shared!', 'emerald');
+    }
+  } else {
+    showToast('Could not share report — try Copy or .txt.', 'amber');
   }
 }
 

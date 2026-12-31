@@ -374,9 +374,51 @@ export function updateSearchStatus(delta) {
   state.missionState.searchStatus = Math.max(0, Math.min(100, state.missionState.searchStatus + delta));
 }
 
+/**
+ * Marks the real-life mission wall-clock as actively running (closing any open paused interval).
+ */
+export function markRealTimerResumed() {
+  const tel = state.missionState?.telemetry;
+  if (!tel || tel.realEndMs !== null) return;
+  if (Number.isFinite(Number(tel.realPauseStartedAtMs))) {
+    tel.realPausedMs = (Number(tel.realPausedMs) || 0) + Math.max(0, Date.now() - Number(tel.realPauseStartedAtMs));
+    tel.realPauseStartedAtMs = null;
+  }
+}
+
+/**
+ * Marks the real-life mission wall-clock as paused (opening a paused/planning interval if not already open).
+ */
+export function markRealTimerPaused() {
+  const tel = state.missionState?.telemetry;
+  if (!tel || tel.realEndMs !== null) return;
+  if (tel.realPauseStartedAtMs === null || tel.realPauseStartedAtMs === undefined) {
+    tel.realPauseStartedAtMs = Date.now();
+  }
+}
+
+/**
+ * Freezes the real-life wall-clock mission timer once at mission completion (idempotent).
+ */
+export function finalizeRealMissionTimer() {
+  const tel = state.missionState?.telemetry;
+  if (!tel || tel.realEndMs !== null) return;
+  const now = Date.now();
+  if (Number.isFinite(Number(tel.realPauseStartedAtMs))) {
+    tel.realPausedMs = (Number(tel.realPausedMs) || 0) + Math.max(0, now - Number(tel.realPauseStartedAtMs));
+    tel.realPauseStartedAtMs = null;
+  }
+  const startMs = Number.isFinite(Number(tel.realStartMs)) ? Number(tel.realStartMs) : now;
+  tel.realEndMs = now;
+  tel.realTotalMs = Math.max(0, now - startMs);
+  tel.realPausedMs = Math.max(0, Math.min(Number(tel.realPausedMs) || 0, tel.realTotalMs));
+  tel.realActiveMs = Math.max(0, tel.realTotalMs - tel.realPausedMs);
+}
+
 export function stopExecutionLoop() {
   if (state.executionTimer !== null) {
     clearInterval(state.executionTimer);
     state.executionTimer = null;
+    markRealTimerPaused();
   }
 }

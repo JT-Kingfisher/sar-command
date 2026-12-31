@@ -27,6 +27,9 @@ import {
   setTutorialEnabled
 } from '../state.js';
 import {
+  formatRealDuration
+} from '../playtestReport.js';
+import {
   showToast
 } from './shared.js';
 
@@ -464,14 +467,26 @@ export function renderDebriefScreen(summary, options = {}) {
   document.getElementById('debrief-hours').textContent = elapsedStr;
   document.getElementById('debrief-cleared').textContent = `${state.missionState.clearedCount} / ${state.missionState.tiles.length}`;
 
-  // Reset Debrief Playtest Copy button state and IC Commander Notes cleanly on fresh debrief render
+  // Reset Debrief Playtest Share/Copy button states, Real-Life Time readout & IC Commander Notes cleanly
+  const realTimeEl = document.getElementById('debrief-real-time');
+  if (realTimeEl) {
+    const snapTel = summary?.missionSnapshot?.telemetry || state.missionState?.telemetry || {};
+    const realTotalMs = Number(snapTel.realTotalMs) || 0;
+    realTimeEl.textContent = `Mission Real Time: ${formatRealDuration(realTotalMs)}`;
+  }
   const notesEl = document.getElementById('debrief-ic-notes');
   if (notesEl && !preserveNotes) notesEl.value = '';
+  const debriefShareBtn = document.getElementById('btn-debrief-share-report');
+  if (debriefShareBtn) {
+    clearTimeout(debriefShareBtn._shareTimer);
+    debriefShareBtn.textContent = 'Share';
+    debriefShareBtn.className = 'py-2 px-2 rounded-xl text-[11px] font-mono-tac font-extrabold uppercase tracking-wide bg-sky-500/90 hover:bg-sky-400 text-slate-950 border border-sky-300/70 active:scale-95 transition';
+  }
   const debriefCopyBtn = document.getElementById('btn-debrief-copy-report');
   if (debriefCopyBtn) {
     clearTimeout(debriefCopyBtn._copyTimer);
-    debriefCopyBtn.textContent = 'Copy Playtest Report';
-    debriefCopyBtn.className = 'btn-secondary col-span-3 py-2 px-2.5 rounded-xl text-[11px] font-mono-tac font-bold uppercase tracking-wide text-sky-200 border-sky-500/50 hover:bg-slate-800';
+    debriefCopyBtn.textContent = 'Copy';
+    debriefCopyBtn.className = 'btn-secondary py-2 px-2 rounded-xl text-[11px] font-mono-tac font-bold uppercase tracking-wide text-sky-200 border-sky-500/50 hover:bg-slate-800';
   }
 
   // Footer Note & Primary CTA Button (Anti-Dodge Guard while Back-to-Back callout is pending)

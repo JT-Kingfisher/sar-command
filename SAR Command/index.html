@@ -854,22 +854,25 @@
 
         <!-- Playtest Feedback Report Controls (Always Active) -->
         <div class="bg-[#141b22] border border-slate-800 rounded-xl p-2.5 space-y-2">
-          <div class="flex items-center justify-between text-[9px] font-mono-tac uppercase tracking-wider text-slate-400 font-bold">
+          <div class="flex items-center justify-between gap-2 text-[9px] font-mono-tac uppercase tracking-wider text-slate-400 font-bold">
             <span>Playtest Feedback</span>
-            <span class="text-sky-400/90">Share Metrics &amp; Radio Log</span>
+            <span id="debrief-real-time" class="text-sky-400/95">Mission Real Time: 0s</span>
           </div>
           <div class="space-y-1">
             <label for="debrief-ic-notes" class="block text-[10px] font-mono-tac text-slate-300 font-semibold">
-              IC Commander Notes <span class="text-slate-500 font-normal">(Optional &mdash; included in copied report)</span>
+              IC Commander Notes <span class="text-slate-500 font-normal">(Optional &mdash; included in shared/copied report)</span>
             </label>
-            <textarea id="debrief-ic-notes" rows="3" placeholder="Jot down thoughts on pacing, timers, confusion, or bugs before copying..." class="bg-[#0d141c] border border-slate-700 text-slate-100 placeholder-slate-500 rounded-lg p-2 text-sm resize-y w-full focus:outline-none focus:border-sky-500"></textarea>
+            <textarea id="debrief-ic-notes" rows="3" placeholder="Jot down thoughts on pacing, timers, confusion, or bugs before sharing or copying..." class="bg-[#0d141c] border border-slate-700 text-slate-100 placeholder-slate-500 rounded-lg p-2 text-sm resize-y w-full focus:outline-none focus:border-sky-500"></textarea>
           </div>
-          <div class="grid grid-cols-5 gap-2">
-            <button id="btn-debrief-copy-report" type="button" class="btn-secondary col-span-3 py-2 px-2.5 rounded-xl text-[11px] font-mono-tac font-bold uppercase tracking-wide text-sky-200 border-sky-500/50 hover:bg-slate-800">
-              Copy Playtest Report
+          <div class="grid grid-cols-3 gap-2">
+            <button id="btn-debrief-share-report" type="button" class="py-2 px-2 rounded-xl text-[11px] font-mono-tac font-extrabold uppercase tracking-wide bg-sky-500/90 hover:bg-sky-400 text-slate-950 border border-sky-300/70 active:scale-95 transition">
+              Share
             </button>
-            <button id="btn-debrief-download-report" type="button" class="btn-secondary col-span-2 py-2 px-2 rounded-xl text-[11px] font-mono-tac font-bold uppercase tracking-wide text-emerald-200 border-emerald-600/50 hover:bg-slate-800">
-              Download .txt
+            <button id="btn-debrief-copy-report" type="button" class="btn-secondary py-2 px-2 rounded-xl text-[11px] font-mono-tac font-bold uppercase tracking-wide text-sky-200 border-sky-500/50 hover:bg-slate-800">
+              Copy
+            </button>
+            <button id="btn-debrief-download-report" type="button" class="btn-secondary py-2 px-2 rounded-xl text-[11px] font-mono-tac font-bold uppercase tracking-wide text-emerald-200 border-emerald-600/50 hover:bg-slate-800">
+              .txt
             </button>
           </div>
         </div>

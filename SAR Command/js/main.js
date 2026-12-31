@@ -50,6 +50,7 @@ import {
   openDispatchStormModal,
   closeDispatchStormModal,
   handleCopyPlaytestReport,
+  handleSharePlaytestReport,
   handleDownloadPlaytestReport
 } from './ui.js';
 import {
@@ -654,6 +655,9 @@ function initEventListeners() {
   });
 
   // Debrief Screen
+  document.getElementById('btn-debrief-share-report').addEventListener('click', (e) => {
+    handleSharePlaytestReport(e.currentTarget, 'auto');
+  });
   document.getElementById('btn-debrief-copy-report').addEventListener('click', (e) => {
     handleCopyPlaytestReport(e.currentTarget, 'auto');
   });

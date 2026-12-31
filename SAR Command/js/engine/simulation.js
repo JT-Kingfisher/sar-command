@@ -69,6 +69,7 @@ import {
   enqueueRadioAlerts,
   getBlockingIdleSearchers,
   updateSearchStatus,
+  markRealTimerResumed,
   stopExecutionLoop,
   getBuddyPartner,
   isBuddyPaired,
@@ -363,6 +364,7 @@ export function startMission(report, options = {}) {
     intelLog
   ];
 
+  const realNowMs = Date.now();
   state.missionState = {
     report,
     isNight,
@@ -409,7 +411,13 @@ export function startMission(report, options = {}) {
       countedAssists: [],
       buddyTeamsFormed: 0,
       agenciesCalled: [],
-      idleOverridesUsed: 0
+      idleOverridesUsed: 0,
+      realStartMs: realNowMs,
+      realEndMs: null,
+      realTotalMs: 0,
+      realPausedMs: 0,
+      realPauseStartedAtMs: realNowMs,
+      realActiveMs: 0
     },
     fullRadioLog: openingLogs.map((line) => stampRadioLogLine(line, 0)),
     radioLog: openingLogs.slice(-2)
@@ -1924,6 +1932,7 @@ export function toggleExecuteMission(options = {}) {
   state.holdRequestedInBatch = false;
   state.pendingAssignment = null;
 
+  markRealTimerResumed();
   state.executionTimer = setInterval(runExecutionTick, getMissionTickIntervalMs());
 
   // Immediately render "Running... (Tap to Pause)" on frame 0 now that executionTimer is active

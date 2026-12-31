@@ -38,6 +38,7 @@ export {
   pulseIdleCrewCard,
   renderRadioModal,
   handleCopyPlaytestReport,
+  handleSharePlaytestReport,
   handleDownloadPlaytestReport
 } from './ui/searchHud.js';
 

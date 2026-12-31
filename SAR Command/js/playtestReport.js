@@ -26,6 +26,21 @@ function formatSearchLimitHours(totalMinutes) {
   return `${formatted}h`;
 }
 
+/**
+ * Formats a real-world elapsed duration (milliseconds) into a clean human-readable string:
+ * e.g., 45s, 4m 18s, 1h 06m 12s.
+ */
+export function formatRealDuration(ms) {
+  const totalSec = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  const pad2 = (n) => String(n).padStart(2, '0');
+  if (hrs > 0) return `${hrs}h ${pad2(mins)}m ${pad2(secs)}s`;
+  if (mins > 0) return `${mins}m ${pad2(secs)}s`;
+  return `${secs}s`;
+}
+
 function formatPatientLine(pat) {
   const tierLabel = (CARRY_TIERS[pat.carryTier] || CARRY_TIERS.assisted).label;
   let statusText = 'In Progress';
@@ -85,6 +100,15 @@ function resolveReportData(mode = 'auto') {
   const paidCount = roster.filter((v) => v.type === 'employee').length;
   const volCount = roster.length - paidCount;
   const ownedGear = formatOwnedEquipmentNames(cmd);
+  const nowMs = Date.now();
+  const realStartMs = Number.isFinite(Number(tel.realStartMs)) ? Number(tel.realStartMs) : nowMs;
+  const isFrozen = tel.realEndMs !== null && tel.realEndMs !== undefined;
+  const liveTotalMs = isFrozen ? Math.max(0, Number(tel.realTotalMs) || 0) : Math.max(0, nowMs - realStartMs);
+  const rawPausedMs = isFrozen
+    ? (Number(tel.realPausedMs) || 0)
+    : (Number(tel.realPausedMs) || 0) + (Number.isFinite(Number(tel.realPauseStartedAtMs)) ? Math.max(0, nowMs - Number(tel.realPauseStartedAtMs)) : 0);
+  const livePausedMs = Math.max(0, Math.min(rawPausedMs, liveTotalMs));
+  const liveActiveMs = Math.max(0, liveTotalMs - livePausedMs);
 
   return {
     isLive: true,
@@ -132,7 +156,12 @@ function resolveReportData(mode = 'auto') {
               ? [`${ms.agencySupportUsed.agencyName} — ${ms.agencySupportUsed.tierName} (-${ms.agencySupportUsed.influenceCost} Inf)`]
               : []),
         idleOverridesUsed: tel.idleOverridesUsed || 0,
-        severeWeatherStayBonus: Number(ms.severeWeatherStayBonus) || 0
+        severeWeatherStayBonus: Number(ms.severeWeatherStayBonus) || 0,
+        realStartMs,
+        realEndMs: isFrozen ? Number(tel.realEndMs) : null,
+        realTotalMs: liveTotalMs,
+        realPausedMs: livePausedMs,
+        realActiveMs: liveActiveMs
       },
       intelEnd: ms.intel || 0,
       minutesElapsed: ms.minutesElapsed || 0,
@@ -208,6 +237,11 @@ export function buildPlaytestReport(mode = 'auto') {
 
   const stormBonusPct = Math.round((Number(t.severeWeatherStayBonus) || 0) * 100);
   const stormBonusSuffix = stormBonusPct > 0 ? ` | Storm Bonus: +${stormBonusPct}%` : '';
+  const realTotalMs = Number(t.realTotalMs) || 0;
+  const realPausedMs = Math.min(Number(t.realPausedMs) || 0, realTotalMs);
+  const realActiveMs = Number.isFinite(Number(t.realActiveMs))
+    ? Math.max(0, Number(t.realActiveMs))
+    : Math.max(0, realTotalMs - realPausedMs);
 
   const lines = [
     `=== SAR COMMAND PLAYTEST REPORT (${PLAYTEST_VERSION}) ===`,
@@ -217,6 +251,7 @@ export function buildPlaytestReport(mode = 'auto') {
     `Back-to-Back Callout: ${backToBackText}`,
     `Weather: ${weatherSummaryLine} | Intel Start→End: ${t.intelStart}/10 → ${snap.intelEnd}/10`,
     `Outcome: ${snap.outcomeLabel}${stormBonusSuffix} | Elapsed: ${formatDuration(snap.minutesElapsed)} | Search Limit: ${formatSearchLimitHours(r.maxMinutes)}`,
+    `Real-Life Time: ${formatRealDuration(realTotalMs)} (Active: ${formatRealDuration(realActiveMs)} | Paused/Planning: ${formatRealDuration(realPausedMs)})`,
     'Patients:',
     ...patientLines,
     `Crew Used: ${snap.crewCounts.total} (${snap.crewCounts.paid} Paid, ${snap.crewCounts.vol} Vol) | Rests: ${t.restsTaken} | Litter Assists: ${t.litterAssists} | Buddy Teams: ${t.buddyTeamsFormed || 0}`,
@@ -275,12 +310,7 @@ export async function copyPlaytestReport(mode = 'auto') {
   return { ok, text: reportText };
 }
 
-/**
- * Downloads the formatted Playtest Report as sar-playtest-[event]-[YYYYMMDD-HHMM].txt.
- */
-export function downloadPlaytestReport(mode = 'auto') {
-  const resolved = resolveReportData(mode);
-  const reportText = buildPlaytestReport(mode);
+function buildPlaytestFilename(resolved) {
   const rawEvent = resolved?.snap?.report?.type || 'mission';
   const sanitizedEvent = rawEvent
     .toLowerCase()
@@ -292,7 +322,16 @@ export function downloadPlaytestReport(mode = 'auto') {
   const stamp =
     `${now.getFullYear()}${pad2(now.getMonth() + 1)}${pad2(now.getDate())}-` +
     `${pad2(now.getHours())}${pad2(now.getMinutes())}`;
-  const filename = `sar-playtest-${sanitizedEvent}-${stamp}.txt`;
+  return `sar-playtest-${sanitizedEvent}-${stamp}.txt`;
+}
+
+/**
+ * Downloads the formatted Playtest Report as sar-playtest-[event]-[YYYYMMDD-HHMM].txt.
+ */
+export function downloadPlaytestReport(mode = 'auto') {
+  const resolved = resolveReportData(mode);
+  const reportText = buildPlaytestReport(mode);
+  const filename = buildPlaytestFilename(resolved);
 
   try {
     const blob = new Blob([reportText], { type: 'text/plain;charset=utf-8' });
@@ -309,4 +348,51 @@ export function downloadPlaytestReport(mode = 'auto') {
   } catch (_err) {
     return { ok: false, filename };
   }
+}
+
+/**
+ * 1-tap mobile Web Share API exporter (prefers sharing a clean .txt File, falling back
+ * to plain-text navigator.share, silently ignoring AbortError cancellations, and falling
+ * back cleanly to .txt download + clipboard copy on desktop browsers).
+ */
+export async function sharePlaytestReport(mode = 'auto') {
+  const resolved = resolveReportData(mode);
+  const reportText = buildPlaytestReport(mode);
+  const filename = buildPlaytestFilename(resolved);
+
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    try {
+      if (typeof File === 'function' && typeof navigator.canShare === 'function') {
+        const txtFile = new File([reportText], filename, { type: 'text/plain;charset=utf-8' });
+        if (navigator.canShare({ files: [txtFile] })) {
+          await navigator.share({
+            title: 'SAR Command Playtest Report',
+            text: 'SAR Command After-Action Playtest Report',
+            files: [txtFile]
+          });
+          return { ok: true, method: 'share_file', filename };
+        }
+      }
+      await navigator.share({
+        title: 'SAR Command Playtest Report',
+        text: reportText
+      });
+      return { ok: true, method: 'share_text', filename };
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        return { ok: false, aborted: true, method: 'share_aborted', filename };
+      }
+      // Fall through cleanly to download + copy fallback on unexpected share errors
+    }
+  }
+
+  const dl = downloadPlaytestReport(mode);
+  const copied = await copyTextWithFallback(reportText);
+  return {
+    ok: Boolean(dl.ok || copied),
+    method: 'download_and_copy',
+    downloaded: Boolean(dl.ok),
+    copied: Boolean(copied),
+    filename: dl.filename || filename
+  };
 }

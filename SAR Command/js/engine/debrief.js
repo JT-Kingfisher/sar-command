@@ -35,6 +35,7 @@ import {
 } from '../ui.js';
 import {
   clearRadioAlerts,
+  finalizeRealMissionTimer,
   stopExecutionLoop
 } from './shared.js';
 
@@ -49,6 +50,7 @@ import {
  */
 export function endMission(outcomeOrBool, reason) {
   stopExecutionLoop();
+  finalizeRealMissionTimer();
   clearRadioAlerts();
   const weatherStandDown = Boolean(outcomeOrBool && typeof outcomeOrBool === 'object' && outcomeOrBool.weatherStandDown);
   const outcome = weatherStandDown
@@ -530,7 +532,12 @@ export function endMission(outcomeOrBool, reason) {
       buddyTeamsFormed: tel.buddyTeamsFormed || 0,
       agenciesCalled: Array.isArray(tel.agenciesCalled) ? [...tel.agenciesCalled] : [],
       idleOverridesUsed: tel.idleOverridesUsed || 0,
-      severeWeatherStayBonus: stormBonusPct
+      severeWeatherStayBonus: stormBonusPct,
+      realStartMs: tel.realStartMs ?? null,
+      realEndMs: tel.realEndMs ?? null,
+      realTotalMs: Number(tel.realTotalMs) || 0,
+      realPausedMs: Number(tel.realPausedMs) || 0,
+      realActiveMs: Number(tel.realActiveMs) || 0
     },
     intelEnd: state.missionState.intel || 0,
     minutesElapsed: state.missionState.minutesElapsed || 0,
