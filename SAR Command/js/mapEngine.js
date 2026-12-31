@@ -1,4 +1,4 @@
-import { CONFIG, CARRY_TIERS, LITTER_TEAM_BONUSES, ROW_LETTERS, getFieldGearStats, randInt, pick } from './config.js';
+import { CONFIG, BUDDY_TEAM_CONFIG, CARRY_TIERS, LITTER_TEAM_BONUSES, ROW_LETTERS, getFieldGearStats, randInt, pick } from './config.js';
 import { state, hasEquipment, getGearLevel } from './state.js';
 
 /* =======================================================
@@ -234,6 +234,115 @@ export function generateTerrainMap(size, report) {
 }
 
 /**
+ * Returns the live paired Buddy Team partner for a searcher (verifying symmetry
+ * and that neither partner is sidelined RTB), or null if solo.
+ */
+export function getBuddyPartner(vol) {
+  if (!vol || !vol.buddyPartnerId || vol.status === 'injured') return null;
+  const roster = state.commanderState?.roster || [];
+  const partner = roster.find(
+    (v) => v && v.id === vol.buddyPartnerId && v.id !== vol.id && v.status !== 'injured'
+  );
+  if (!partner || partner.buddyPartnerId !== vol.id) return null;
+  return partner;
+}
+
+/**
+ * Returns true iff the searcher is currently paired with an active non-injured partner.
+ */
+export function isBuddyPaired(vol) {
+  return Boolean(getBuddyPartner(vol));
+}
+
+/**
+ * Returns [lead, partner] in deterministic canonical ID order when paired, or [vol] when solo.
+ */
+export function getBuddyPairMembers(vol) {
+  if (!vol) return [];
+  const partner = getBuddyPartner(vol);
+  if (!partner) return [vol];
+  return String(vol.id).localeCompare(String(partner.id)) <= 0 ? [vol, partner] : [partner, vol];
+}
+
+/**
+ * Returns true for solo searchers and for the canonical first member of a paired Buddy Team,
+ * ensuring simulation ticks process movement, search, clues, and risk rolls strictly once per unit.
+ */
+export function isBuddyLead(vol) {
+  if (!vol) return false;
+  const partner = getBuddyPartner(vol);
+  if (!partner) return true;
+  return String(vol.id).localeCompare(String(partner.id)) <= 0;
+}
+
+/**
+ * Returns a clean display name for a solo searcher or paired Buddy Team ("NameA & NameB").
+ */
+export function getBuddyTeamLabel(vol) {
+  if (!vol) return '';
+  const members = getBuddyPairMembers(vol);
+  return members.length > 1 ? `${members[0].name} & ${members[1].name}` : vol.name;
+}
+
+/**
+ * Computes exact averaged (A + B) / 2 effective stats and worst-partner stamina flags
+ * for a 2-person Buddy Team (shared single source of truth across math, TH Duty, and Team Pill UI).
+ */
+export function getBuddyTeamEffectiveStats(memberA, memberB = null) {
+  const pair = memberB ? [memberA, memberB].filter(Boolean) : getBuddyPairMembers(memberA);
+  const a = pair[0];
+  const b = pair[1] || a;
+  if (!a) {
+    return {
+      travelSpeed: 2,
+      searchSpeed: 2,
+      capability: 1,
+      currentStamina: 4,
+      maxStamina: 4,
+      minCurrentStamina: 4,
+      hasExhaustedMember: false,
+      hasFatiguedMember: false,
+      hasLowStaminaMember: false,
+      hasInjuredMember: false,
+      combinedRating: 7
+    };
+  }
+
+  const effA = getEffectiveVolunteerStats(a);
+  const effB = getEffectiveVolunteerStats(b);
+  const maxA = Number.isFinite(Number(a.maxStamina)) ? Number(a.maxStamina) : 4;
+  const maxB = Number.isFinite(Number(b.maxStamina)) ? Number(b.maxStamina) : 4;
+  const stmA = Number.isFinite(Number(a.currentStamina)) ? Number(a.currentStamina) : maxA;
+  const stmB = Number.isFinite(Number(b.currentStamina)) ? Number(b.currentStamina) : maxB;
+
+  const travelSpeed = (effA.travelSpeed + effB.travelSpeed) / 2;
+  const searchSpeed = (effA.searchSpeed + effB.searchSpeed) / 2;
+  const capability = (effA.capability + effB.capability) / 2;
+  const currentStamina = (stmA + stmB) / 2;
+  const maxStamina = (maxA + maxB) / 2;
+  const minCurrentStamina = Math.min(stmA, stmB);
+  const hasExhaustedMember = minCurrentStamina <= 0;
+  const hasFatiguedMember = !hasExhaustedMember && minCurrentStamina <= (CONFIG.STAMINA_FATIGUED_THRESHOLD ?? 1.0);
+  const hasLowStaminaMember = minCurrentStamina <= (CONFIG.STAMINA_LOW_THRESHOLD ?? 1.5);
+  const hasInjuredMember = Boolean(a.injuredInField || b.injuredInField);
+  const combinedRating = travelSpeed + searchSpeed + capability + (maxStamina * 0.5);
+
+  return {
+    travelSpeed,
+    searchSpeed,
+    capability,
+    currentStamina,
+    maxStamina,
+    minCurrentStamina,
+    hasExhaustedMember,
+    hasFatiguedMember,
+    hasLowStaminaMember,
+    hasInjuredMember,
+    combinedRating
+  };
+}
+
+/**
  * Returns a volunteer's effective stats for the active mission, applying any
  * temporary in-field injury penalties clamped to a minimum of 1.
  */
@@ -267,9 +376,10 @@ export function getStaminaModifiers(volunteer) {
 
 /**
  * Computes total stamina drained across a multi-tile travel path:
- * ~0.2 per quadrant step (0.1 on trails or ATV-assisted trails/meadows).
+ * ~0.2 per quadrant step (0.1 on trails or ATV-assisted trails/meadows),
+ * scaled by 0.80x per searcher when traveling as a paired Buddy Team.
  */
-export function computeRouteStaminaCost(waypoints) {
+export function computeRouteStaminaCost(waypoints, vol = null) {
   if (!Array.isArray(waypoints) || waypoints.length < 2 || !state.missionState) return 0;
   let total = 0;
   for (let i = 1; i < waypoints.length; i++) {
@@ -286,13 +396,15 @@ export function computeRouteStaminaCost(waypoints) {
     total += isEasyStep ? 0.1 : 0.2;
   }
   const stmRed = getActiveSupportEffects().staminaDrainReductionPct || 0;
-  return total * (1 - stmRed);
+  const buddyMult = vol && isBuddyPaired(vol) ? (BUDDY_TEAM_CONFIG.staminaDrainMultiplier ?? 0.80) : 1.0;
+  return total * (1 - stmRed) * buddyMult;
 }
 
 /**
- * Full-quadrant stamina cost (0% -> 100% search), averaging ~0.8 scaled lightly by difficulty/terrain.
+ * Full-quadrant stamina cost (0% -> 100% search), averaging ~0.8 scaled lightly by difficulty/terrain,
+ * and scaled by 0.80x per searcher when searching as a paired Buddy Team.
  */
-export function getQuadrantSearchStaminaCost(tile) {
+export function getQuadrantSearchStaminaCost(tile, vol = null) {
   if (!tile) return 0.8;
   const byDiff = { 1: 0.65, 2: 0.75, 3: 0.80, 4: 0.90, 5: 1.00 };
   let cost = byDiff[tile.difficulty] ?? 0.80;
@@ -302,7 +414,8 @@ export function getQuadrantSearchStaminaCost(tile) {
     cost = Math.max(0.60, cost - 0.05);
   }
   const stmRed = getActiveSupportEffects().staminaDrainReductionPct || 0;
-  return cost * (1 - stmRed);
+  const buddyMult = vol && isBuddyPaired(vol) ? (BUDDY_TEAM_CONFIG.staminaDrainMultiplier ?? 0.80) : 1.0;
+  return cost * (1 - stmRed) * buddyMult;
 }
 
 /**
@@ -348,15 +461,22 @@ function isFireMission(report = state.missionState?.report) {
 
 /**
  * Effective transit minutes adjusted by volunteer Travel Speed (1-5), Stamina fatigue,
- * and High SAR Agency Standing (8-10: -10% travel time).
+ * High SAR Agency Standing (8-15: -10% travel time), and Buddy Team (+15% travel speed / 0.85x time).
  */
 export function getEffectiveTransitMinutes(volunteer, baseMinutes) {
   if (baseMinutes <= 0) return 0;
-  const travelSpeed = getEffectiveVolunteerStats(volunteer).travelSpeed;
+  const members = getBuddyPairMembers(volunteer);
+  const paired = members.length > 1;
+  const travelSpeed = paired
+    ? getBuddyTeamEffectiveStats(members[0], members[1]).travelSpeed
+    : getEffectiveVolunteerStats(volunteer).travelSpeed;
   const mult = Math.max(0.55, 1 - (travelSpeed - 2) * 0.14);
-  const stmMult = getStaminaModifiers(volunteer).travelMult;
+  const stmMult = paired
+    ? Math.max(getStaminaModifiers(members[0]).travelMult, getStaminaModifiers(members[1]).travelMult)
+    : getStaminaModifiers(volunteer).travelMult;
   const standingMult = hasHighStandingBonus() ? 0.90 : 1.0;
-  return Math.max(5, Math.round(baseMinutes * mult * stmMult * standingMult));
+  const buddyMult = paired ? (BUDDY_TEAM_CONFIG.travelTimeMultiplier ?? 0.85) : 1.0;
+  return Math.max(5, Math.round(baseMinutes * mult * stmMult * standingMult * buddyMult));
 }
 
 /**
@@ -435,12 +555,16 @@ export function getExtractionStepCostMinutes(tile, carryTier = 'assisted') {
 
 /**
  * Search progress gained per minute (% of 100), modified by Search Speed, gear/vehicles, Police K-9 support,
- * weather, Stamina fatigue, High Standing, and Night Operation darkness (mitigated by Advanced Headlamps level).
+ * weather, Stamina fatigue, High Standing, Night Operation darkness, and Buddy Team (+30% search speed).
  */
 export function getSearchGainPerMinute(volunteer, tile) {
   const baseHourlyMap = { 1: 100, 2: 68, 3: 52, 4: 42, 5: 34 };
   const basePerHour = baseHourlyMap[tile.difficulty] || 42;
-  const searchSpeed = getEffectiveVolunteerStats(volunteer).searchSpeed;
+  const members = getBuddyPairMembers(volunteer);
+  const paired = members.length > 1;
+  const searchSpeed = paired
+    ? getBuddyTeamEffectiveStats(members[0], members[1]).searchSpeed
+    : getEffectiveVolunteerStats(volunteer).searchSpeed;
   let mult = 1 + (searchSpeed - 2) * 0.18;
   const vhfStats = getFieldGearStats('vhf_radios', getGearLevel('vhf_radios'));
   if (vhfStats.searchBonus > 0) mult *= (1 + vhfStats.searchBonus);
@@ -452,22 +576,30 @@ export function getSearchGainPerMinute(volunteer, tile) {
     mult *= (1 + supSearchBonus);
   }
   const wxSearchMult = state.missionState?.currentWeather?.searchMult ?? 1.0;
-  const stmSearchMult = getStaminaModifiers(volunteer).searchMult;
+  const stmSearchMult = paired
+    ? Math.min(getStaminaModifiers(members[0]).searchMult, getStaminaModifiers(members[1]).searchMult)
+    : getStaminaModifiers(volunteer).searchMult;
   const standingSearchMult = hasHighStandingBonus() ? 1.10 : 1.0;
   const hlStats = getFieldGearStats('headlamps', getGearLevel('headlamps'));
   const nightSearchMult = isNightMission() ? (1 - hlStats.nightSearchPenalty) : 1.0;
-  mult *= wxSearchMult * stmSearchMult * standingSearchMult * nightSearchMult;
+  const buddyMult = paired ? (BUDDY_TEAM_CONFIG.searchSpeedMultiplier ?? 1.30) : 1.0;
+  mult *= wxSearchMult * stmSearchMult * standingSearchMult * nightSearchMult * buddyMult;
   return (basePerHour * mult) / 60;
 }
 
 /**
  * Effective hourly injury probability, modified by Capability, gear, County Fire support, weather,
- * Stamina fatigue, High Standing, and Night Operation darkness (mitigated by Advanced Headlamps level).
+ * Stamina fatigue, High Standing, Night Operation darkness, and Buddy Team R1-R5 risk ceiling caps
+ * (5% / 10% / 14% / 18% / 20%) with a "never worse than solo" 0.75x rule.
  */
 export function getEffectiveHourlyRisk(volunteer, tile) {
   const riskChanceMap = { 1: 0.02, 2: 0.06, 3: 0.12, 4: 0.20, 5: 0.28 };
   const baseChance = riskChanceMap[tile.risk] || 0.05;
-  const cap = getEffectiveVolunteerStats(volunteer).capability;
+  const members = getBuddyPairMembers(volunteer);
+  const paired = members.length > 1;
+  const cap = paired
+    ? getBuddyTeamEffectiveStats(members[0], members[1]).capability
+    : getEffectiveVolunteerStats(volunteer).capability;
   let eff = baseChance * Math.max(0.25, 1 - (cap - 1) * 0.15);
   const medStats = getFieldGearStats('trauma_med_kits', getGearLevel('trauma_med_kits'));
   if (medStats.riskReduction > 0) eff *= (1 - medStats.riskReduction);
@@ -481,11 +613,22 @@ export function getEffectiveHourlyRisk(volunteer, tile) {
     eff *= (1 - (getActiveSupportEffects().fireRiskReductionPct || 0));
   }
   const wxRiskMult = state.missionState?.currentWeather?.riskMult ?? 1.0;
-  const stmRiskMult = getStaminaModifiers(volunteer).riskMult;
+  const stmRiskMult = paired
+    ? Math.max(getStaminaModifiers(members[0]).riskMult, getStaminaModifiers(members[1]).riskMult)
+    : getStaminaModifiers(volunteer).riskMult;
   const standingRiskMult = hasHighStandingBonus() ? 0.90 : 1.0;
   const hlStats = getFieldGearStats('headlamps', getGearLevel('headlamps'));
   const nightRiskMult = isNightMission() ? (1 + hlStats.nightRiskPenalty) : 1.0;
   eff *= wxRiskMult * stmRiskMult * standingRiskMult * nightRiskMult;
+
+  if (paired) {
+    const rTier = Math.max(1, Math.min(5, Math.round(tile.risk || 1)));
+    const tierCap = BUDDY_TEAM_CONFIG.riskCapsByRating?.[rTier] ?? 0.20;
+    const soloMult = BUDDY_TEAM_CONFIG.soloRiskReductionMultiplier ?? 0.75;
+    const teamRisk = Math.max(0.01, Math.min(eff * soloMult, tierCap));
+    return teamRisk;
+  }
+
   return Math.max(0.005, eff);
 }
 
@@ -582,16 +725,22 @@ export function buildAssignmentPreview(vol, tileId) {
   const { waypoints, rawMinutes } = findShortestPath(startLoc, tileId);
   const travelMinutes = rawMinutes > 0 ? getEffectiveTransitMinutes(vol, rawMinutes) : 0;
 
+  const members = getBuddyPairMembers(vol);
+  const paired = members.length > 1;
   const moveOnly = Boolean(tile.cleared);
   const gainPerMin = getSearchGainPerMinute(vol, tile);
   const remainingPct = Math.max(1, 100 - tile.progress);
   const searchMinutes = moveOnly ? 0 : Math.max(1, Math.ceil(remainingPct / gainPerMin));
-  const staminaCost = Number(computeRouteStaminaCost(waypoints).toFixed(2));
+  const staminaCost = Number(computeRouteStaminaCost(waypoints, vol).toFixed(2));
 
   const effChance = getEffectiveHourlyRisk(vol, tile);
   let riskLabel = 'Low';
   let riskColor = 'text-emerald-400';
-  if (effChance >= 0.15) {
+  if (paired) {
+    const pct = Math.max(1, Math.round(effChance * 100));
+    riskLabel = pct <= 7 ? `Low (${pct}%)` : pct <= 14 ? `Medium (${pct}%)` : `Capped (${pct}%)`;
+    riskColor = pct <= 7 ? 'text-emerald-400' : pct <= 14 ? 'text-cyan-300' : 'text-amber-300';
+  } else if (effChance >= 0.15) {
     riskLabel = 'High';
     riskColor = 'text-rose-400';
   } else if (effChance >= 0.07) {
@@ -600,6 +749,9 @@ export function buildAssignmentPreview(vol, tileId) {
   }
 
   const activeBonuses = [];
+  if (paired) {
+    activeBonuses.push('Buddy Team (+15% TRV • +30% SRC • Risk Cap 5–20%)');
+  }
   const pathTiles = waypoints
     .map((wp) => state.missionState.tiles.find((t) => t.id === wp))
     .filter(Boolean);
@@ -653,16 +805,17 @@ export function buildAssignmentPreview(vol, tileId) {
     }
   }
 
-  const stmMod = getStaminaModifiers(vol);
-  if (stmMod.state === 'exhausted') {
+  const stmStates = members.map((m) => getStaminaModifiers(m).state);
+  if (stmStates.includes('exhausted')) {
     activeBonuses.push('Exhausted (-50% Search, +25% Risk)');
-  } else if (stmMod.state === 'fatigued') {
+  } else if (stmStates.includes('fatigued')) {
     activeBonuses.push('Fatigued (-20% Search, +10% Risk)');
   }
 
   return {
     volunteerId: vol.id,
-    volunteerName: vol.name,
+    volunteerName: getBuddyTeamLabel(vol),
+    isBuddyTeam: paired,
     tileId,
     moveOnly,
     waypoints,
@@ -683,18 +836,27 @@ export function buildReturnToTrailheadPreview(vol) {
   const startLoc = vol.location || 'TH';
   const { waypoints, rawMinutes } = findShortestPath(startLoc, 'TH');
   const travelMinutes = rawMinutes > 0 ? getEffectiveTransitMinutes(vol, rawMinutes) : 0;
+  const members = getBuddyPairMembers(vol);
+  const paired = members.length > 1;
+  const memberIds = new Set(members.map((m) => m.id));
   const maxAttempts = CONFIG.TH_DUTY_MAX_ATTEMPTS ?? 2;
   const roster = state.commanderState?.roster || [];
   const inFlightDuty = roster.filter(
-    (v) => v.id !== vol.id && (v.status === 'th_duty' || (v.status === 'returning_th' && v.returningForThDuty))
+    (v) =>
+      !memberIds.has(v.id) &&
+      isBuddyLead(v) &&
+      (v.status === 'th_duty' || (v.status === 'returning_th' && v.returningForThDuty))
   ).length;
   const intelEligible = Boolean(
-    !vol.didThIntelDuty &&
+    members.some((m) => !m.didThIntelDuty) &&
     ((state.missionState?.thDutyAttempts || 0) + inFlightDuty) < maxAttempts &&
     (state.missionState?.intel || 0) < 10
   );
 
   const activeBonuses = [];
+  if (paired) {
+    activeBonuses.push('Buddy Team (+15% TRV • +30% SRC • Risk Cap 5–20%)');
+  }
   const pathTiles = waypoints
     .map((wp) => state.missionState.tiles.find((t) => t.id === wp))
     .filter(Boolean);
@@ -724,7 +886,8 @@ export function buildReturnToTrailheadPreview(vol) {
   return {
     isReturnToTh: true,
     volunteerId: vol.id,
-    volunteerName: vol.name,
+    volunteerName: getBuddyTeamLabel(vol),
+    isBuddyTeam: paired,
     tileId: 'TH',
     waypoints,
     travelMinutes,
@@ -952,17 +1115,19 @@ export function buildExtractionPreview(vol, patient) {
   const extractRoute = findShortestExtractionPath(patTileId, patient.carryTier).waypoints;
   const roster = state.commanderState?.roster || [];
 
+  const pairMembers = getBuddyPairMembers(vol);
+  const pairIds = new Set(pairMembers.map((m) => m.id));
   const existingCarriers = (patient.carrierIds || [])
     .map((id) => roster.find((v) => v.id === id))
     .filter(Boolean);
   const readyOnTile = patient.status === 'located' && onSameTile
-    ? roster.filter((v) => v.id !== vol.id && v.status === 'ready' && v.location === patTileId)
+    ? roster.filter((v) => !pairIds.has(v.id) && v.status === 'ready' && v.location === patTileId)
     : [];
 
   const isBegin = patient.status === 'located' && onSameTile;
   const projectedTeam = isBegin
-    ? [vol, ...readyOnTile].slice(0, CONFIG.MAX_LITTER_TEAM_SIZE || 3)
-    : [...existingCarriers, vol].slice(0, CONFIG.MAX_LITTER_TEAM_SIZE || 3);
+    ? [...pairMembers, ...readyOnTile].slice(0, CONFIG.MAX_LITTER_TEAM_SIZE || 3)
+    : [...existingCarriers, ...pairMembers].slice(0, CONFIG.MAX_LITTER_TEAM_SIZE || 3);
 
   const intercept = onSameTile
     ? { waypoints: [patTileId], rawMinutes: 0 }
@@ -1014,7 +1179,8 @@ export function buildExtractionPreview(vol, patient) {
     patientName: patient.name,
     carryTier: patient.carryTier,
     volunteerId: vol.id,
-    volunteerName: vol.name,
+    volunteerName: getBuddyTeamLabel(vol),
+    isBuddyTeam: pairMembers.length > 1,
     tileId: patTileId,
     waypoints: intercept.waypoints,
     extractRouteWaypoints: extractRoute,

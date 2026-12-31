@@ -7,14 +7,30 @@ import {
 } from '../state.js';
 import {
   getEffectiveTransitMinutes,
+  getEffectiveVolunteerStats,
   findShortestPath,
   findShortestExtractionPath,
   estimateExtractionRemainingMinutes,
   computeRouteStaminaCost,
   isPatientActive,
   hasPendingCrewTasks,
-  computeAssumedQuadrant
+  computeAssumedQuadrant,
+  getBuddyPartner,
+  isBuddyPaired,
+  getBuddyPairMembers,
+  isBuddyLead,
+  getBuddyTeamLabel,
+  getBuddyTeamEffectiveStats
 } from '../mapEngine.js';
+
+export {
+  getBuddyPartner,
+  isBuddyPaired,
+  getBuddyPairMembers,
+  isBuddyLead,
+  getBuddyTeamLabel,
+  getBuddyTeamEffectiveStats
+};
 import {
   updateRadioAlertQueuePill,
   hideRadioAlertModal,
@@ -57,28 +73,101 @@ export function recordUniqueLitterAssist(volId, patientId) {
 }
 
 /**
- * Counts how many searchers are currently running or queued en route specifically for TH Duty.
- * Prevents exceeding the 2-attempt per-mission cap via simultaneous queuing.
+ * Cleanly dissolves a Buddy Team link on both partners and optionally logs the reason.
+ */
+export function dissolveBuddyTeam(vol, logReason = null) {
+  if (!vol) return null;
+  const roster = state.commanderState?.roster || [];
+  const partner = vol.buddyPartnerId
+    ? roster.find((v) => v && v.id === vol.buddyPartnerId && v.id !== vol.id)
+    : null;
+  vol.buddyPartnerId = null;
+  vol.pendingBuddyTargetId = null;
+  if (partner) {
+    if (partner.buddyPartnerId === vol.id) {
+      partner.buddyPartnerId = null;
+    }
+    partner.pendingBuddyTargetId = null;
+  }
+  if (logReason) {
+    appendMissionRadioLog(logReason);
+  }
+  return partner || null;
+}
+
+/**
+ * Mirrors lockstep movement/order fields from the canonical Buddy Lead onto their partner.
+ */
+export function syncBuddyPartnerState(lead) {
+  const partner = getBuddyPartner(lead);
+  if (!partner) return null;
+  partner.status = lead.status;
+  partner.location = lead.location;
+  partner.assignedTileId = lead.assignedTileId;
+  partner.moveOnly = Boolean(lead.moveOnly);
+  partner.transitRemaining = lead.transitRemaining;
+  partner.transitTotal = lead.transitTotal;
+  partner.routeWaypoints = Array.isArray(lead.routeWaypoints) ? lead.routeWaypoints.slice() : [];
+  partner.transitStaminaCost = lead.transitStaminaCost;
+  partner.returningForThDuty = Boolean(lead.returningForThDuty);
+  partner.thDutyRemaining = lead.thDutyRemaining;
+  partner.extractingPatientId = lead.extractingPatientId;
+  partner.assistingPatientId = lead.assistingPatientId;
+  partner.pendingBuddyTargetId = null;
+  return partner;
+}
+
+/**
+ * Selects which member of a Buddy Team is affected when a rare 5%-12% risk roll fails,
+ * slightly weighted toward the partner with lower Capability or lower Stamina.
+ */
+export function pickBuddyRiskTarget(vol) {
+  const members = getBuddyPairMembers(vol);
+  if (members.length <= 1) return vol;
+  const weightOf = (m) => {
+    const cap = getEffectiveVolunteerStats(m).capability || 1;
+    const stm = Number.isFinite(Number(m.currentStamina)) ? Number(m.currentStamina) : (m.maxStamina || 4);
+    const maxStm = m.maxStamina || 4;
+    const stmDeficit = Math.max(0, 1 - (stm / Math.max(1, maxStm)));
+    return Math.max(0.4, (6 - cap) * 0.35 + stmDeficit * 0.9 + 0.5);
+  };
+  const w0 = weightOf(members[0]);
+  const w1 = weightOf(members[1]);
+  return Math.random() < (w0 / (w0 + w1)) ? members[0] : members[1];
+}
+
+/**
+ * Counts how many searcher units (solo or 2-person Buddy Team) are currently running or queued
+ * en route specifically for TH Duty. Prevents exceeding the 2-attempt per-mission cap.
  */
 export function getInFlightThDutyCount(excludeVolId = null) {
   const roster = state.commanderState?.roster || [];
+  const excludedIds = new Set();
+  if (excludeVolId) {
+    excludedIds.add(excludeVolId);
+    const exVol = roster.find((v) => v.id === excludeVolId);
+    const exPartner = getBuddyPartner(exVol);
+    if (exPartner) excludedIds.add(exPartner.id);
+  }
   return roster.filter(
     (v) =>
-      v.id !== excludeVolId &&
+      !excludedIds.has(v.id) &&
+      isBuddyLead(v) &&
       (v.status === 'th_duty' || (v.status === 'returning_th' && v.returningForThDuty))
   ).length;
 }
 
 /**
- * Returns true if the given searcher is allowed to start a Trailhead Duty Intel check
- * (strictly once per searcher AND max 2 attempts per mission regardless of outcome).
+ * Returns true if the given searcher (or paired Buddy Team) is allowed to start a Trailhead Duty
+ * Intel check (strictly once per searcher/pair AND max 2 attempts per mission regardless of outcome).
  */
 export function canStartThDuty(vol, excludeVolId = null) {
   if (!vol || !state.missionState) return false;
+  const members = getBuddyPairMembers(vol);
   const maxAttempts = CONFIG.TH_DUTY_MAX_ATTEMPTS ?? 2;
   const totalUsedOrQueued = (state.missionState.thDutyAttempts || 0) + getInFlightThDutyCount(excludeVolId ?? vol.id);
   return Boolean(
-    !vol.didThIntelDuty &&
+    members.some((m) => !m.didThIntelDuty) &&
     totalUsedOrQueued < maxAttempts &&
     (state.missionState.intel || 0) < 10
   );
@@ -129,7 +218,7 @@ export function retargetAssistantsForPatient(patient) {
     v.routeWaypoints = waypoints.slice();
     v.transitRemaining = travelMins;
     v.transitTotal = travelMins;
-    v.transitStaminaCost = computeRouteStaminaCost(waypoints);
+    v.transitStaminaCost = computeRouteStaminaCost(waypoints, v);
   });
 }
 

@@ -237,6 +237,8 @@ export function endMission(outcomeOrBool, reason) {
     v.loggedCarryExhaustion = false;
     v.assignedTileId = null;
     v.moveOnly = false;
+    v.buddyPartnerId = null;
+    v.pendingBuddyTargetId = null;
     v.location = 'HQ';
     v.transitRemaining = 0;
     v.transitTotal = 0;
@@ -525,6 +527,7 @@ export function endMission(outcomeOrBool, reason) {
       influenceOverrides: tel.influenceOverrides || 0,
       thDutyRolls: Array.isArray(tel.thDutyRolls) ? [...tel.thDutyRolls] : [],
       litterAssists: tel.litterAssists || 0,
+      buddyTeamsFormed: tel.buddyTeamsFormed || 0,
       agenciesCalled: Array.isArray(tel.agenciesCalled) ? [...tel.agenciesCalled] : [],
       idleOverridesUsed: tel.idleOverridesUsed || 0,
       severeWeatherStayBonus: stormBonusPct

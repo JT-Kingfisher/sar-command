@@ -69,8 +69,19 @@ import {
   enqueueRadioAlerts,
   getBlockingIdleSearchers,
   updateSearchStatus,
-  stopExecutionLoop
+  stopExecutionLoop,
+  getBuddyPartner,
+  isBuddyPaired,
+  getBuddyPairMembers,
+  isBuddyLead,
+  getBuddyTeamLabel,
+  getBuddyTeamEffectiveStats,
+  syncBuddyPartnerState,
+  pickBuddyRiskTarget
 } from './shared.js';
+import {
+  formBuddyTeam
+} from './orders.js';
 import {
   generateTrailheadReportAlert,
   triggerPatientLocated,
@@ -194,6 +205,8 @@ export function startMission(report, options = {}) {
     v.assistingPatientId = null;
     v.loggedCarryExhaustion = false;
     v.moveOnly = false;
+    v.buddyPartnerId = null;
+    v.pendingBuddyTargetId = null;
 
     const snap = isChainedMission && carryById ? carryById.get(v.id) : null;
     if (snap && snap.isUnavailable) {
@@ -394,6 +407,7 @@ export function startMission(report, options = {}) {
       thDutyRolls: [],
       litterAssists: 0,
       countedAssists: [],
+      buddyTeamsFormed: 0,
       agenciesCalled: [],
       idleOverridesUsed: 0
     },
@@ -967,7 +981,7 @@ export function resolveOneMinute() {
     }
   }
 
-  // Tick resting crew members (20m Quick Rest / 90m Full Rest)
+  // Tick resting crew members (20m Quick Rest / 90m Full Rest — lockstepped for Buddy Teams)
   restingVolunteers.forEach((vol) => {
     const maxStm = vol.maxStamina || 4;
     const targetStm = Number.isFinite(Number(vol.restStaminaTarget)) ? Math.min(maxStm, Number(vol.restStaminaTarget)) : maxStm;
@@ -975,48 +989,76 @@ export function resolveOneMinute() {
 
     vol.restMinutesRemaining = Math.max(0, (vol.restMinutesRemaining || 0) - CONFIG.MINUTES_PER_TICK);
     vol.currentStamina = Math.max(0, Math.min(targetStm, (vol.currentStamina || 0) + gainPerMin));
-
-    if (vol.restMinutesRemaining === 0) {
-      vol.currentStamina = Math.min(maxStm, targetStm);
-      const resumeTileId = vol.restResumeTileId;
-      vol.restType = null;
-      vol.restResumeTileId = null;
-      vol.restStaminaTarget = null;
-      vol.restGainPerMin = 0;
-
-      if (resumeTileId) {
-        const resumeTile = state.missionState.tiles.find((t) => t.id === resumeTileId);
-        if (resumeTile && !resumeTile.cleared) {
-          vol.status = 'assigned';
-          vol.assignedTileId = resumeTile.id;
-          vol.location = resumeTile.id;
-          vol.transitRemaining = 0;
-          vol.transitTotal = 0;
-          vol.transitStaminaCost = 0;
-          eventLogs.push(
-            `${vol.name} finished resting (STM ${vol.currentStamina.toFixed(1)}/${maxStm}) and started searching ${resumeTile.id}.`
-          );
-          return;
-        }
-      }
-
-      vol.status = 'ready';
-      vol.assignedTileId = null;
-      eventOccurred = true;
-      eventLogs.push(
-        `${vol.name} finished resting at ${vol.location || 'TH'} (STM ${vol.currentStamina.toFixed(1)}/${maxStm}) — ready for orders.`
-      );
-    }
   });
 
-  // Tick searchers returning from a quadrant back to the Trailhead
+  restingVolunteers.forEach((vol) => {
+    if (!isBuddyLead(vol)) return;
+    if (vol.restMinutesRemaining !== 0) return;
+
+    const pairMembers = getBuddyPairMembers(vol);
+    const teamLabel = getBuddyTeamLabel(vol);
+    const resumeTileId = vol.restResumeTileId;
+
+    pairMembers.forEach((m) => {
+      const mMax = m.maxStamina || 4;
+      const mTarget = Number.isFinite(Number(m.restStaminaTarget)) ? Math.min(mMax, Number(m.restStaminaTarget)) : mMax;
+      m.currentStamina = Math.min(mMax, mTarget);
+      m.restMinutesRemaining = 0;
+      m.restType = null;
+      m.restResumeTileId = null;
+      m.restStaminaTarget = null;
+      m.restGainPerMin = 0;
+    });
+
+    if (resumeTileId) {
+      const resumeTile = state.missionState.tiles.find((t) => t.id === resumeTileId);
+      if (resumeTile && !resumeTile.cleared) {
+        pairMembers.forEach((m) => {
+          m.status = 'assigned';
+          m.assignedTileId = resumeTile.id;
+          m.moveOnly = false;
+          m.location = resumeTile.id;
+          m.transitRemaining = 0;
+          m.transitTotal = 0;
+          m.transitStaminaCost = 0;
+        });
+        const stmSummary = pairMembers.length > 1
+          ? 'rested'
+          : `STM ${vol.currentStamina.toFixed(1)}/${vol.maxStamina || 4}`;
+        eventLogs.push(
+          `${teamLabel} finished resting (${stmSummary}) and started searching ${resumeTile.id}.`
+        );
+        return;
+      }
+    }
+
+    pairMembers.forEach((m) => {
+      m.status = 'ready';
+      m.assignedTileId = null;
+      m.moveOnly = false;
+    });
+    eventOccurred = true;
+    const stmSummary = pairMembers.length > 1
+      ? 'both rested'
+      : `STM ${vol.currentStamina.toFixed(1)}/${vol.maxStamina || 4}`;
+    eventLogs.push(
+      `${teamLabel} finished resting at ${vol.location || 'TH'} (${stmSummary}) — ready for orders.`
+    );
+  });
+
+  // Tick searchers returning from a quadrant back to the Trailhead (single-tick per Buddy Team)
   returningThVolunteers.forEach((vol) => {
+    if (!isBuddyLead(vol)) return;
+    const pairMembers = getBuddyPairMembers(vol);
+    const teamLabel = getBuddyTeamLabel(vol);
     const totalMins = Math.max(1, vol.transitTotal || 1);
     const routeStmCost = Number.isFinite(Number(vol.transitStaminaCost)) ? Number(vol.transitStaminaCost) : 0.2;
-    vol.currentStamina = Math.max(
-      0,
-      Math.min(vol.maxStamina || 4, (vol.currentStamina ?? (vol.maxStamina || 4)) - (routeStmCost / totalMins))
-    );
+    pairMembers.forEach((m) => {
+      m.currentStamina = Math.max(
+        0,
+        Math.min(m.maxStamina || 4, (m.currentStamina ?? (m.maxStamina || 4)) - (routeStmCost / totalMins))
+      );
+    });
 
     vol.transitRemaining = Math.max(0, (vol.transitRemaining || 0) - CONFIG.MINUTES_PER_TICK);
     const elapsedTransit = totalMins - vol.transitRemaining;
@@ -1024,36 +1066,56 @@ export function resolveOneMinute() {
 
     if (vol.transitRemaining === 0) {
       const queuedForDuty = Boolean(vol.returningForThDuty);
-      vol.location = 'TH';
-      vol.assignedTileId = null;
-      vol.transitTotal = 0;
-      vol.transitStaminaCost = 0;
-      vol.routeWaypoints = [];
-      vol.returningForThDuty = false;
+      const pendingPartnerId = vol.pendingBuddyTargetId;
+      pairMembers.forEach((m) => {
+        m.location = 'TH';
+        m.assignedTileId = null;
+        m.moveOnly = false;
+        m.transitRemaining = 0;
+        m.transitTotal = 0;
+        m.transitStaminaCost = 0;
+        m.routeWaypoints = [];
+        m.returningForThDuty = false;
+        m.pendingBuddyTargetId = null;
+      });
       state.missionState.hasTrailheadArrival = true;
 
       // Very-low Trailhead arrival setback check (0% on Easy starter calls)
       if (Math.random() < getTrailheadEntryRisk(vol)) {
+        const victim = pickBuddyRiskTarget(vol);
         injuryOccurred = true;
         eventOccurred = true;
-        const thPullOut = generateTrailheadPullOutTransmission(vol, queuedForDuty && canStartThDuty(vol, vol.id));
+        const thPullOut = generateTrailheadPullOutTransmission(victim, queuedForDuty && canStartThDuty(vol, vol.id));
         eventLogs.push(thPullOut.logLine);
         radioAlerts.push(thPullOut.alert);
         return;
       }
 
+      // Optional Move & Team Up auto link-up at Trailhead
+      if (pendingPartnerId && !isBuddyPaired(vol)) {
+        vol.status = 'ready';
+        if (formBuddyTeam(vol.id, pendingPartnerId, { allowWhileRunning: true, silent: true, suppressLog: true })) {
+          eventOccurred = true;
+          eventLogs.push(`${getBuddyTeamLabel(vol)} linked up as a Buddy Team at TH.`);
+          return;
+        }
+      }
+
       // Re-check strict once-per-searcher & 2-attempt per-mission cap upon arrival
       if (queuedForDuty && canStartThDuty(vol, vol.id)) {
         const dutyMins = CONFIG.TH_INTEL_DUTY_MINUTES ?? 30;
-        vol.status = 'th_duty';
-        vol.thDutyRemaining = dutyMins;
-        eventLogs.push(`${vol.name} arrived at Trailhead — beginning ${dutyMins}m witness & register check.`);
+        pairMembers.forEach((m) => {
+          m.status = 'th_duty';
+          m.thDutyRemaining = dutyMins;
+        });
+        eventLogs.push(`${teamLabel} arrived at Trailhead — beginning ${dutyMins}m witness & register check.`);
       } else {
-        // Ready is always the default post-task status
-        vol.status = 'ready';
-        vol.thDutyRemaining = 0;
+        pairMembers.forEach((m) => {
+          m.status = 'ready';
+          m.thDutyRemaining = 0;
+        });
         eventOccurred = true;
-        eventLogs.push(`${vol.name} arrived at Trailhead (Ready @ TH).`);
+        eventLogs.push(`${teamLabel} arrived at Trailhead (Ready @ TH).`);
       }
     } else if (waypoints.length > 1) {
       const prevLoc = vol.location;
@@ -1062,55 +1124,65 @@ export function resolveOneMinute() {
       const nextWp = waypoints[wpIdx];
       if (nextWp && nextWp !== 'TH' && nextWp !== prevLoc) {
         vol.location = nextWp;
+        syncBuddyPartnerState(vol);
         const enteredTile = state.missionState.tiles.find((t) => t.id === nextWp);
         if (enteredTile && rollQuadrantEntryRisk(vol, enteredTile)) {
+          const victim = pickBuddyRiskTarget(vol);
           injuryOccurred = true;
           eventOccurred = true;
-          const pullOutRes = generatePullOutTransmission(vol, enteredTile, false, null, {
+          const pullOutRes = generatePullOutTransmission(victim, enteredTile, false, null, {
             mode: 'returning_th',
             assignedTileId: 'TH',
             transitRemaining: vol.transitRemaining,
             transitTotal: vol.transitRemaining,
             routeWaypoints: waypoints.slice(wpIdx),
-            transitStaminaCost: computeRouteStaminaCost(waypoints.slice(wpIdx)),
+            transitStaminaCost: computeRouteStaminaCost(waypoints.slice(wpIdx), vol),
             returningForThDuty: Boolean(vol.returningForThDuty)
           });
           eventLogs.push(pullOutRes.logLine);
           radioAlerts.push(pullOutRes.alert);
           return;
         }
+      } else {
+        syncBuddyPartnerState(vol);
       }
+    } else {
+      syncBuddyPartnerState(vol);
     }
   });
 
-  // Tick searchers performing 30m Trailhead Duty (strict once-per-searcher & 2-attempt per-mission cap)
+  // Tick searchers performing 30m Trailhead Duty (1 unit & 1 attempt per Buddy Team)
   thDutyVolunteers.forEach((vol) => {
+    if (!isBuddyLead(vol)) return;
+    const pairMembers = getBuddyPairMembers(vol);
+    const teamLabel = getBuddyTeamLabel(vol);
     vol.thDutyRemaining = Math.max(0, (vol.thDutyRemaining || 0) - CONFIG.MINUTES_PER_TICK);
+    syncBuddyPartnerState(vol);
     if (vol.thDutyRemaining === 0) {
-      vol.didThIntelDuty = true;
-      vol.status = 'ready';
-      vol.location = 'TH';
+      pairMembers.forEach((m) => {
+        m.didThIntelDuty = true;
+        m.status = 'ready';
+        m.location = 'TH';
+        m.thDutyRemaining = 0;
+      });
       eventOccurred = true;
 
       const maxAttempts = CONFIG.TH_DUTY_MAX_ATTEMPTS ?? 2;
       if ((state.missionState.thDutyAttempts || 0) >= maxAttempts || (state.missionState.intel || 0) >= 10) {
-        eventLogs.push(`${vol.name} finished at Trailhead (Ready @ TH).`);
+        eventLogs.push(`${teamLabel} finished at Trailhead (Ready @ TH).`);
         return;
       }
 
-      // Increment attempt counter regardless of +1 / 0 / -1 outcome
+      // Increment attempt counter ONCE per solo or Buddy Team check
       state.missionState.thDutyAttempts = (state.missionState.thDutyAttempts || 0) + 1;
 
-      const effectiveCap = Math.max(
-        1,
-        Math.min(5, Math.round(getEffectiveVolunteerStats(vol).capability || 1))
-      );
+      const rawCap = pairMembers.length > 1
+        ? getBuddyTeamEffectiveStats(pairMembers[0], pairMembers[1]).capability
+        : (getEffectiveVolunteerStats(vol).capability || 1);
+      const effectiveCap = Math.max(1, Math.min(5, Math.round(rawCap)));
       const odds = TH_INTEL_ODDS_BY_CAP[effectiveCap] || TH_INTEL_ODDS_BY_CAP[3];
       const roll = Math.random();
       const outcomeDelta = roll < odds.minus ? -1 : roll < (odds.minus + odds.zero) ? 0 : 1;
-
-      const urgentPat = getMostUrgentMissingPatient(patients);
-      const targetTile = urgentPat ? state.missionState.tiles.find((t) => t.id === urgentPat.tileId) : null;
 
       let outcomeKind = 'zero';
       let story = '';
@@ -1120,18 +1192,17 @@ export function resolveOneMinute() {
         recalculateAllPatientAssumedTiles();
         outcomeKind = 'plus';
         const quad = state.missionState.assumedTileId || '?';
-        story = pickNoRepeat(TH_INTEL_STORIES.plus, 'th_intel_plus')({ name: vol.name, quad });
+        story = pickNoRepeat(TH_INTEL_STORIES.plus, 'th_intel_plus')({ name: teamLabel, quad });
       } else if (outcomeDelta === -1 && (state.missionState.intel || 0) > 0) {
         state.missionState.intel = Math.max(0, (state.missionState.intel || 0) - 1);
         recalculateAllPatientAssumedTiles();
         outcomeKind = 'minus';
         const quad = state.missionState.assumedTileId || '?';
-        story = pickNoRepeat(TH_INTEL_STORIES.minus, 'th_intel_minus')({ name: vol.name, quad });
+        story = pickNoRepeat(TH_INTEL_STORIES.minus, 'th_intel_minus')({ name: teamLabel, quad });
       } else {
-        // 0 Intel outcome (or -1 rolled while Intel was already 0 -> floored cleanly at 0 with dead-end story)
         outcomeKind = outcomeDelta === -1 ? 'floored_zero' : 'zero';
         const quad = state.missionState.assumedTileId || '?';
-        story = pickNoRepeat(TH_INTEL_STORIES.zero, 'th_intel_zero')({ name: vol.name, quad });
+        story = pickNoRepeat(TH_INTEL_STORIES.zero, 'th_intel_zero')({ name: teamLabel, quad });
       }
 
       if (state.missionState.telemetry) {
@@ -1157,39 +1228,48 @@ export function resolveOneMinute() {
   // Tick searchers traveling to assist/intercept a located or extracting patient (Litter Team Assist)
   const assistingVolunteers = state.commanderState.roster.filter((v) => v.status === 'assisting_extract');
   assistingVolunteers.forEach((vol) => {
+    if (!isBuddyLead(vol)) return;
+    const pairMembers = getBuddyPairMembers(vol);
+    const teamLabel = getBuddyTeamLabel(vol);
     const pat = patients.find(
       (p) => p.id === vol.assistingPatientId && (p.status === 'located' || p.status === 'extracting')
     );
     if (!pat) {
-      vol.status = 'ready';
-      vol.assistingPatientId = null;
-      vol.assignedTileId = null;
-      vol.transitRemaining = 0;
-      vol.transitTotal = 0;
-      vol.transitStaminaCost = 0;
-      vol.routeWaypoints = [];
+      pairMembers.forEach((m) => {
+        m.status = 'ready';
+        m.assistingPatientId = null;
+        m.assignedTileId = null;
+        m.transitRemaining = 0;
+        m.transitTotal = 0;
+        m.transitStaminaCost = 0;
+        m.routeWaypoints = [];
+      });
       return;
     }
 
     const patLoc = pat.currentTileId || pat.tileId;
     const totalMins = Math.max(1, vol.transitTotal || 1);
     const routeStmCost = Number.isFinite(Number(vol.transitStaminaCost)) ? Number(vol.transitStaminaCost) : 0.2;
-    vol.currentStamina = Math.max(
-      0,
-      Math.min(vol.maxStamina || 4, (vol.currentStamina ?? (vol.maxStamina || 4)) - (routeStmCost / totalMins))
-    );
+    pairMembers.forEach((m) => {
+      m.currentStamina = Math.max(
+        0,
+        Math.min(m.maxStamina || 4, (m.currentStamina ?? (m.maxStamina || 4)) - (routeStmCost / totalMins))
+      );
+    });
     vol.transitRemaining = Math.max(0, (vol.transitRemaining || 0) - CONFIG.MINUTES_PER_TICK);
     const elapsedTransit = totalMins - vol.transitRemaining;
     const waypoints = vol.routeWaypoints || [];
 
     if (vol.transitRemaining === 0 || vol.location === patLoc) {
-      vol.location = patLoc;
-      vol.assistingPatientId = null;
-      vol.assignedTileId = null;
-      vol.transitRemaining = 0;
-      vol.transitTotal = 0;
-      vol.transitStaminaCost = 0;
-      vol.routeWaypoints = [];
+      pairMembers.forEach((m) => {
+        m.location = patLoc;
+        m.assistingPatientId = null;
+        m.assignedTileId = null;
+        m.transitRemaining = 0;
+        m.transitTotal = 0;
+        m.transitStaminaCost = 0;
+        m.routeWaypoints = [];
+      });
 
       const maxTeam = CONFIG.MAX_LITTER_TEAM_SIZE || 3;
       if (pat.status === 'located') {
@@ -1198,29 +1278,35 @@ export function resolveOneMinute() {
         pat.extractionRoute = exRoute.slice();
         pat.extractionStepIndex = 0;
         pat.extractionStepProgress = 0;
-        pat.carrierIds = [vol.id];
-        vol.status = 'extracting';
-        vol.extractingPatientId = pat.id;
-        vol.assignedTileId = 'TH';
-        vol.loggedCarryExhaustion = false;
+        pat.carrierIds = pairMembers.slice(0, maxTeam).map((m) => m.id);
+        pairMembers.slice(0, maxTeam).forEach((m) => {
+          m.status = 'extracting';
+          m.extractingPatientId = pat.id;
+          m.assignedTileId = 'TH';
+          m.loggedCarryExhaustion = false;
+        });
         syncPatientExtractionEta(pat);
         eventOccurred = true;
-        eventLogs.push(`${vol.name} linked up with ${pat.name} at ${patLoc} and began extraction → TH (ETA ${formatDuration(pat.extractionEtaMinutes)}).`);
-      } else if ((pat.carrierIds || []).length < maxTeam) {
-        recordUniqueLitterAssist(vol.id, pat.id);
-        if (!pat.carrierIds.includes(vol.id)) pat.carrierIds.push(vol.id);
-        vol.status = 'extracting';
-        vol.extractingPatientId = pat.id;
-        vol.assignedTileId = 'TH';
-        vol.loggedCarryExhaustion = false;
+        eventLogs.push(`${teamLabel} linked up with ${pat.name} at ${patLoc} and began extraction → TH (ETA ${formatDuration(pat.extractionEtaMinutes)}).`);
+      } else if ((pat.carrierIds || []).length + pairMembers.length <= maxTeam) {
+        pairMembers.forEach((m) => {
+          recordUniqueLitterAssist(m.id, pat.id);
+          if (!pat.carrierIds.includes(m.id)) pat.carrierIds.push(m.id);
+          m.status = 'extracting';
+          m.extractingPatientId = pat.id;
+          m.assignedTileId = 'TH';
+          m.loggedCarryExhaustion = false;
+        });
         syncPatientExtractionEta(pat);
         const tb = LITTER_TEAM_BONUSES[pat.carrierIds.length] || LITTER_TEAM_BONUSES[1];
-        eventLogs.push(`${vol.name} joined ${pat.name}'s ${tb.label} at ${patLoc} (new ETA ${formatDuration(pat.extractionEtaMinutes)}).`);
-        showToast(`${vol.name} joined Litter Team (${pat.carrierIds.length}/${maxTeam})!`);
+        eventLogs.push(`${teamLabel} joined ${pat.name}'s ${tb.label} at ${patLoc} (new ETA ${formatDuration(pat.extractionEtaMinutes)}).`);
+        showToast(`${teamLabel} joined Litter Team (${pat.carrierIds.length}/${maxTeam})!`);
       } else {
-        vol.status = 'ready';
+        pairMembers.forEach((m) => {
+          m.status = 'ready';
+        });
         eventOccurred = true;
-        eventLogs.push(`${vol.name} reached ${patLoc}, but ${pat.name}'s Litter Team is already full (${maxTeam}/${maxTeam}).`);
+        eventLogs.push(`${teamLabel} reached ${patLoc}, but ${pat.name}'s Litter Team does not have enough open slots (${pat.carrierIds.length}/${maxTeam}).`);
       }
       return;
     }
@@ -1232,25 +1318,31 @@ export function resolveOneMinute() {
       const nextWp = waypoints[wpIdx];
       if (nextWp && nextWp !== prevLoc) {
         vol.location = nextWp;
+        syncBuddyPartnerState(vol);
         if (nextWp !== 'TH' && nextWp !== 'HQ') {
           const enteredTile = state.missionState.tiles.find((t) => t.id === nextWp);
           if (enteredTile && rollQuadrantEntryRisk(vol, enteredTile)) {
+            const victim = pickBuddyRiskTarget(vol);
             injuryOccurred = true;
             eventOccurred = true;
-            const pullOutRes = generatePullOutTransmission(vol, enteredTile, false, null, {
+            const pullOutRes = generatePullOutTransmission(victim, enteredTile, false, null, {
               mode: 'assisting_extract',
               assistingPatientId: pat.id,
               assignedTileId: patLoc,
               transitRemaining: vol.transitRemaining,
               transitTotal: vol.transitRemaining,
               routeWaypoints: waypoints.slice(wpIdx),
-              transitStaminaCost: computeRouteStaminaCost(waypoints.slice(wpIdx))
+              transitStaminaCost: computeRouteStaminaCost(waypoints.slice(wpIdx), vol)
             });
             eventLogs.push(pullOutRes.logLine);
             radioAlerts.push(pullOutRes.alert);
           }
         }
+      } else {
+        syncBuddyPartnerState(vol);
       }
+    } else {
+      syncBuddyPartnerState(vol);
     }
   });
 
@@ -1410,19 +1502,29 @@ export function resolveOneMinute() {
     const tile = state.missionState.tiles.find((t) => t.id === vol.assignedTileId);
     if (!tile) return;
 
+    // Single-tick guard: process paired Buddy Team travel, risk, search, clues & discovery strictly once
+    if (!isBuddyLead(vol)) return;
+    const pairMembers = getBuddyPairMembers(vol);
+    const teamLabel = getBuddyTeamLabel(vol);
+
     if (tile.cleared && !vol.moveOnly) {
-      vol.status = 'ready';
-      vol.assignedTileId = null;
-      vol.moveOnly = false;
+      pairMembers.forEach((m) => {
+        m.status = 'ready';
+        m.assignedTileId = null;
+        m.moveOnly = false;
+        m.pendingBuddyTargetId = null;
+      });
       eventOccurred = true;
       return;
     }
 
-    // 2. Traveling to target quadrant (drains ~0.2 STM per step; 0.1 on trail/ATV)
+    // 2. Traveling to target quadrant (drains ~0.2 STM per step; 0.1 on trail/ATV; 0.80x when Buddy paired)
     if (vol.transitRemaining > 0) {
       const totalMins = Math.max(1, vol.transitTotal || 1);
       const routeStmCost = Number.isFinite(Number(vol.transitStaminaCost)) ? Number(vol.transitStaminaCost) : 0.2;
-      vol.currentStamina = Math.max(0, Math.min(vol.maxStamina || 4, (vol.currentStamina ?? (vol.maxStamina || 4)) - (routeStmCost / totalMins)));
+      pairMembers.forEach((m) => {
+        m.currentStamina = Math.max(0, Math.min(m.maxStamina || 4, (m.currentStamina ?? (m.maxStamina || 4)) - (routeStmCost / totalMins)));
+      });
 
       vol.transitRemaining = Math.max(0, vol.transitRemaining - CONFIG.MINUTES_PER_TICK);
       const elapsedTransit = totalMins - vol.transitRemaining;
@@ -1431,15 +1533,22 @@ export function resolveOneMinute() {
 
       if (vol.transitRemaining === 0) {
         const wasMoveOnly = Boolean(vol.moveOnly);
-        vol.location = tile.id;
-        vol.routeWaypoints = [];
-        vol.transitStaminaCost = 0;
+        const pendingPartnerId = vol.pendingBuddyTargetId;
+        pairMembers.forEach((m) => {
+          m.location = tile.id;
+          m.routeWaypoints = [];
+          m.transitStaminaCost = 0;
+          m.transitRemaining = 0;
+          m.transitTotal = 0;
+          m.pendingBuddyTargetId = null;
+        });
 
         // Single quadrant-entry transit risk roll on stepping into destination tile
         if (tile.id !== prevLoc && rollQuadrantEntryRisk(vol, tile)) {
+          const victim = pickBuddyRiskTarget(vol);
           injuryOccurred = true;
           eventOccurred = true;
-          const pullOutRes = generatePullOutTransmission(vol, tile, Boolean(tile.cleared || wasMoveOnly), null, {
+          const pullOutRes = generatePullOutTransmission(victim, tile, Boolean(tile.cleared || wasMoveOnly), null, {
             mode: 'assigned',
             assignedTileId: tile.id,
             moveOnly: wasMoveOnly,
@@ -1454,25 +1563,48 @@ export function resolveOneMinute() {
           return;
         }
 
-        // Move-only staging to an already-cleared quadrant: arrive Ready without searching or Arrival Check-In
-        if (wasMoveOnly || tile.cleared) {
+        // Optional Move & Team Up auto link-up on field quadrant (cleared or uncleared)
+        if (pendingPartnerId && !isBuddyPaired(vol)) {
           vol.moveOnly = false;
           vol.status = 'ready';
           vol.assignedTileId = null;
+          if (formBuddyTeam(vol.id, pendingPartnerId, { allowWhileRunning: true, silent: true, suppressLog: true })) {
+            eventOccurred = true;
+            eventLogs.push(`${getBuddyTeamLabel(vol)} linked up as a Buddy Team at ${tile.id}.`);
+            return;
+          }
           eventOccurred = true;
-          eventLogs.push(`${vol.name} arrived and staging at ${tile.id} (ready for orders).`);
+          eventLogs.push(`${vol.name} arrived at ${tile.id} (ready for orders).`);
           return;
         }
 
+        // Move-only staging to an already-cleared quadrant: arrive Ready without searching or Arrival Check-In
+        if (wasMoveOnly || tile.cleared) {
+          pairMembers.forEach((m) => {
+            m.moveOnly = false;
+            m.status = 'ready';
+            m.assignedTileId = null;
+          });
+          eventOccurred = true;
+          eventLogs.push(`${teamLabel} arrived and staging at ${tile.id} (ready for orders).`);
+          return;
+        }
+
+        const fatigueThresh = CONFIG.STAMINA_FATIGUED_THRESHOLD ?? 1.0;
+        const allFreshForAuto = pairMembers.every(
+          (m) => (m.currentStamina ?? (m.maxStamina || 4)) > fatigueThresh
+        );
         const isAutoSearch =
-          state.commanderState.standingOrders === 'autosearch' &&
-          (vol.currentStamina ?? (vol.maxStamina || 4)) > (CONFIG.STAMINA_FATIGUED_THRESHOLD ?? 1.0);
+          state.commanderState.standingOrders === 'autosearch' && allFreshForAuto;
 
         if (isAutoSearch) {
-          eventLogs.push(`${vol.name} arrived at ${tile.id} — auto-searching per standing orders.`);
+          syncBuddyPartnerState(vol);
+          eventLogs.push(`${teamLabel} arrived at ${tile.id} — auto-searching per standing orders.`);
         } else {
-          vol.status = 'ready';
-          vol.assignedTileId = null;
+          pairMembers.forEach((m) => {
+            m.status = 'ready';
+            m.assignedTileId = null;
+          });
           eventOccurred = true;
           const arrivalRes = generateArrivalCheckIn(vol, tile);
           eventLogs.push(arrivalRes.logLine);
@@ -1484,19 +1616,21 @@ export function resolveOneMinute() {
         const nextWp = waypoints[wpIdx];
         if (nextWp && nextWp !== prevLoc) {
           vol.location = nextWp;
+          syncBuddyPartnerState(vol);
           if (nextWp !== 'TH' && nextWp !== 'HQ') {
             const enteredTile = state.missionState.tiles.find((t) => t.id === nextWp);
             if (enteredTile && rollQuadrantEntryRisk(vol, enteredTile)) {
+              const victim = pickBuddyRiskTarget(vol);
               injuryOccurred = true;
               eventOccurred = true;
-              const pullOutRes = generatePullOutTransmission(vol, enteredTile, false, null, {
+              const pullOutRes = generatePullOutTransmission(victim, enteredTile, false, null, {
                 mode: 'assigned',
                 assignedTileId: tile.id,
                 moveOnly: Boolean(vol.moveOnly),
                 transitRemaining: vol.transitRemaining,
                 transitTotal: vol.transitRemaining,
                 routeWaypoints: waypoints.slice(wpIdx),
-                transitStaminaCost: computeRouteStaminaCost(waypoints.slice(wpIdx)),
+                transitStaminaCost: computeRouteStaminaCost(waypoints.slice(wpIdx), vol),
                 returningForThDuty: false
               });
               eventLogs.push(pullOutRes.logLine);
@@ -1504,24 +1638,32 @@ export function resolveOneMinute() {
               return;
             }
           }
+        } else {
+          syncBuddyPartnerState(vol);
         }
+      } else {
+        syncBuddyPartnerState(vol);
       }
       return;
     }
 
-    // 3. Actively searching the quadrant (drains ~0.8 STM over 0% -> 100%, scaled by difficulty)
-    vol.location = tile.id;
+    // 3. Actively searching the quadrant (drains ~0.8 STM over 0% -> 100%; 0.80x per partner when Buddy paired)
+    pairMembers.forEach((m) => {
+      m.location = tile.id;
+    });
     const prevProgress = tile.progress;
     const gain = getSearchGainPerMinute(vol, tile);
     tile.progress = Math.min(100, prevProgress + gain);
     const actualGain = Math.max(0, tile.progress - prevProgress);
-    const searchStmCost = getQuadrantSearchStaminaCost(tile);
-    vol.currentStamina = Math.max(
-      0,
-      Math.min(vol.maxStamina || 4, (vol.currentStamina ?? (vol.maxStamina || 4)) - (searchStmCost * (actualGain / 100)))
-    );
+    const searchStmCost = getQuadrantSearchStaminaCost(tile, vol);
+    pairMembers.forEach((m) => {
+      m.currentStamina = Math.max(
+        0,
+        Math.min(m.maxStamina || 4, (m.currentStamina ?? (m.maxStamina || 4)) - (searchStmCost * (actualGain / 100)))
+      );
+    });
 
-    // Per-minute injury probability derived from effective hourly risk
+    // Per-minute injury probability derived from effective hourly risk (minimal 5%-12% ceiling when paired)
     const hourlyRisk = getEffectiveHourlyRisk(vol, tile);
     const perMinuteRisk = 1 - Math.pow(1 - hourlyRisk, 1 / 60);
     const gotInjured = Math.random() < perMinuteRisk;
@@ -1553,7 +1695,7 @@ export function resolveOneMinute() {
           recalculateAllPatientAssumedTiles(tile.id);
           const patLead = cluePat.assumedTileId || state.missionState.assumedTileId;
           const clueRes = generateClueStory(
-            vol.name,
+            teamLabel,
             tile,
             targetTile,
             state.missionState.intel,
@@ -1568,7 +1710,7 @@ export function resolveOneMinute() {
           recalculateAllPatientAssumedTiles(tile.id);
           const patLead = cluePat.assumedTileId || state.missionState.assumedTileId;
           const clueRes = generateClueStory(
-            vol.name,
+            teamLabel,
             tile,
             targetTile,
             state.missionState.intel,
@@ -1585,14 +1727,18 @@ export function resolveOneMinute() {
     }
 
     if (gotInjured) {
+      const victim = pickBuddyRiskTarget(vol);
       injuryOccurred = true;
       eventOccurred = true;
-      const pullOutRes = generatePullOutTransmission(vol, tile, tile.cleared);
+      const pullOutRes = generatePullOutTransmission(victim, tile, tile.cleared);
       eventLogs.push(pullOutRes.logLine);
       radioAlerts.push(pullOutRes.alert);
     } else if (tile.cleared) {
-      vol.status = 'ready';
-      vol.assignedTileId = null;
+      pairMembers.forEach((m) => {
+        m.status = 'ready';
+        m.assignedTileId = null;
+        m.moveOnly = false;
+      });
     }
   });
 
@@ -1669,7 +1815,7 @@ function runExecutionTick() {
   if (shouldPause) {
     stopExecutionLoop();
     const firstReady = state.commanderState.roster.find((v) => v.status === 'ready');
-    state.selectedVolunteerId = firstReady ? firstReady.id : null;
+    state.selectedVolunteerId = firstReady ? (getBuddyPairMembers(firstReady)[0]?.id || firstReady.id) : null;
   }
 
   renderSearchScreen();
@@ -1737,15 +1883,18 @@ export function toggleExecuteMission(options = {}) {
   }
   if (!forceRun) {
     if (blockingIdleNow.length > 0) {
-      const targetIdle = blockingIdleNow[0];
-      state.selectedVolunteerId = targetIdle.id;
+      const idleUnits = blockingIdleNow.filter((v) => isBuddyLead(v));
+      const targetIdle = idleUnits[0] || blockingIdleNow[0];
+      const targetLeadId = getBuddyPairMembers(targetIdle)[0]?.id || targetIdle.id;
+      const targetName = getBuddyTeamLabel(targetIdle);
+      state.selectedVolunteerId = targetLeadId;
       state.pendingAssignment = null;
       renderSearchScreen();
-      pulseIdleCrewCard(targetIdle.id);
+      pulseIdleCrewCard(targetLeadId);
       showToast(
-        blockingIdleNow.length === 1
-          ? `Assign or rest ${targetIdle.name} before starting time.`
-          : `Assign or rest ${targetIdle.name} (+${blockingIdleNow.length - 1} more) before starting time.`
+        idleUnits.length <= 1
+          ? `Assign or rest ${targetName} before starting time.`
+          : `Assign or rest ${targetName} (+${idleUnits.length - 1} more) before starting time.`
       );
       return;
     }

@@ -671,6 +671,9 @@
           <div id="preview-bonuses" class="hidden flex items-center flex-wrap gap-1 pt-0.5">
             <!-- Active gear/vehicle bonus pills populated by JS -->
           </div>
+          <div id="preview-buddy-linkup" class="hidden flex items-center flex-wrap gap-1.5 pt-0.5">
+            <!-- Optional Move & Team Up button(s) populated by JS -->
+          </div>
           <div class="grid grid-cols-3 gap-2">
             <button id="btn-preview-cancel" type="button" class="btn-secondary py-2 rounded-lg text-xs">Cancel</button>
             <button id="btn-preview-confirm" type="button" class="btn-primary col-span-2 py-2 rounded-lg text-xs uppercase tracking-wider">Confirm Dispatch</button>
@@ -701,7 +704,11 @@
               Standby
             </button>
           </div>
-          <!-- Optional Row 3: Quick Assist Extract when a patient is located/extracting -->
+          <!-- Row 3: Buddy Team Controls (Team Up / Split Team) -->
+          <div id="idle-buddy-row" class="hidden flex items-center flex-wrap gap-1.5">
+            <!-- Populated dynamically by searchHud.js -->
+          </div>
+          <!-- Optional Row 4: Quick Assist Extract when a patient is located/extracting -->
           <button id="btn-idle-assist-extract" type="button" class="hidden w-full py-1.5 px-2 rounded-lg text-[10px] font-mono-tac font-extrabold uppercase tracking-wide bg-cyan-950/80 border border-cyan-400/70 text-cyan-200 active:scale-95 transition">
             Assist Extract
           </button>
@@ -1099,6 +1106,7 @@
               <li><strong>Arrival Check-Ins &amp; Standing Orders:</strong> Searchers radio in on sector arrival so you can choose <em>Start Searching</em>, <em>Rest</em>, or <em>Hold for Orders</em>. Toggle <strong>Standing Orders</strong> to <strong>Auto-Search</strong> to skip check-ins automatically (crew at &le;1.0 STM will still check in to ask for rest).</li>
               <li><strong>Trailhead Duty (VHF Radio Report):</strong> Order any Ready searcher to <strong>Return to TH</strong> / <strong>TH Duty</strong> (via the crew bar or by tapping the <strong>TH</strong> quadrant) for a 30-minute witness &amp; trail-register check. On completion, they radio in a report that can yield <strong>+1 Intel</strong> (good lead), <strong>0 Intel</strong> (dead end), or <strong>-1 Intel</strong> (misleading tip) based on their <strong>Capability (CAP)</strong>. Strictly limited to <strong>once per searcher</strong> and <strong>2 total checks per mission</strong> regardless of outcome, and crew always default back to <strong>Ready</strong> after finishing any task.</li>
               <li><strong>Standalone Standby Order:</strong> Tap <strong>Standby</strong> at any quadrant or the Trailhead to hold a searcher in place without blocking Execute or radio auto-resume. Standby gives <strong>no passive stamina recovery</strong> (use Quick Rest 20m or Full Rest 1h 30m to recover stamina); tap <strong>Cancel Standby</strong> or dispatch them to any quadrant to wake them anytime.</li>
+              <li><strong>Buddy Teams (Max 2):</strong> Two Ready/Standby searchers on the same tile or Trailhead can <strong>Team Up</strong> into a single linked unit using averaged <strong>(A + B) / 2</strong> stats, with <strong>+15%</strong> travel speed, <strong>+30%</strong> search speed, <strong>-20%</strong> stamina drain, <strong>R1–R5 risk ceilings</strong> (<strong>5% / 10% / 14% / 18% / 20%</strong>, never worse than solo), and instant 2-person extraction on discovery. Tap <strong>Split Team</strong> anytime when Ready/Standby.</li>
               <li><strong>Idle-Crew Safeguard &amp; Run Anyway:</strong> Execute warns you if a searcher is still Ready (<em>Assign Idle Crew</em>), with a side-by-side <strong>Run Anyway &#9656;</strong> override if you intentionally want to keep someone on hold.</li>
               <li><strong>Single Execute Button:</strong> Tap <strong>To Trailhead</strong> / <strong>Execute</strong> to smoothly advance time minute-by-minute until the next event (arrival, quadrant cleared, patient located, injury, delivery, or <strong>00:00</strong>). Tap again anytime to pause.</li>
               <li><strong>D (Difficulty 1–5) &amp; R (Risk 1–5):</strong> Higher Difficulty takes more minutes to clear; higher Risk increases crew injury chance both while searching and when crossing hazardous quadrants in transit (arriving at the Trailhead also carries a very small setback chance)—making trail routes, higher <strong>CAP</strong>, and field gear valuable.</li>

@@ -56,7 +56,13 @@ import {
   getBlockingIdleSearchers,
   canResumeMissionClock,
   updateSearchStatus,
-  requestResumeMissionClock
+  requestResumeMissionClock,
+  getBuddyPartner,
+  isBuddyPaired,
+  getBuddyPairMembers,
+  getBuddyTeamLabel,
+  dissolveBuddyTeam,
+  syncBuddyPartnerState
 } from './shared.js';
 import {
   beginPatientExtraction,
@@ -98,13 +104,15 @@ export function generateTrailheadReportAlert(vol, outcomeKind, intelVal, assumed
     statusTone = 'slate';
   }
 
-  const logLine = `${vol.name} (TH — ${statusLabel}): "${story}"`;
+  const pairMembers = getBuddyPairMembers(vol);
+  const callerName = getBuddyTeamLabel(vol);
+  const logLine = `${callerName} (TH — ${statusLabel}): "${story}"`;
   const alert = {
     id: 'alert-' + Math.random().toString(36).slice(2, 9),
     kind: 'trailhead_report',
     headerText: 'VHF CH 16 // TRAILHEAD REPORT',
-    callerLabel: 'Unit Callsign',
-    callerDisplay: `${vol.name} — Trailhead (TH)`,
+    callerLabel: pairMembers.length > 1 ? 'Buddy Team' : 'Unit Callsign',
+    callerDisplay: `${callerName} — Trailhead (TH)`,
     statusLabel,
     statusTone,
     metaLabel,
@@ -166,8 +174,13 @@ export function triggerPatientLocated(vol, tile, patient) {
     state.missionState.activeTimerMode = urgentActive.mode;
   }
 
+  const pairMembers = getBuddyPairMembers(vol);
+  const isPaired = pairMembers.length > 1;
+  const lead = pairMembers[0] || vol;
+  const callerName = getBuddyTeamLabel(lead);
+
   const { waypoints } = findShortestExtractionPath(tile.id, tierId);
-  const soloEta = estimateExtractionRemainingMinutes([vol], waypoints, 0, 0, tierId);
+  const carryEta = estimateExtractionRemainingMinutes(pairMembers, waypoints, 0, 0, tierId);
   const storyPool = PATIENT_LOCATED_STORIES[tierId] || PATIENT_LOCATED_STORIES.assisted;
   const story = pick(storyPool)({
     patient: patient.name,
@@ -175,14 +188,18 @@ export function triggerPatientLocated(vol, tile, patient) {
     quad: tile.id
   });
 
-  vol.status = 'ready';
-  vol.assignedTileId = null;
-  vol.location = tile.id;
-  vol.transitRemaining = 0;
-  vol.transitTotal = 0;
-  vol.transitStaminaCost = 0;
-  vol.routeWaypoints = [];
-  state.selectedVolunteerId = vol.id;
+  pairMembers.forEach((m) => {
+    m.status = 'ready';
+    m.assignedTileId = null;
+    m.moveOnly = false;
+    m.pendingBuddyTargetId = null;
+    m.location = tile.id;
+    m.transitRemaining = 0;
+    m.transitTotal = 0;
+    m.transitStaminaCost = 0;
+    m.routeWaypoints = [];
+  });
+  state.selectedVolunteerId = lead.id;
 
   const formatSignedMins = (delta) => `${delta >= 0 ? '+' : '-'}${Math.abs(delta)}m`;
   const modListText = win.modifiers.length > 0
@@ -192,17 +209,17 @@ export function triggerPatientLocated(vol, tile, patient) {
     ? ` (Base ${formatClockHHMM(win.baseMinutes)}, ${modListText})`
     : '';
   const banner = `${patient.name} (${patient.severity}) • Extraction Window: ${formatClockHHMM(win.totalMinutes)}${breakdownLogNote}`;
-  const logLine = `${vol.name} LOCATED ${patient.name} in ${tile.id} (${tier.label}) — Extraction Window: ${formatClockHHMM(win.totalMinutes)}${breakdownLogNote}.`;
+  const logLine = `${callerName} LOCATED ${patient.name} in ${tile.id} (${tier.label}) — Extraction Window: ${formatClockHHMM(win.totalMinutes)}${breakdownLogNote}.`;
 
   const alert = {
     id: 'alert-' + Math.random().toString(36).slice(2, 9),
     kind: 'patient_located',
     layout: 'patient_located',
     headerText: 'VHF CH 16 // PATIENT LOCATED',
-    callerLabel: 'Locating Unit',
-    callerName: vol.name,
+    callerLabel: isPaired ? 'Buddy Team Ready' : 'Locating Unit',
+    callerName,
     quadrant: tile.id,
-    statusLabel: 'PATIENT LOCATED',
+    statusLabel: isPaired ? '2-PERSON TEAM READY' : 'PATIENT LOCATED',
     statusTone: 'emerald',
     metaLabel: tier.label.toUpperCase(),
     metaTone: tier.id === 'litter' ? 'rose' : tier.id === 'assisted' ? 'amber' : 'emerald',
@@ -219,7 +236,9 @@ export function triggerPatientLocated(vol, tile, patient) {
       {
         id: 'begin_extract',
         label: 'Begin Extraction → TH',
-        subtext: `Solo carry ETA: ~${formatDuration(soloEta)} • ${tier.label}`,
+        subtext: isPaired
+          ? `2-Person Buddy Team Ready • Carry ETA: ~${formatDuration(carryEta)} • ${tier.label}`
+          : `Solo carry ETA: ~${formatDuration(carryEta)} • ${tier.label}`,
         style: 'primary',
         role: 'begin_extract',
         resume: true
@@ -234,7 +253,7 @@ export function triggerPatientLocated(vol, tile, patient) {
       }
     ],
     context: {
-      volunteerId: vol.id,
+      volunteerId: lead.id,
       patientId: patient.id,
       tileId: tile.id,
       carryTier: tierId,
@@ -242,7 +261,7 @@ export function triggerPatientLocated(vol, tile, patient) {
     },
     onChoice: (choiceId) => {
       if (!state.commanderState || !state.missionState) return 'hold';
-      const targetVol = state.commanderState.roster.find((v) => v.id === vol.id);
+      const targetVol = state.commanderState.roster.find((v) => v.id === lead.id);
       if (!targetVol) return 'hold';
 
       if (choiceId === 'begin_extract') {
@@ -251,13 +270,18 @@ export function triggerPatientLocated(vol, tile, patient) {
       }
 
       // Stabilize & Hold: patient stays 'located' on tile with Extraction Timer ticking
-      targetVol.status = 'ready';
-      targetVol.assignedTileId = null;
-      targetVol.location = tile.id;
-      state.selectedVolunteerId = targetVol.id;
+      const holdMembers = getBuddyPairMembers(targetVol);
+      const holdLabel = getBuddyTeamLabel(targetVol);
+      holdMembers.forEach((m) => {
+        m.status = 'ready';
+        m.assignedTileId = null;
+        m.moveOnly = false;
+        m.location = tile.id;
+      });
+      state.selectedVolunteerId = holdMembers[0]?.id || targetVol.id;
       state.holdRequestedInBatch = true;
       appendMissionRadioLog(
-        `IC → ${targetVol.name}: Stabilize ${patient.name} at ${tile.id} and hold for support.`
+        `IC → ${holdLabel}: Stabilize ${patient.name} at ${tile.id} and hold for support.`
       );
       renderSearchScreen();
       return 'hold';
@@ -569,20 +593,25 @@ export function generatePullOutTransmission(vol, tile, wasTileCleared = false, f
         if (transitResume && transitResume.mode === 'extracting' && transitResume.extractingPatientId) {
           const extPat = (state.missionState.patients || []).find((p) => p.id === transitResume.extractingPatientId);
           if (extPat) syncPatientExtractionEta(extPat);
+        } else if (isBuddyPaired(targetVol)) {
+          // Keep Buddy Team intact and lockstepped when kept in the field via Influence Override
+          syncBuddyPartnerState(targetVol);
         }
 
         const firstReady = state.commanderState.roster.find((v) => v.status === 'ready');
-        state.selectedVolunteerId = firstReady ? firstReady.id : null;
+        state.selectedVolunteerId = firstReady ? (getBuddyPairMembers(firstReady)[0]?.id || firstReady.id) : null;
         renderSearchScreen();
         return 'auto_resume';
       }
 
-      // Standard acknowledgement: pull the searcher out of the field to HQ (with mid-carry setback safety)
+      // Standard acknowledgement: pull the searcher out of the field to HQ (with mid-carry setback & Buddy dissolve safety)
       const droppedPatientId = targetVol.extractingPatientId || (transitResume?.mode === 'extracting' ? transitResume.extractingPatientId : null);
+      const formerPartner = dissolveBuddyTeam(targetVol);
       targetVol.status = 'injured';
       targetVol.rtbReason = isFunny ? 'pulled_out' : 'injured';
       targetVol.assignedTileId = null;
       targetVol.moveOnly = false;
+      targetVol.pendingBuddyTargetId = null;
       targetVol.extractingPatientId = null;
       targetVol.assistingPatientId = null;
       targetVol.location = 'HQ';
@@ -599,6 +628,31 @@ export function generatePullOutTransmission(vol, tile, wasTileCleared = false, f
         appendMissionRadioLog(
           `IC → ${targetVol.name}: ${choiceId === 'understood_rtb' ? 'Understood' : 'Copy'}, ${isFunny ? 'Pulled Out - RTB' : 'Injured - RTB'}.`
         );
+      }
+
+      let holdForBuddyDissolve = false;
+      if (formerPartner && formerPartner.status !== 'injured') {
+        const partnerStillCarrying = Boolean(
+          droppedPatientId && formerPartner.status === 'extracting' && formerPartner.extractingPatientId === droppedPatientId
+        );
+        if (!partnerStillCarrying) {
+          formerPartner.status = 'ready';
+          formerPartner.location = tile.id;
+          formerPartner.assignedTileId = null;
+          formerPartner.moveOnly = false;
+          formerPartner.pendingBuddyTargetId = null;
+          formerPartner.assistingPatientId = null;
+          formerPartner.transitRemaining = 0;
+          formerPartner.transitTotal = 0;
+          formerPartner.transitStaminaCost = 0;
+          formerPartner.routeWaypoints = [];
+          formerPartner.returningForThDuty = false;
+          formerPartner.thDutyRemaining = 0;
+          holdForBuddyDissolve = true;
+          appendMissionRadioLog(`Buddy Team dissolved — ${formerPartner.name} standing by Ready @ ${tile.id}.`);
+        } else {
+          appendMissionRadioLog(`Buddy Team dissolved — ${formerPartner.name} continuing extraction solo.`);
+        }
       }
 
       let holdForDroppedPatient = false;
@@ -634,9 +688,9 @@ export function generatePullOutTransmission(vol, tile, wasTileCleared = false, f
       }
 
       const firstReady = state.commanderState.roster.find((v) => v.status === 'ready');
-      state.selectedVolunteerId = firstReady ? firstReady.id : null;
+      state.selectedVolunteerId = firstReady ? (getBuddyPairMembers(firstReady)[0]?.id || firstReady.id) : null;
       renderSearchScreen();
-      if (holdForDroppedPatient) return 'hold';
+      if (holdForDroppedPatient || holdForBuddyDissolve) return 'hold';
       return choiceId === 'understood_rtb' ? 'auto_resume' : 'hold';
     }
   };
@@ -789,19 +843,24 @@ export function generateTrailheadPullOutTransmission(vol, resumeAsThDuty = false
           const dutyMins = CONFIG.TH_INTEL_DUTY_MINUTES ?? 30;
           targetVol.status = 'th_duty';
           targetVol.thDutyRemaining = dutyMins;
-          appendMissionRadioLog(`${targetVol.name} proceeded into Trailhead Duty (${dutyMins}m).`);
+          if (isBuddyPaired(targetVol)) syncBuddyPartnerState(targetVol);
+          appendMissionRadioLog(`${getBuddyTeamLabel(targetVol)} proceeded into Trailhead Duty (${dutyMins}m).`);
         } else {
           targetVol.status = 'ready';
-          state.selectedVolunteerId = targetVol.id;
+          if (isBuddyPaired(targetVol)) syncBuddyPartnerState(targetVol);
+          state.selectedVolunteerId = getBuddyPairMembers(targetVol)[0]?.id || targetVol.id;
         }
         renderSearchScreen();
         return 'auto_resume';
       }
 
-      // Standard acknowledgement: pull the searcher out to HQ
+      // Standard acknowledgement: pull the searcher out to HQ (auto-dissolve Buddy Team if paired)
+      const formerPartner = dissolveBuddyTeam(targetVol);
       targetVol.status = 'injured';
       targetVol.rtbReason = isFunny ? 'pulled_out' : 'injured';
       targetVol.assignedTileId = null;
+      targetVol.moveOnly = false;
+      targetVol.pendingBuddyTargetId = null;
       targetVol.location = 'HQ';
       targetVol.transitRemaining = 0;
       targetVol.transitTotal = 0;
@@ -810,6 +869,20 @@ export function generateTrailheadPullOutTransmission(vol, resumeAsThDuty = false
       targetVol.returningForThDuty = false;
       targetVol.thDutyRemaining = 0;
       updateSearchStatus(-12);
+      if (formerPartner && formerPartner.status !== 'injured') {
+        formerPartner.status = 'ready';
+        formerPartner.location = 'TH';
+        formerPartner.assignedTileId = null;
+        formerPartner.moveOnly = false;
+        formerPartner.pendingBuddyTargetId = null;
+        formerPartner.transitRemaining = 0;
+        formerPartner.transitTotal = 0;
+        formerPartner.transitStaminaCost = 0;
+        formerPartner.routeWaypoints = [];
+        formerPartner.returningForThDuty = false;
+        formerPartner.thDutyRemaining = 0;
+        appendMissionRadioLog(`Buddy Team dissolved — ${formerPartner.name} standing by Ready @ TH.`);
+      }
       if (isFunny && icReply) {
         appendMissionRadioLog(`IC → ${targetVol.name}: ${icReply.fullLine}`);
       } else {
@@ -972,26 +1045,39 @@ export function generateSevereWeatherSafetyCheck() {
  * Generates an Arrival Radio Check-In alert payload when a searcher reaches their target quadrant.
  */
 export function generateArrivalCheckIn(vol, tile) {
-  const maxStm = vol.maxStamina || 4;
-  const curStm = Number.isFinite(Number(vol.currentStamina)) ? Number(vol.currentStamina) : maxStm;
+  const pairMembers = getBuddyPairMembers(vol);
+  const lead = pairMembers[0] || vol;
+  const teamLabel = getBuddyTeamLabel(lead);
+  const lowestMember = pairMembers.reduce((worst, cur) => {
+    const wStm = Number.isFinite(Number(worst.currentStamina)) ? Number(worst.currentStamina) : (worst.maxStamina || 4);
+    const cStm = Number.isFinite(Number(cur.currentStamina)) ? Number(cur.currentStamina) : (cur.maxStamina || 4);
+    return cStm < wStm ? cur : worst;
+  }, lead);
+  const maxStm = lowestMember.maxStamina || 4;
+  const curStm = Number.isFinite(Number(lowestMember.currentStamina)) ? Number(lowestMember.currentStamina) : maxStm;
   const isTired = curStm <= (CONFIG.STAMINA_LOW_THRESHOLD ?? 1.5);
-  const isFullStamina = curStm >= maxStm - 0.01;
+  const isFullStamina = pairMembers.every((m) => {
+    const ms = m.maxStamina || 4;
+    const cs = Number.isFinite(Number(m.currentStamina)) ? Number(m.currentStamina) : ms;
+    return cs >= ms - 0.01;
+  });
   const story = pickNoRepeat(
     isTired ? RADIO_ARRIVAL_STORIES.tired : RADIO_ARRIVAL_STORIES.fresh,
     isTired ? 'arrival_tired' : 'arrival_fresh'
   )(tile.id);
-  const logLine = `${vol.name} arrived at ${tile.id} (STM ${curStm.toFixed(1)}/${maxStm}) — awaiting search order.`;
+  const logLine = `${teamLabel} arrived at ${tile.id} (STM ${curStm.toFixed(1)}/${maxStm}) — awaiting search order.`;
 
   const alert = {
     id: 'alert-' + Math.random().toString(36).slice(2, 9),
     kind: 'sector_arrival',
     layout: 'arrival',
     headerText: 'VHF CH 16 // SECTOR ARRIVAL',
-    callerName: vol.name,
+    callerLabel: pairMembers.length > 1 ? 'Buddy Team' : 'Unit Callsign',
+    callerName: teamLabel,
     quadrant: tile.id,
     statusLabel: 'ON SECTOR',
     statusTone: isTired ? 'amber' : 'sky',
-    metaLabel: `STM ${curStm.toFixed(1)}/${maxStm}`,
+    metaLabel: pairMembers.length > 1 ? `MIN STM ${curStm.toFixed(1)}/${maxStm}` : `STM ${curStm.toFixed(1)}/${maxStm}`,
     message: story,
     choices: [
       { id: 'start_search', label: 'Start Searching', style: 'primary', role: 'start_search' },
@@ -1000,59 +1086,74 @@ export function generateArrivalCheckIn(vol, tile) {
       { id: 'hold_orders', label: 'Hold for Orders', style: 'secondary', role: 'hold' }
     ],
     context: {
-      volunteerId: vol.id,
-      volunteerName: vol.name,
+      volunteerId: lead.id,
+      volunteerName: teamLabel,
       tileId: tile.id,
       currentStamina: curStm,
       maxStamina: maxStm
     },
     onChoice: (choiceId) => {
       if (!state.commanderState || !state.missionState) return 'hold';
-      const targetVol = state.commanderState.roster.find((v) => v.id === vol.id);
+      const targetVol = state.commanderState.roster.find((v) => v.id === lead.id);
       const targetTile = state.missionState.tiles.find((t) => t.id === tile.id);
       if (!targetVol || !targetTile) return 'hold';
+      const activeMembers = getBuddyPairMembers(targetVol);
+      const activeLabel = getBuddyTeamLabel(targetVol);
 
       if (choiceId === 'start_search') {
         if (targetTile.cleared) {
-          targetVol.status = 'ready';
-          targetVol.assignedTileId = null;
-          targetVol.location = tile.id;
+          activeMembers.forEach((m) => {
+            m.status = 'ready';
+            m.assignedTileId = null;
+            m.moveOnly = false;
+            m.location = tile.id;
+          });
           renderSearchScreen();
           return 'hold';
         }
-        targetVol.status = 'assigned';
-        targetVol.assignedTileId = tile.id;
-        targetVol.transitRemaining = 0;
-        targetVol.transitTotal = 0;
-        targetVol.transitStaminaCost = 0;
-        targetVol.location = tile.id;
-        targetVol.routeWaypoints = [];
-        appendMissionRadioLog(`IC → ${targetVol.name}: Cleared to start searching ${tile.id}.`);
+        activeMembers.forEach((m) => {
+          m.status = 'assigned';
+          m.assignedTileId = tile.id;
+          m.moveOnly = false;
+          m.transitRemaining = 0;
+          m.transitTotal = 0;
+          m.transitStaminaCost = 0;
+          m.location = tile.id;
+          m.routeWaypoints = [];
+        });
+        appendMissionRadioLog(`IC → ${activeLabel}: Cleared to start searching ${tile.id}.`);
         renderSearchScreen();
         return 'auto_resume';
       }
 
       if (choiceId === 'rest_quick' || choiceId === 'rest_full') {
-        const cur = Number.isFinite(Number(targetVol.currentStamina)) ? Number(targetVol.currentStamina) : maxStm;
-        if (cur >= (targetVol.maxStamina || maxStm) - 0.01) return false;
+        const canRest = activeMembers.some((m) => {
+          const ms = m.maxStamina || 4;
+          const cs = Number.isFinite(Number(m.currentStamina)) ? Number(m.currentStamina) : ms;
+          return cs < ms - 0.01;
+        });
+        if (!canRest) return false;
         const rType = choiceId === 'rest_full' ? 'full' : 'quick';
         orderCrewRest(targetVol.id, rType, targetTile.cleared ? null : tile.id);
         appendMissionRadioLog(
-          `IC → ${targetVol.name}: Take a ${rType === 'full' ? '1h 30m full rest' : '20m quick rest'} at ${tile.id}${targetTile.cleared ? '.' : ', then begin searching.'}`
+          `IC → ${activeLabel}: Take a ${rType === 'full' ? '1h 30m full rest' : '20m quick rest'} at ${tile.id}${targetTile.cleared ? '.' : ', then begin searching.'}`
         );
         renderSearchScreen();
         return 'auto_resume';
       }
 
       // Hold for Orders: set ready at quadrant and keep clock paused
-      targetVol.status = 'ready';
-      targetVol.assignedTileId = null;
-      targetVol.location = tile.id;
-      targetVol.transitRemaining = 0;
-      targetVol.routeWaypoints = [];
-      state.selectedVolunteerId = targetVol.id;
+      activeMembers.forEach((m) => {
+        m.status = 'ready';
+        m.assignedTileId = null;
+        m.moveOnly = false;
+        m.location = tile.id;
+        m.transitRemaining = 0;
+        m.routeWaypoints = [];
+      });
+      state.selectedVolunteerId = activeMembers[0]?.id || targetVol.id;
       state.holdRequestedInBatch = true;
-      appendMissionRadioLog(`IC → ${targetVol.name}: Hold position at ${tile.id} and await orders.`);
+      appendMissionRadioLog(`IC → ${activeLabel}: Hold position at ${tile.id} and await orders.`);
       renderSearchScreen();
       return 'hold';
     }

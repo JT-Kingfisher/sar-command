@@ -21,7 +21,13 @@ import {
   getMostUrgentActivePatient,
   hasPendingCrewTasks,
   getEffectiveVolunteerStats,
-  getSectorModifiers
+  getSectorModifiers,
+  getBuddyPartner,
+  isBuddyPaired,
+  getBuddyPairMembers,
+  isBuddyLead,
+  getBuddyTeamLabel,
+  getBuddyTeamEffectiveStats
 } from '../mapEngine.js';
 import {
   renderSearchMapCanvas,
@@ -351,6 +357,13 @@ export function renderSearchScreen() {
     const labelSize = isSix ? 'text-[7px]' : isFive ? 'text-[8px]' : 'text-[9px]';
     const assumedLabelSize = isSix ? 'text-[10px]' : isFive ? 'text-[11px]' : 'text-xs';
     const tagSlice = isSix ? 3 : 4;
+    const formatTileCrewTag = (v) => {
+      if (!v) return '';
+      const short = v.name.split(' ')[0].slice(0, isBuddyPaired(v) ? Math.max(2, tagSlice - 1) : tagSlice);
+      return isBuddyPaired(v)
+        ? `${short}<span class="ml-0.5 px-0.5 rounded bg-cyan-950/90 text-cyan-200 border border-cyan-400/70">2P</span>`
+        : short;
+    };
     if (isSix) div.style.padding = '2px';
 
     let coordBadgeHtml = `<span class="${labelSize} font-mono-tac font-bold text-slate-100 bg-slate-950/75 px-0.5 rounded leading-tight">${tile.id}</span>`;
@@ -388,21 +401,21 @@ export function renderSearchScreen() {
         ${patOnTile
           ? `<span class="${labelSize} font-mono-tac font-extrabold bg-cyan-400 text-slate-950 px-0.5 rounded leading-tight">${patOnTile.status === 'extracting' ? `EXT ${patOnTile.carrierIds?.length || 1}/3` : 'HOLD'}</span>`
           : carrierVol
-            ? `<span class="${labelSize} font-mono-tac font-bold bg-cyan-400 text-slate-950 px-0.5 rounded leading-tight">${carrierVol.name.split(' ')[0].slice(0, tagSlice)}</span>`
+            ? `<span class="${labelSize} font-mono-tac font-bold bg-cyan-400 text-slate-950 px-0.5 rounded leading-tight">${formatTileCrewTag(carrierVol)}</span>`
             : tile.found
               ? `<span class="${labelSize} font-bold text-emerald-300 bg-slate-950/85 px-0.5 rounded">${isSix ? 'SAVED' : 'FOUND'}</span>`
               : tile.cleared
                 ? (readyVol
-                    ? `<span class="${labelSize} font-mono-tac font-bold bg-emerald-500 text-slate-950 px-0.5 rounded leading-tight">${readyVol.name.split(' ')[0].slice(0, tagSlice)}</span>`
+                    ? `<span class="${labelSize} font-mono-tac font-bold bg-emerald-500 text-slate-950 px-0.5 rounded leading-tight">${formatTileCrewTag(readyVol)}</span>`
                     : standbyVol
-                      ? `<span title="${standbyVol.name} (Standby)" class="${labelSize} font-mono-tac font-bold bg-slate-700/95 text-sky-200 border border-sky-400/70 px-0.5 rounded leading-tight">${standbyVol.name.split(' ')[0].slice(0, tagSlice)}</span>`
+                      ? `<span title="${standbyVol.name} (Standby)" class="${labelSize} font-mono-tac font-bold bg-slate-700/95 text-sky-200 border border-sky-400/70 px-0.5 rounded leading-tight">${formatTileCrewTag(standbyVol)}</span>`
                       : '<span class="text-[9px] text-emerald-400 font-bold bg-slate-950/75 px-0.5 rounded leading-tight">&#10003;</span>')
                 : assignedVol
-                  ? `<span class="${labelSize} font-mono-tac font-bold ${assignedTagClass} px-0.5 rounded leading-tight">${assignedVol.name.split(' ')[0].slice(0, tagSlice)}</span>`
+                  ? `<span class="${labelSize} font-mono-tac font-bold ${assignedTagClass} px-0.5 rounded leading-tight">${formatTileCrewTag(assignedVol)}</span>`
                   : readyVol
-                    ? `<span class="${labelSize} font-mono-tac font-bold bg-emerald-500 text-slate-950 px-0.5 rounded leading-tight">${readyVol.name.split(' ')[0].slice(0, tagSlice)}</span>`
+                    ? `<span class="${labelSize} font-mono-tac font-bold bg-emerald-500 text-slate-950 px-0.5 rounded leading-tight">${formatTileCrewTag(readyVol)}</span>`
                     : standbyVol
-                      ? `<span title="${standbyVol.name} (Standby)" class="${labelSize} font-mono-tac font-bold bg-slate-700/95 text-sky-200 border border-sky-400/70 px-0.5 rounded leading-tight">${standbyVol.name.split(' ')[0].slice(0, tagSlice)}</span>`
+                      ? `<span title="${standbyVol.name} (Standby)" class="${labelSize} font-mono-tac font-bold bg-slate-700/95 text-sky-200 border border-sky-400/70 px-0.5 rounded leading-tight">${formatTileCrewTag(standbyVol)}</span>`
                       : ''
         }
       </div>
@@ -582,11 +595,15 @@ export function renderSearchScreen() {
         const sectorCrew = state.commanderState.roster.filter(
           (v) => v.status !== 'injured' && (v.location === inspectedTile.id || v.assignedTileId === inspectedTile.id)
         );
+        const selSoloVol = state.commanderState.roster.find(
+          (v) => v.id === state.selectedVolunteerId && (v.status === 'ready' || v.status === 'standby') && !isBuddyPaired(v)
+        );
         if (sectorCrew.length > 0) {
           crewEl.innerHTML = '<span class="text-slate-500 uppercase font-bold text-[9px]">Crew:</span> ' + sectorCrew.map((v) => {
             let roleText = 'Ready';
             let pillCls = 'bg-emerald-950/80 text-emerald-300 border-emerald-700/60';
             let unassignHtml = '';
+            let buddyBtnHtml = '';
             if (v.status === 'extracting') {
               roleText = `Carrying → TH (${formatDuration(v.transitRemaining || 0)})`;
               pillCls = 'bg-cyan-950/85 text-cyan-200 border-cyan-400/70';
@@ -601,7 +618,7 @@ export function renderSearchScreen() {
               pillCls = 'bg-sky-950/80 text-sky-300 border-sky-700/60';
             } else if (v.status === 'assigned' && v.assignedTileId === inspectedTile.id) {
               roleText = v.transitRemaining > 0
-                ? `En Route (${formatDuration(v.transitRemaining)})`
+                ? `${v.moveOnly ? 'Moving' : 'En Route'} (${formatDuration(v.transitRemaining)})`
                 : `Searching ${Math.round(inspectedTile.progress)}%`;
               pillCls = v.transitRemaining > 0
                 ? 'bg-amber-950/80 text-amber-300 border-amber-600/60'
@@ -610,7 +627,23 @@ export function renderSearchScreen() {
                 unassignHtml = ` <button type="button" data-unassign-vol="${v.id}" class="ml-1 px-1 py-0.2 rounded bg-slate-900 border border-slate-600 text-[8px] text-slate-200 hover:text-white active:scale-95">Unassign</button>`;
               }
             }
-            return `<span class="inline-flex items-center px-1.5 py-0.5 rounded border text-[9px] font-mono-tac ${pillCls}">${v.name}: ${roleText}${unassignHtml}</span>`;
+            if (
+              state.executionTimer === null &&
+              selSoloVol &&
+              selSoloVol.id !== v.id &&
+              !isBuddyPaired(v) &&
+              (v.status === 'ready' || v.status === 'standby') &&
+              v.location === inspectedTile.id
+            ) {
+              const sameLoc = (selSoloVol.location || 'TH') === inspectedTile.id;
+              const act = sameLoc ? 'team-up' : 'move-team-up';
+              const lbl = sameLoc ? `Team Up w/ ${v.name.split(' ')[0]}` : `Move & Team Up w/ ${v.name.split(' ')[0]}`;
+              buddyBtnHtml = ` <button type="button" data-action="${act}" data-vol-id="${selSoloVol.id}" data-partner-id="${v.id}" class="ml-1 px-1.5 py-0.5 rounded bg-cyan-950/90 border border-cyan-400/70 text-[8px] font-bold text-cyan-200 hover:bg-cyan-900 active:scale-95">${lbl}</button>`;
+            }
+            const pairedTag = isBuddyPaired(v)
+              ? ' <span class="ml-0.5 px-1 rounded bg-cyan-950/90 text-cyan-200 border border-cyan-500/60 text-[8px] font-bold">2P</span>'
+              : '';
+            return `<span class="inline-flex items-center px-1.5 py-0.5 rounded border text-[9px] font-mono-tac ${pillCls}">${v.name}${pairedTag}: ${roleText}${unassignHtml}${buddyBtnHtml}</span>`;
           }).join('');
         } else {
           crewEl.innerHTML = '<span class="text-slate-500 text-[9px] font-mono-tac">Crew on Sector: None</span>';
@@ -690,11 +723,49 @@ export function renderSearchScreen() {
         if (bonuses.length > 0) {
           bonusEl.classList.remove('hidden');
           bonusEl.innerHTML = bonuses
-            .map((b) => `<span class="text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-700/60">${b}</span>`)
+            .map((b) => {
+              const isBuddyPill = String(b).startsWith('Buddy Team');
+              const cls = isBuddyPill
+                ? 'bg-cyan-950/90 text-cyan-200 border-cyan-400/75'
+                : 'bg-emerald-950/80 text-emerald-300 border-emerald-700/60';
+              return `<span class="text-[9px] font-mono-tac font-bold px-1.5 py-0.5 rounded border ${cls}">${b}</span>`;
+            })
             .join('');
         } else {
           bonusEl.classList.add('hidden');
           bonusEl.innerHTML = '';
+        }
+      }
+
+      // Optional Move & Team Up buttons when a solo searcher previews a tile/TH holding solo Ready/Standby teammate(s)
+      const linkupEl = document.getElementById('preview-buddy-linkup');
+      if (linkupEl) {
+        const previewVol = state.commanderState.roster.find((v) => v.id === state.pendingAssignment.volunteerId);
+        const targetId = state.pendingAssignment.tileId;
+        const canOfferMoveTeamUp = Boolean(
+          previewVol &&
+          !isExtractOrder &&
+          !isBuddyPaired(previewVol) &&
+          (previewVol.status === 'ready' || previewVol.status === 'standby') &&
+          (previewVol.location || 'TH') !== targetId
+        );
+        const soloTargetsHere = canOfferMoveTeamUp
+          ? state.commanderState.roster.filter(
+              (v) =>
+                v.id !== previewVol.id &&
+                !isBuddyPaired(v) &&
+                (v.status === 'ready' || v.status === 'standby') &&
+                (v.location || 'TH') === targetId
+            ).slice(0, 3)
+          : [];
+        if (soloTargetsHere.length > 0) {
+          linkupEl.classList.remove('hidden');
+          linkupEl.innerHTML = soloTargetsHere
+            .map((p) => `<button type="button" data-action="move-team-up" data-vol-id="${previewVol.id}" data-partner-id="${p.id}" class="flex-1 min-w-[120px] py-1.5 px-2 rounded-lg text-[10px] font-mono-tac font-bold uppercase tracking-wide bg-cyan-950/85 border border-cyan-400/70 text-cyan-200 hover:bg-cyan-900/80 active:scale-95 transition truncate">Move &amp; Team Up w/ ${p.name.split(' ')[0]}</button>`)
+            .join('');
+        } else {
+          linkupEl.classList.add('hidden');
+          linkupEl.innerHTML = '';
         }
       }
     } else {
@@ -702,37 +773,57 @@ export function renderSearchScreen() {
     }
   }
 
-  // Ready / Standby Crew 2-Row Tactical Action Bar (Row 1: Recovery | Row 2: Return to TH / TH Duty + Standby)
+  // Ready / Standby Crew Tactical Action Bar (Row 1: Recovery | Row 2: Return/TH + Standby | Row 3: Buddy Controls)
   const idleRestBar = document.getElementById('idle-rest-bar');
   if (idleRestBar) {
     const selectedVol = state.commanderState.roster.find(
       (v) => v.id === state.selectedVolunteerId && (v.status === 'ready' || v.status === 'standby')
     );
-    const selMaxStm = selectedVol ? (selectedVol.maxStamina || 4) : 4;
-    const selCurStm = selectedVol && Number.isFinite(Number(selectedVol.currentStamina))
-      ? Number(selectedVol.currentStamina)
+    const pairMembers = selectedVol ? getBuddyPairMembers(selectedVol) : [];
+    const isPairedSel = pairMembers.length > 1;
+    const selLead = pairMembers[0] || selectedVol;
+    const selMaxStm = selLead ? (selLead.maxStamina || 4) : 4;
+    const selCurStm = selLead && Number.isFinite(Number(selLead.currentStamina))
+      ? Number(selLead.currentStamina)
       : selMaxStm;
     const canShowReadyBar = Boolean(
-      selectedVol &&
+      selLead &&
       !state.pendingAssignment &&
       !state.inspectedTileId &&
       state.executionTimer === null
     );
     if (canShowReadyBar) {
       idleRestBar.classList.remove('hidden');
-      const locStr = selectedVol.location || 'TH';
+      const locStr = selLead.location || 'TH';
       const isAtTh = locStr === 'TH';
-      const isOnStandby = selectedVol.status === 'standby';
+      const isOnStandby = selLead.status === 'standby';
+      const displayUnit = isPairedSel
+        ? `${pairMembers[0].name.split(' ')[0]} & ${pairMembers[1].name.split(' ')[0]}`
+        : selLead.name;
       document.getElementById('idle-rest-label').textContent = isOnStandby
-        ? `Standby — ${selectedVol.name} (${locStr})`
-        : `Orders — ${selectedVol.name} (${locStr})`;
+        ? `${isPairedSel ? 'Buddy Team (Standby)' : 'Standby'} — ${displayUnit} (${locStr})`
+        : `${isPairedSel ? 'Buddy Team' : 'Orders'} — ${displayUnit} (${locStr})`;
       const stmLabel = document.getElementById('idle-rest-stm');
-      stmLabel.textContent = `STM ${selCurStm.toFixed(1)}/${selMaxStm}`;
-      stmLabel.className = `text-[10px] font-mono-tac font-bold shrink-0 ${
-        selCurStm <= 0 ? 'text-rose-400' : selCurStm <= 1.5 ? 'text-amber-300' : 'text-emerald-300'
-      }`;
+      if (isPairedSel) {
+        const s0 = Number.isFinite(Number(pairMembers[0].currentStamina)) ? Number(pairMembers[0].currentStamina) : (pairMembers[0].maxStamina || 4);
+        const s1 = Number.isFinite(Number(pairMembers[1].currentStamina)) ? Number(pairMembers[1].currentStamina) : (pairMembers[1].maxStamina || 4);
+        const minStm = Math.min(s0, s1);
+        stmLabel.textContent = `STM ${s0.toFixed(1)}/${pairMembers[0].maxStamina || 4} • ${s1.toFixed(1)}/${pairMembers[1].maxStamina || 4}`;
+        stmLabel.className = `text-[10px] font-mono-tac font-bold shrink-0 ${
+          minStm <= 0 ? 'text-rose-400' : minStm <= 1.5 ? 'text-amber-300' : 'text-cyan-300'
+        }`;
+      } else {
+        stmLabel.textContent = `STM ${selCurStm.toFixed(1)}/${selMaxStm}`;
+        stmLabel.className = `text-[10px] font-mono-tac font-bold shrink-0 ${
+          selCurStm <= 0 ? 'text-rose-400' : selCurStm <= 1.5 ? 'text-amber-300' : 'text-emerald-300'
+        }`;
+      }
 
-      const isFullStm = selCurStm >= selMaxStm - 0.01;
+      const isFullStm = pairMembers.every((m) => {
+        const ms = m.maxStamina || 4;
+        const cs = Number.isFinite(Number(m.currentStamina)) ? Number(m.currentStamina) : ms;
+        return cs >= ms - 0.01;
+      });
       const btnQuick = document.getElementById('btn-idle-rest-quick');
       const btnFull = document.getElementById('btn-idle-rest-full');
       if (btnQuick) {
@@ -750,11 +841,12 @@ export function renderSearchScreen() {
 
       const maxAttempts = CONFIG.TH_DUTY_MAX_ATTEMPTS ?? 2;
       const rosterAll = state.commanderState.roster || [];
+      const pairIds = new Set(pairMembers.map((m) => m.id));
       const inFlightDuty = rosterAll.filter(
-        (v) => v.id !== selectedVol.id && (v.status === 'th_duty' || (v.status === 'returning_th' && v.returningForThDuty))
+        (v) => !pairIds.has(v.id) && isBuddyLead(v) && (v.status === 'th_duty' || (v.status === 'returning_th' && v.returningForThDuty))
       ).length;
       const canThDuty = Boolean(
-        !selectedVol.didThIntelDuty &&
+        pairMembers.some((m) => !m.didThIntelDuty) &&
         ((state.missionState.thDutyAttempts || 0) + inFlightDuty) < maxAttempts &&
         (state.missionState.intel || 0) < 10
       );
@@ -783,20 +875,46 @@ export function renderSearchScreen() {
         }
       }
 
+      // Row 3: Buddy Team Controls (Split Team if paired; compact Team Up w/ chips if solo at same location)
+      const buddyRow = document.getElementById('idle-buddy-row');
+      if (buddyRow) {
+        if (isPairedSel) {
+          buddyRow.classList.remove('hidden');
+          buddyRow.innerHTML = `<button type="button" data-action="split-team" data-vol-id="${selLead.id}" class="btn-secondary w-full py-1.5 px-2 rounded-lg text-[10px] font-mono-tac font-bold uppercase tracking-wide text-cyan-200 border-cyan-500/60 bg-cyan-950/35 hover:bg-cyan-900/45 active:scale-95 transition">Split Team (${pairMembers[0].name.split(' ')[0]} &amp; ${pairMembers[1].name.split(' ')[0]})</button>`;
+        } else {
+          const sameLocSolos = rosterAll.filter(
+            (v) =>
+              v.id !== selLead.id &&
+              !isBuddyPaired(v) &&
+              (v.status === 'ready' || v.status === 'standby') &&
+              (v.location || 'TH') === locStr
+          ).slice(0, 3);
+          if (sameLocSolos.length > 0) {
+            buddyRow.classList.remove('hidden');
+            buddyRow.innerHTML = sameLocSolos
+              .map((p) => `<button type="button" data-action="team-up" data-vol-id="${selLead.id}" data-partner-id="${p.id}" class="flex-1 min-w-[110px] py-1.5 px-2 rounded-lg text-[10px] font-mono-tac font-bold uppercase tracking-wide bg-cyan-950/80 border border-cyan-400/70 text-cyan-200 hover:bg-cyan-900/75 active:scale-95 transition truncate">Team Up w/ ${p.name.split(' ')[0]}</button>`)
+              .join('');
+          } else {
+            buddyRow.classList.add('hidden');
+            buddyRow.innerHTML = '';
+          }
+        }
+      }
+
       const assistBtn = document.getElementById('btn-idle-assist-extract');
       if (assistBtn) {
         const maxTeam = CONFIG.MAX_LITTER_TEAM_SIZE || 3;
         const needAssistPat = patients.find((p) => {
           if (p.status !== 'located' && p.status !== 'extracting') return false;
-          if ((p.carrierIds || []).includes(selectedVol.id)) return false;
+          if ((p.carrierIds || []).includes(selLead.id)) return false;
           const activeCnt = (p.carrierIds || []).length;
           const inFlightCnt = rosterAll.filter(
-            (v) => v.status === 'assisting_extract' && v.assistingPatientId === p.id
+            (v) => !pairIds.has(v.id) && v.status === 'assisting_extract' && v.assistingPatientId === p.id
           ).length;
           return p.status === 'located' || (activeCnt + inFlightCnt) < maxTeam;
         });
         if (needAssistPat) {
-          const isBegin = needAssistPat.status === 'located' && (selectedVol.location || 'TH') === (needAssistPat.currentTileId || needAssistPat.tileId);
+          const isBegin = needAssistPat.status === 'located' && locStr === (needAssistPat.currentTileId || needAssistPat.tileId);
           assistBtn.classList.remove('hidden');
           assistBtn.dataset.patientId = needAssistPat.id;
           assistBtn.dataset.extractAction = isBegin ? 'begin' : 'assist';
@@ -813,21 +931,56 @@ export function renderSearchScreen() {
     }
   }
 
-  // Volunteer Bar (non-destructive display sort: highest combined rating top-left, sidelined RTB at bottom)
+  // Volunteer Bar (deduplicated: each solo searcher = 1 card, each paired Buddy Team = 1 condensed Team Pill)
   const volBar = document.getElementById('search-volunteer-bar');
   volBar.innerHTML = '';
 
-  const sortedMissionCrew = [...state.commanderState.roster].sort((a, b) => {
-    const aRtb = a.status === 'injured' ? 1 : 0;
-    const bRtb = b.status === 'injured' ? 1 : 0;
-    if (aRtb !== bRtb) return aRtb - bRtb;
-    const diff = getCrewCombinedRating(b) - getCrewCombinedRating(a);
-    if (diff !== 0) return diff;
-    return (a.name || '').localeCompare(b.name || '');
+  const fmtStatVal = (v) => {
+    const n = Math.round((Number(v) || 0) * 10) / 10;
+    return Number.isInteger(n) ? String(n) : n.toFixed(1);
+  };
+
+  const displayEntries = [];
+  const placedIds = new Set();
+  (state.commanderState.roster || []).forEach((vol) => {
+    if (!vol || placedIds.has(vol.id)) return;
+    const partner = getBuddyPartner(vol);
+    if (partner && !placedIds.has(partner.id)) {
+      const pair = getBuddyPairMembers(vol);
+      const lead = pair[0];
+      const mate = pair[1];
+      placedIds.add(lead.id);
+      placedIds.add(mate.id);
+      const teamStats = getBuddyTeamEffectiveStats(lead, mate);
+      displayEntries.push({
+        kind: 'team',
+        lead,
+        partner: mate,
+        teamStats,
+        rtb: 0,
+        rating: teamStats.combinedRating,
+        sortName: lead.name || ''
+      });
+    } else {
+      placedIds.add(vol.id);
+      displayEntries.push({
+        kind: 'solo',
+        vol,
+        rtb: vol.status === 'injured' ? 1 : 0,
+        rating: getCrewCombinedRating(vol),
+        sortName: vol.name || ''
+      });
+    }
   });
 
-  sortedMissionCrew.forEach((vol) => {
-    const isSelected = vol.id === state.selectedVolunteerId && (vol.status === 'ready' || vol.status === 'standby');
+  displayEntries.sort((a, b) => {
+    if (a.rtb !== b.rtb) return a.rtb - b.rtb;
+    const diff = b.rating - a.rating;
+    if (diff !== 0) return diff;
+    return a.sortName.localeCompare(b.sortName);
+  });
+
+  const buildCrewStatusInfo = (vol) => {
     const isPulledOutRtb = vol.status === 'injured' && vol.rtbReason === 'pulled_out';
     const statusStyles = {
       ready: 'text-emerald-400',
@@ -863,6 +1016,106 @@ export function renderSearchScreen() {
               ? `${vol.moveOnly ? 'Moving' : 'Transit'} → ${vol.assignedTileId} (${formatDuration(vol.transitRemaining)})`
               : `Searching ${vol.assignedTileId} (${assignedTile ? Math.round(assignedTile.progress) : 0}%)`)
       : isPulledOutRtb ? 'Pulled Out - RTB' : 'Injured - RTB';
+
+    return {
+      isPulledOutRtb,
+      statusClass: statusStyles[vol.status] || 'text-slate-300',
+      statusLabel,
+      carryingPat
+    };
+  };
+
+  displayEntries.forEach((entry) => {
+    if (entry.kind === 'team') {
+      const { lead, partner, teamStats } = entry;
+      const isSelected =
+        (state.selectedVolunteerId === lead.id || state.selectedVolunteerId === partner.id) &&
+        (lead.status === 'ready' || lead.status === 'standby');
+      const { statusClass, statusLabel, carryingPat } = buildCrewStatusInfo(lead);
+
+      const baseAvgTrv = ((lead.stats?.travelSpeed ?? 1) + (partner.stats?.travelSpeed ?? 1)) / 2;
+      const baseAvgSrc = ((lead.stats?.searchSpeed ?? 1) + (partner.stats?.searchSpeed ?? 1)) / 2;
+      const baseAvgCap = ((lead.stats?.capability ?? 1) + (partner.stats?.capability ?? 1)) / 2;
+      const trvCls = teamStats.travelSpeed < baseAvgTrv ? 'text-rose-400' : 'text-slate-100';
+      const srcCls = teamStats.searchSpeed < baseAvgSrc ? 'text-rose-400' : 'text-slate-100';
+      const capCls = teamStats.capability < baseAvgCap ? 'text-rose-400' : 'text-slate-100';
+
+      const stmPct = Math.max(0, Math.min(100, Math.round((teamStats.currentStamina / Math.max(1, teamStats.maxStamina)) * 100)));
+      const fatigueThreshold = CONFIG.STAMINA_FATIGUED_THRESHOLD ?? 1.0;
+      const stmBarClass = teamStats.hasExhaustedMember
+        ? 'bg-rose-500'
+        : teamStats.minCurrentStamina <= fatigueThreshold
+          ? 'bg-amber-400'
+          : 'bg-emerald-400';
+      const stmTextClass = teamStats.hasExhaustedMember
+        ? 'text-rose-400'
+        : teamStats.minCurrentStamina <= fatigueThreshold
+          ? 'text-amber-300'
+          : 'text-emerald-300';
+
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.dataset.volId = lead.id;
+      card.dataset.partnerVolId = partner.id;
+      card.className = `text-left p-2.5 rounded-xl border transition active:scale-[0.98] ${
+        isSelected
+          ? 'bg-cyan-950/50 border-cyan-400/95 ring-1 ring-cyan-400/50'
+          : lead.status === 'extracting'
+            ? 'bg-cyan-950/40 border-cyan-400/80'
+            : lead.status === 'assisting_extract'
+              ? 'bg-emerald-950/35 border-emerald-400/65'
+              : teamStats.hasExhaustedMember || teamStats.hasInjuredMember
+                ? 'bg-cyan-950/25 border-rose-500/70'
+                : 'bg-cyan-950/20 border-cyan-500/65'
+      }`;
+      card.innerHTML = `
+        <div class="flex items-center justify-between gap-1">
+          <div class="flex items-center gap-1 shrink-0">
+            <span class="text-[8px] font-mono-tac font-extrabold uppercase px-1.5 py-0.2 rounded bg-cyan-950/95 text-cyan-200 border border-cyan-400/75">TEAM</span>
+            ${carryingPat ? `<span class="text-[8px] font-mono-tac font-bold uppercase px-1 rounded bg-cyan-950/90 text-cyan-200 border border-cyan-400/70">EXT ${carryingPat.carrierIds?.length || 2}/3</span>` : ''}
+            ${teamStats.hasInjuredMember ? '<span class="text-[7px] font-mono-tac font-extrabold uppercase px-1 py-0.2 rounded bg-rose-950/90 text-rose-300 border border-rose-500/70">INJ</span>' : ''}
+          </div>
+          <div class="flex items-center gap-1 min-w-0">
+            <span class="text-[9px] font-mono-tac ${statusClass} font-semibold truncate">${statusLabel}</span>
+            ${isSelected ? '<span class="w-2 h-2 rounded-full bg-cyan-400 shrink-0"></span>' : ''}
+          </div>
+        </div>
+        <div class="mt-1 space-y-0.2">
+          <div class="text-xs font-bold text-white leading-tight truncate">${lead.name}</div>
+          <div class="text-xs font-bold text-cyan-100/95 leading-tight truncate">${partner.name}</div>
+        </div>
+        <div class="mt-1 space-y-0.5">
+          <div class="flex items-center justify-between gap-1 text-[8px] font-mono-tac">
+            <div class="flex items-center gap-1">
+              <span class="text-slate-500 font-bold">STM</span>
+              ${teamStats.hasExhaustedMember
+                ? '<span class="text-[7px] font-mono-tac font-bold uppercase px-1 rounded bg-rose-600 text-white">EXHAUSTED</span>'
+                : teamStats.hasFatiguedMember
+                  ? '<span class="text-[7px] font-mono-tac font-bold uppercase px-1 rounded bg-rose-950/90 text-rose-300 border border-rose-500/70">LOW STM</span>'
+                  : ''
+              }
+            </div>
+            <span class="${stmTextClass} font-bold">${teamStats.currentStamina.toFixed(1)}/${fmtStatVal(teamStats.maxStamina)}</span>
+          </div>
+          <div class="w-full h-1 bg-slate-900 rounded-full overflow-hidden">
+            <div class="h-full ${stmBarClass} rounded-full transition-all" style="width:${stmPct}%"></div>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5 mt-1 pt-1 border-t border-cyan-900/60 text-[9px] font-mono-tac text-slate-400">
+          <span title="Averaged Travel Speed (+15% Buddy speed)">TRV:<strong class="${trvCls}">${fmtStatVal(teamStats.travelSpeed)}</strong></span>
+          <span class="text-slate-600">&bull;</span>
+          <span title="Averaged Search Speed (+30% Buddy speed)">SRC:<strong class="${srcCls}">${fmtStatVal(teamStats.searchSpeed)}</strong></span>
+          <span class="text-slate-600">&bull;</span>
+          <span title="Averaged Capability (R1-R5 Risk Cap 5%-20%)">CAP:<strong class="${capCls}">${fmtStatVal(teamStats.capability)}</strong></span>
+        </div>
+      `;
+      volBar.appendChild(card);
+      return;
+    }
+
+    const vol = entry.vol;
+    const isSelected = vol.id === state.selectedVolunteerId && (vol.status === 'ready' || vol.status === 'standby');
+    const { isPulledOutRtb, statusClass, statusLabel, carryingPat } = buildCrewStatusInfo(vol);
 
     const effStats = getEffectiveVolunteerStats(vol);
     const baseTrv = vol.stats?.travelSpeed ?? 1;
@@ -914,7 +1167,7 @@ export function renderSearchScreen() {
         </div>
       </div>
       <div class="flex items-center justify-between gap-1 mt-0.5">
-        <span class="text-[10px] font-mono-tac ${statusStyles[vol.status] || 'text-slate-300'} font-semibold truncate">
+        <span class="text-[10px] font-mono-tac ${statusClass} font-semibold truncate">
           ${statusLabel}
         </span>
         <div class="flex items-center gap-1 shrink-0">
@@ -976,7 +1229,7 @@ export function renderSearchScreen() {
     );
     const healthyCrew = roster.filter((v) => v.status !== 'injured');
     const allOnStandby = !isRunning && !anyActive && healthyCrew.length > 0 && healthyCrew.every((v) => v.status === 'standby');
-    const idleCount = roster.filter((v) => v.status === 'ready').length;
+    const idleCount = roster.filter((v) => v.status === 'ready' && isBuddyLead(v)).length;
     const blockingIdleCount = !isRunning && hasPendingCrewTasks() ? idleCount : 0;
     const idleLabel = state.missionState.hasTrailheadArrival ? 'Execute' : 'To Trailhead';
 
@@ -1037,7 +1290,11 @@ export function pulseIdleCrewCard(volId) {
   if (!volId) return;
   const volBar = document.getElementById('search-volunteer-bar');
   if (!volBar) return;
-  const card = volBar.querySelector(`button[data-vol-id="${volId}"]`);
+  const vol = state.commanderState?.roster?.find((v) => v.id === volId);
+  const leadId = vol ? (getBuddyPairMembers(vol)[0]?.id || volId) : volId;
+  const card =
+    volBar.querySelector(`button[data-vol-id="${leadId}"]`) ||
+    volBar.querySelector(`button[data-partner-vol-id="${volId}"]`);
   if (!card) return;
   card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   card.classList.add('ring-2', 'ring-amber-400', 'animate-pulse');

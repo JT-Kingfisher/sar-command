@@ -72,6 +72,9 @@ import {
   cancelStandby,
   handleTrailheadTap,
   handleCrewCardClick,
+  formBuddyTeam,
+  splitBuddyTeam,
+  orderMoveAndTeamUp,
   beginPatientExtraction,
   orderAssistExtraction,
   stabilizeAndPauseExtraction,
@@ -434,10 +437,32 @@ function initEventListeners() {
     closeSectorInspector();
   });
   document.getElementById('sector-info-crew').addEventListener('click', (e) => {
+    const buddyBtn = e.target.closest('button[data-action]');
+    if (buddyBtn) {
+      e.stopPropagation();
+      const act = buddyBtn.dataset.action;
+      if (act === 'team-up') formBuddyTeam(buddyBtn.dataset.volId, buddyBtn.dataset.partnerId);
+      else if (act === 'move-team-up') orderMoveAndTeamUp(buddyBtn.dataset.volId, buddyBtn.dataset.partnerId);
+      return;
+    }
     const btn = e.target.closest('button[data-unassign-vol]');
     if (!btn) return;
     e.stopPropagation();
     unassignCrewFromSector(btn.dataset.unassignVol);
+  });
+  document.getElementById('preview-buddy-linkup').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-action="move-team-up"]');
+    if (!btn) return;
+    e.stopPropagation();
+    orderMoveAndTeamUp(btn.dataset.volId, btn.dataset.partnerId);
+  });
+  document.getElementById('idle-buddy-row').addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-action]');
+    if (!btn) return;
+    e.stopPropagation();
+    const act = btn.dataset.action;
+    if (act === 'split-team') splitBuddyTeam(btn.dataset.volId);
+    else if (act === 'team-up') formBuddyTeam(btn.dataset.volId, btn.dataset.partnerId);
   });
   document.getElementById('sector-info-patient').addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-extract-action]');

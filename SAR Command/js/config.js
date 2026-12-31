@@ -13,6 +13,16 @@ export const BACK_TO_BACK_FINE_MULT = 1.5;
 export const BACK_TO_BACK_REFUSAL_FINE_CHANCE = 0.40;
 export const BACK_TO_BACK_REFUSAL_FINE = 350;
 
+// Phase 4.9.8b: 2-Person Buddy Team Balance Constants
+export const BUDDY_TEAM_CONFIG = {
+  maxSize: 2,
+  travelTimeMultiplier: 0.85,        // +15% faster travel (-15% step time)
+  searchSpeedMultiplier: 1.30,       // +30% faster search speed
+  soloRiskReductionMultiplier: 0.75, // 25% safer than solo baseline on low-risk / clear tiles
+  riskCapsByRating: { 1: 0.05, 2: 0.10, 3: 0.14, 4: 0.18, 5: 0.20 }, // R1-R5 hourly risk ceilings
+  staminaDrainMultiplier: 0.80       // -20% per-searcher stamina drain while paired
+};
+
 // Phase 4.9.8a: Severe Weather Agency Administrator Safety Check Policy (keyed by mission difficulty tier)
 export const SEVERE_WEATHER_POLICY = {
   easy: {

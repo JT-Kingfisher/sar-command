@@ -125,6 +125,7 @@ function resolveReportData(mode = 'auto') {
         influenceOverrides: tel.influenceOverrides || 0,
         thDutyRolls: Array.isArray(tel.thDutyRolls) ? [...tel.thDutyRolls] : [],
         litterAssists: tel.litterAssists || 0,
+        buddyTeamsFormed: tel.buddyTeamsFormed || 0,
         agenciesCalled: Array.isArray(tel.agenciesCalled) && tel.agenciesCalled.length > 0
           ? [...tel.agenciesCalled]
           : (ms.agencySupportUsed
@@ -218,7 +219,7 @@ export function buildPlaytestReport(mode = 'auto') {
     `Outcome: ${snap.outcomeLabel}${stormBonusSuffix} | Elapsed: ${formatDuration(snap.minutesElapsed)} | Search Limit: ${formatSearchLimitHours(r.maxMinutes)}`,
     'Patients:',
     ...patientLines,
-    `Crew Used: ${snap.crewCounts.total} (${snap.crewCounts.paid} Paid, ${snap.crewCounts.vol} Vol) | Rests: ${t.restsTaken} | Litter Assists: ${t.litterAssists}`,
+    `Crew Used: ${snap.crewCounts.total} (${snap.crewCounts.paid} Paid, ${snap.crewCounts.vol} Vol) | Rests: ${t.restsTaken} | Litter Assists: ${t.litterAssists} | Buddy Teams: ${t.buddyTeamsFormed || 0}`,
     `Setbacks: ${t.injuries} Injuries, ${t.pullOutsFunny} Funny Pull-Outs (${t.transitSetbacks} During Transit, ${t.influenceOverrides} Kept w/ Inf)`,
     `Gear & Vehicles: ${gearList} | Agencies Called: ${agencyList}`,
     `TH Duty Rolls: ${thRolls}${idleOverrideSuffix}`,

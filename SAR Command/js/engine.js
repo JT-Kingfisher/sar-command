@@ -16,6 +16,9 @@ export {
 } from './engine/shared.js';
 
 export {
+  formBuddyTeam,
+  splitBuddyTeam,
+  orderMoveAndTeamUp,
   handleCrewCardClick,
   confirmPendingAssignment,
   orderStandby,
