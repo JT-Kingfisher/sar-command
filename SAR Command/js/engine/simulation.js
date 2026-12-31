@@ -1,5 +1,6 @@
 import {
   CONFIG,
+  SEVERE_WEATHER_POLICY,
   WEATHER_TYPES,
   CARRY_TIERS,
   LITTER_TEAM_BONUSES,
@@ -10,6 +11,8 @@ import {
   getAgencyById,
   getAgencyTier,
   isAgencyTierUnlocked,
+  getMissionDifficultyTier,
+  isSevereWeather,
   getStaminaTier,
   getFieldGearStats,
   getCarryTierForCondition,
@@ -78,6 +81,7 @@ import {
   generateTrailheadPullOutTransmission,
   rollQuadrantEntryRisk,
   generateWeatherAlert,
+  generateSevereWeatherSafetyCheck,
   generateArrivalCheckIn
 } from './radioAlerts.js';
 import {
@@ -189,6 +193,7 @@ export function startMission(report, options = {}) {
     v.extractingPatientId = null;
     v.assistingPatientId = null;
     v.loggedCarryExhaustion = false;
+    v.moveOnly = false;
 
     const snap = isChainedMission && carryById ? carryById.get(v.id) : null;
     if (snap && snap.isUnavailable) {
@@ -294,13 +299,29 @@ export function startMission(report, options = {}) {
     ? `Intel 0/10: No location lead (?). Search grid to gather clues.`
     : `Intel ${initialIntel}/10: Initial lead points to ${leadSummary}.`;
 
-  const currentWeather = (report.currentWeather && WEATHER_TYPES.find((w) => w.id === report.currentWeather.id))
+  const initialWxId = typeof report.initialWeather === 'string'
+    ? report.initialWeather
+    : report.currentWeather?.id;
+  const currentWeather = (initialWxId && WEATHER_TYPES.find((w) => w.id === initialWxId))
+    || (isSevereWeather(initialWxId) && WEATHER_TYPES.find((w) => isSevereWeather(w)))
+    || (report.currentWeather && WEATHER_TYPES.find((w) => w.id === report.currentWeather.id))
     || pick(WEATHER_TYPES);
+  const startsInSevereWeather = isSevereWeather(currentWeather);
+  const severeApprovedAtStart = startsInSevereWeather || Boolean(options?.preApprovedSevereWeather);
+  const stormPolicy = severeApprovedAtStart
+    ? (SEVERE_WEATHER_POLICY[getMissionDifficultyTier(report)] || SEVERE_WEATHER_POLICY.medium)
+    : null;
+  const initialStormBonus = stormPolicy ? stormPolicy.stayRewardBonus : 0;
+  const preApprovedStormLog = stormPolicy
+    ? `IC → Agency Admin: Deploying into active ${currentWeather.name} (+${Math.round(stormPolicy.stayRewardBonus * 100)}% storm hazard bonus active).`
+    : null;
+
   const searchLimitMinutes = urgentPat ? urgentPat.maxMinutes : maxMinutes;
   const weatherSchedule = buildWeatherSchedule(currentWeather, report.forecastWeather, searchLimitMinutes);
   const forecastWeather = weatherSchedule.length > 0 ? weatherSchedule[0].weather : null;
   const weatherShiftMinute = weatherSchedule.length > 0 ? weatherSchedule[0].minute : null;
   state.selectedReportId = null;
+  state.pendingStormReportId = null;
 
   const isNight = Boolean(report.isNight);
   const truckNote = hasEquipment('command_truck') ? ' (4WD Truck -35%)' : '';
@@ -322,6 +343,7 @@ export function startMission(report, options = {}) {
   const openingLogs = [
     ...(chainLog ? [chainLog] : []),
     ...(nightLog ? [nightLog] : []),
+    ...(preApprovedStormLog ? [preApprovedStormLog] : []),
     `Weather: ${currentWeather.name} (${currentWeather.effectText})${openWxCue ? ` — ${openWxCue}` : '.'} Forecast: ${forecastSummaryText}.`,
     `Mobilizing crew HQ → Trailhead (${formatDuration(baseHqTransit)}${truckNote}).`,
     ...(missionPatients.length > 1 ? [`REGIONAL MULTI-CASUALTY: ${missionPatients.length} patients require rescue across the ${size}x${size} grid.`] : []),
@@ -355,6 +377,8 @@ export function startMission(report, options = {}) {
     weatherHistory: [currentWeather.id],
     weatherShiftMinute,
     weatherShifted: false,
+    severeWeatherOfferShown: severeApprovedAtStart,
+    severeWeatherStayBonus: initialStormBonus,
     agencySupportUsed: null,
     activeSupportEffects: createDefaultSupportEffects(),
     telemetry: {
@@ -765,8 +789,22 @@ export function handleTileTap(tileId) {
     return;
   }
 
-  // Tapping an already-cleared sector simply opens/toggles Sector Info (no error toast)
+  // Already-cleared sector: allow moving/staging a selected Ready/Standby searcher, or inspect read-only
   if (tile.cleared) {
+    const selVol = state.commanderState.roster.find(
+      (v) => v.id === state.selectedVolunteerId && (v.status === 'ready' || v.status === 'standby')
+    );
+    if (selVol && (selVol.location || 'TH') !== tileId) {
+      if (state.pendingAssignment && state.pendingAssignment.moveOnly && state.pendingAssignment.tileId === tileId) {
+        state.pendingAssignment = null;
+        state.inspectedTileId = null;
+      } else {
+        state.inspectedTileId = tileId;
+        state.pendingAssignment = buildAssignmentPreview(selVol, tileId);
+      }
+      renderSearchScreen();
+      return;
+    }
     state.pendingAssignment = null;
     state.inspectedTileId = state.inspectedTileId === tileId ? null : tileId;
     renderSearchScreen();
@@ -914,6 +952,18 @@ export function resolveOneMinute() {
       radioAlerts.push(
         generateWeatherAlert(nextWx, state.missionState.report?.location)
       );
+    }
+    // Always fire Severe Weather Agency Admin Safety Check once per mission (even if Weather Alerts OFF)
+    if (
+      isSevereWeather(nextWx) &&
+      !state.missionState.severeWeatherOfferShown &&
+      !(Number(state.missionState.severeWeatherStayBonus) > 0)
+    ) {
+      const safetyAlert = generateSevereWeatherSafetyCheck();
+      if (safetyAlert) {
+        eventOccurred = true;
+        radioAlerts.push(safetyAlert);
+      }
     }
   }
 
@@ -1335,6 +1385,7 @@ export function resolveOneMinute() {
       if (vol.transitRemaining === 0) {
         vol.location = 'TH';
         vol.assignedTileId = null;
+        vol.moveOnly = false;
         vol.transitTotal = 0;
         vol.hqLegHours = 0;
         vol.routeWaypoints = [];
@@ -1347,12 +1398,11 @@ export function resolveOneMinute() {
           const thPullOut = generateTrailheadPullOutTransmission(vol, false);
           eventLogs.push(thPullOut.logLine);
           radioAlerts.push(thPullOut.alert);
-          return;
+        } else {
+          vol.status = 'ready';
+          eventOccurred = true;
+          eventLogs.push(`${vol.name} arrived at Trailhead (ready for orders).`);
         }
-
-        vol.status = 'ready';
-        eventOccurred = true;
-        eventLogs.push(`${vol.name} arrived at Trailhead (ready for orders).`);
       }
       return;
     }
@@ -1360,9 +1410,10 @@ export function resolveOneMinute() {
     const tile = state.missionState.tiles.find((t) => t.id === vol.assignedTileId);
     if (!tile) return;
 
-    if (tile.cleared) {
+    if (tile.cleared && !vol.moveOnly) {
       vol.status = 'ready';
       vol.assignedTileId = null;
+      vol.moveOnly = false;
       eventOccurred = true;
       return;
     }
@@ -1379,6 +1430,7 @@ export function resolveOneMinute() {
       const prevLoc = vol.location;
 
       if (vol.transitRemaining === 0) {
+        const wasMoveOnly = Boolean(vol.moveOnly);
         vol.location = tile.id;
         vol.routeWaypoints = [];
         vol.transitStaminaCost = 0;
@@ -1387,9 +1439,10 @@ export function resolveOneMinute() {
         if (tile.id !== prevLoc && rollQuadrantEntryRisk(vol, tile)) {
           injuryOccurred = true;
           eventOccurred = true;
-          const pullOutRes = generatePullOutTransmission(vol, tile, false, null, {
+          const pullOutRes = generatePullOutTransmission(vol, tile, Boolean(tile.cleared || wasMoveOnly), null, {
             mode: 'assigned',
             assignedTileId: tile.id,
+            moveOnly: wasMoveOnly,
             transitRemaining: 0,
             transitTotal: 0,
             routeWaypoints: [],
@@ -1398,6 +1451,16 @@ export function resolveOneMinute() {
           });
           eventLogs.push(pullOutRes.logLine);
           radioAlerts.push(pullOutRes.alert);
+          return;
+        }
+
+        // Move-only staging to an already-cleared quadrant: arrive Ready without searching or Arrival Check-In
+        if (wasMoveOnly || tile.cleared) {
+          vol.moveOnly = false;
+          vol.status = 'ready';
+          vol.assignedTileId = null;
+          eventOccurred = true;
+          eventLogs.push(`${vol.name} arrived and staging at ${tile.id} (ready for orders).`);
           return;
         }
 
@@ -1429,6 +1492,7 @@ export function resolveOneMinute() {
               const pullOutRes = generatePullOutTransmission(vol, enteredTile, false, null, {
                 mode: 'assigned',
                 assignedTileId: tile.id,
+                moveOnly: Boolean(vol.moveOnly),
                 transitRemaining: vol.transitRemaining,
                 transitTotal: vol.transitRemaining,
                 routeWaypoints: waypoints.slice(wpIdx),

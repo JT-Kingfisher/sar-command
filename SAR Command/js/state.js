@@ -17,6 +17,7 @@ import {
   getFieldGearLevel,
   normalizeFieldGearId,
   getEffectivePeakInfluence,
+  isSevereWeather,
   randInt,
   pick,
   generatePersonName,
@@ -46,6 +47,7 @@ export const state = {
   lastDebrief: null,
   holdRequestedInBatch: false,
   selectedReportId: null,
+  pendingStormReportId: null,
   inspectedTileId: null,
   selectedHqAgencyId: null,
   selectedSupportAgencyId: null,
@@ -625,7 +627,15 @@ export function generateIncidentReport(templateOverride = null, existingReports 
 
   const shortestMinutes = Math.min(...patients.map((p) => p.maxMinutes));
   const longestMinutes = Math.max(...patients.map((p) => p.maxMinutes));
-  const currentWeather = pick(WEATHER_TYPES);
+  const nonStormPool = WEATHER_TYPES.filter((w) => !isSevereWeather(w));
+  const forcedWx = options.forceWeatherId
+    ? WEATHER_TYPES.find((w) => w.id === options.forceWeatherId)
+    : null;
+  const currentWeather = forcedWx || (
+    (isTutorialMode || tpl.isTutorial || options.excludeStorm)
+      ? pick(nonStormPool.length ? nonStormPool : WEATHER_TYPES)
+      : pick(WEATHER_TYPES)
+  );
   const forecastPool = WEATHER_TYPES.filter((w) => w.id !== currentWeather.id);
   const forecastWeather = pick(forecastPool.length ? forecastPool : WEATHER_TYPES);
   const mapPos = assignReportMapPos(tpl.type, existingReports || state.dispatchReports);
@@ -654,14 +664,38 @@ export function generateIncidentReport(templateOverride = null, existingReports 
     failPay,
     influenceReward,
     mapPos,
+    initialWeather: currentWeather.id,
     currentWeather,
     forecastWeather
   };
 }
 
+/**
+ * Safeguard: whenever >1 call is on the Dispatch board and every call rolled Heavy Storm,
+ * downgrade at least one call to a non-storm weather so the player always has an alternative.
+ */
+function ensureNonStormAlternative(reports) {
+  if (!Array.isArray(reports) || reports.length <= 1) return;
+  const allStorm = reports.every((r) => r && isSevereWeather(r.initialWeather || r.currentWeather));
+  if (!allStorm) return;
+  const safePool = WEATHER_TYPES.filter((w) => w.id === 'clear' || w.id === 'rain');
+  const fallbackPool = safePool.length > 0 ? safePool : WEATHER_TYPES.filter((w) => !isSevereWeather(w));
+  if (fallbackPool.length === 0) return;
+
+  const target = reports[Math.floor(Math.random() * reports.length)];
+  const nextWx = pick(fallbackPool);
+  target.currentWeather = nextWx;
+  target.initialWeather = nextWx.id;
+  if (!target.forecastWeather || target.forecastWeather.id === nextWx.id) {
+    const fcPool = WEATHER_TYPES.filter((w) => w.id !== nextWx.id);
+    target.forecastWeather = pick(fcPool.length ? fcPool : WEATHER_TYPES);
+  }
+}
+
 export function populateDispatchBoard() {
   state.dispatchReports = [];
   state.selectedReportId = null;
+  state.pendingStormReportId = null;
   const targetCount = getMaxDispatchMissions();
   if (isFirstMissionTutorialActive()) {
     // Populate initial starter calls cleanly from TUTORIAL_EVENT_TEMPLATES
@@ -669,6 +703,7 @@ export function populateDispatchBoard() {
       const tpl = TUTORIAL_EVENT_TEMPLATES[i % TUTORIAL_EVENT_TEMPLATES.length];
       state.dispatchReports.push(generateIncidentReport(tpl, state.dispatchReports));
     }
+    ensureNonStormAlternative(state.dispatchReports);
     return;
   }
   for (let i = 0; i < targetCount; i++) {
@@ -688,6 +723,7 @@ export function populateDispatchBoard() {
       state.dispatchReports[replaceIdx] = generateIncidentReport(null, peers, { forceUrgency: pickUrgency });
     }
   }
+  ensureNonStormAlternative(state.dispatchReports);
 }
 
 /**
@@ -708,6 +744,7 @@ export function topUpDispatchBoard() {
     }
     added++;
   }
+  ensureNonStormAlternative(state.dispatchReports);
   return added;
 }
 

@@ -1,6 +1,7 @@
 import {
   CONFIG,
   WEATHER_TYPES,
+  isSevereWeather,
   getFieldGearStats,
   formatDuration,
   formatReportHours,
@@ -109,8 +110,11 @@ export function renderDispatchReportOverlay(rep) {
     ? `${formatReportHours(rep.maxMinutes).replace(' HRS', '')}–${formatReportHours(rep.longestMinutes)}`
     : formatReportHours(rep.maxMinutes ?? ((rep.maxHours ?? 12) * 60));
 
-  const curWx = rep.currentWeather || WEATHER_TYPES[0];
+  const curWx = (typeof rep.initialWeather === 'string' && WEATHER_TYPES.find((w) => w.id === rep.initialWeather))
+    || rep.currentWeather
+    || WEATHER_TYPES[0];
   const fcWx = rep.forecastWeather || WEATHER_TYPES[1];
+  const isStormActive = isSevereWeather(rep.initialWeather || curWx);
 
   const patientsHtml = patCount === 1
     ? `
@@ -169,6 +173,7 @@ export function renderDispatchReportOverlay(rep) {
         <div class="min-w-0">
           <div class="flex items-center gap-1.5 flex-wrap">
             <h3 class="text-base font-extrabold text-white leading-tight">${rep.type}</h3>
+            ${isStormActive ? '<span class="text-[9px] font-mono-tac font-extrabold uppercase px-1.5 py-0.5 rounded bg-rose-950/90 text-amber-200 border border-amber-400/75">&#9928;&#65039; STORM ACTIVE</span>' : ''}
             ${rep.isNight ? '<span class="text-[9px] font-mono-tac font-extrabold uppercase px-1.5 py-0.5 rounded bg-indigo-950/95 text-indigo-200 border border-indigo-400/80">&#127769; NIGHT OPS</span>' : ''}
             ${rep.isRegional ? '<span class="text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-purple-950/90 text-purple-300 border border-purple-500/70">REGIONAL</span>' : ''}
             ${patCount > 1 ? '<span class="text-[9px] font-mono-tac font-bold uppercase px-1.5 py-0.5 rounded bg-rose-950/90 text-rose-300 border border-rose-500/70">MULTI</span>' : ''}
@@ -210,9 +215,9 @@ export function renderDispatchReportOverlay(rep) {
       </div>
     </div>
 
-    <div class="bg-[#11161c] border border-slate-800 rounded-xl p-2.5 space-y-1">
-      <div class="flex items-center justify-between text-[9px] font-mono-tac uppercase text-sky-400 font-bold">
-        <span>Weather Forecast</span>
+    <div class="bg-[#11161c] border ${isStormActive ? 'border-amber-500/65' : 'border-slate-800'} rounded-xl p-2.5 space-y-1">
+      <div class="flex items-center justify-between text-[9px] font-mono-tac uppercase ${isStormActive ? 'text-amber-300' : 'text-sky-400'} font-bold">
+        <span>${isStormActive ? 'Weather Forecast — Storm Active' : 'Weather Forecast'}</span>
         <span class="text-slate-500">NOAA Regional</span>
       </div>
       <div class="flex items-center justify-between gap-2 text-[11px]">

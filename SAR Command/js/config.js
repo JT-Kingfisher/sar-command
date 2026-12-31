@@ -13,6 +13,46 @@ export const BACK_TO_BACK_FINE_MULT = 1.5;
 export const BACK_TO_BACK_REFUSAL_FINE_CHANCE = 0.40;
 export const BACK_TO_BACK_REFUSAL_FINE = 350;
 
+// Phase 4.9.8a: Severe Weather Agency Administrator Safety Check Policy (keyed by mission difficulty tier)
+export const SEVERE_WEATHER_POLICY = {
+  easy: {
+    tier: 'easy',
+    label: 'EASY',
+    standDown: { strikes: 0, failPayMultiplier: 0.5, failInfMultiplier: 0.5, moneyFine: 0, infFine: 0, standingDelta: 0 },
+    stayRewardBonus: 0.10
+  },
+  medium: {
+    tier: 'medium',
+    label: 'MEDIUM',
+    standDown: { strikes: 0, failPayMultiplier: 0, failInfMultiplier: 0, moneyFine: 0, infFine: 0, standingDelta: 0 },
+    stayRewardBonus: 0.15
+  },
+  hard: {
+    tier: 'hard',
+    label: 'HARD',
+    standDown: { strikes: 0, failPayMultiplier: 0, failInfMultiplier: 0, moneyFine: 50, infFine: 1, standingDelta: -1 },
+    stayRewardBonus: 0.20
+  }
+};
+
+export function getMissionDifficultyTier(report) {
+  const urg = String(report?.urgency || '').toLowerCase();
+  if (urg === 'high') return 'hard';
+  if (urg === 'medium') return 'medium';
+  return 'easy';
+}
+
+export function isSevereWeather(weather) {
+  if (!weather) return false;
+  if (typeof weather === 'object') {
+    if (typeof weather.isSevere === 'boolean') return weather.isSevere;
+    return isSevereWeather(weather.id);
+  }
+  const key = String(weather).toLowerCase();
+  const match = WEATHER_TYPES.find((w) => w.id === key || (key === 'heavy_storm' && w.id === 'storm'));
+  return Boolean(match?.isSevere);
+}
+
 export const CONFIG = {
   MINUTES_PER_TICK: 1,
   TICK_INTERVAL_MS: 44,
@@ -472,6 +512,7 @@ export const WEATHER_TYPES = [
     id: 'clear',
     icon: '☀️',
     name: 'Clear Skies',
+    isSevere: false,
     travelMult: 1.0,
     searchMult: 1.0,
     riskMult: 1.0,
@@ -481,6 +522,7 @@ export const WEATHER_TYPES = [
     id: 'rain',
     icon: '🌧️',
     name: 'Light Rain',
+    isSevere: false,
     travelMult: 1.10,
     searchMult: 1.0,
     riskMult: 1.0,
@@ -490,6 +532,7 @@ export const WEATHER_TYPES = [
     id: 'fog',
     icon: '🌫️',
     name: 'Dense Fog',
+    isSevere: false,
     travelMult: 1.0,
     searchMult: 0.85,
     riskMult: 1.0,
@@ -499,6 +542,7 @@ export const WEATHER_TYPES = [
     id: 'wind',
     icon: '💨',
     name: 'High Winds',
+    isSevere: false,
     travelMult: 1.10,
     searchMult: 1.0,
     riskMult: 1.10,
@@ -508,6 +552,7 @@ export const WEATHER_TYPES = [
     id: 'storm',
     icon: '⛈️',
     name: 'Heavy Storm',
+    isSevere: true,
     travelMult: 1.20,
     searchMult: 0.85,
     riskMult: 1.20,
@@ -1194,5 +1239,7 @@ export {
   WEATHER_ATMOSPHERE_CUES,
   AGENCY_ADMIN_REVIEWS,
   BACK_TO_BACK_PROMPTS,
-  BACK_TO_BACK_DENY_LINES
+  BACK_TO_BACK_DENY_LINES,
+  SEVERE_WEATHER_ADMIN_PROMPTS,
+  SEVERE_WEATHER_DEBRIEF_NOTES
 } from './narrativePools.js';

@@ -59,5 +59,7 @@ export {
   openWelcomeBriefModal,
   completeWelcomeBrief,
   openTutorialTipModal,
-  dismissTutorialTipModal
+  dismissTutorialTipModal,
+  openDispatchStormModal,
+  closeDispatchStormModal
 } from './ui/modalsAndEndings.js';

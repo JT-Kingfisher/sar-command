@@ -542,3 +542,34 @@ export const BACK_TO_BACK_DENY_LINES = {
     ({ fine }) => `Declining a priority callout at Regional Command level carries real cost. County Oversight logged -1 SAR Agency Standing and billed a ${fine} mutual-aid dispatch fine to your unit.`
   ]
 };
+
+// Phase 4.9.8a: Severe Weather Agency Administrator Safety Check Prompts & Stand-Down Debrief Notes
+export const SEVERE_WEATHER_ADMIN_PROMPTS = {
+  lowRisk: [
+    ({ location }) => `Commander, Heavy Storm conditions just rolled over ${location} and conditions are turning ugly. With a low-urgency subject, you have full authorization to pull your teams off the mountain and let the front pass before relief resumes.`,
+    ({ location }) => `Severe weather advisory across ${location}, Commander. No sense risking local volunteers in a heavy storm—say the word to stand your crews down until the front clears, or keep pushing for storm hazard pay.`
+  ],
+  moderateRisk: [
+    ({ location }) => `Commander, trail footing and visibility at ${location} are deteriorating fast in this Heavy Storm. You may stand your local volunteers down now while county heavy-rescue relief stages to take over, or hold the field for a storm bonus.`,
+    ({ location }) => `Heavy Storm hammering ${location}—field risk is climbing rapidly on every sector. I can pull your team off safely and hand over to county relief, or authorize a storm hazard bonus if you stay in the field.`
+  ],
+  highRisk: [
+    ({ location }) => `Commander, I know lives are on the line at ${location}, but this Heavy Storm puts your local unit in severe jeopardy. You can pull your squad out now and hand the live rescue off to National Guard PJs and Air Rescue, or push through for maximum storm hazard pay.`,
+    ({ location }) => `Extreme storm warning over ${location} during a critical rescue. If you stand down now, National Guard PJs and Air Rescue will assume the active mission—otherwise, County Oversight authorizes top storm hazard pay to stay in the field.`
+  ]
+};
+
+export const SEVERE_WEATHER_DEBRIEF_NOTES = {
+  easy: [
+    ({ location }) => `Good safety judgment pulling your volunteers off ${location} before the Heavy Storm put anyone in the ER. Relief teams will resume as soon as the front clears—zero strikes logged and partial storm-response stipend issued.`,
+    ({ location }) => `Smart call standing down during the Heavy Storm at ${location}. Protecting volunteer safety comes first on low-urgency calls; partial stipend issued with zero impact to your record.`
+  ],
+  medium: [
+    ({ location }) => `Stand-down logged at ${location} due to Heavy Storm conditions. County heavy-rescue relief is assuming the search—no mission pay issued, but zero strikes and zero Standing penalty placed on your file.`,
+    ({ location }) => `Prudent safety withdrawal from ${location} as the storm escalated. County relief crews are taking over the grid; no payout this cycle, and your command record remains completely clean.`
+  ],
+  hard: [
+    ({ location }) => `Local crews pulled safely out of the Heavy Storm at ${location} while National Guard PJs and Air Rescue assumed the critical extraction. Zero strikes recorded, though the emergency handoff carries a -$50 coordination fee, -1 Influence, and -1 Agency Standing.`,
+    ({ location }) => `National Guard Air Rescue took over the live mission at ${location} after your storm stand-down. No strike issued for protecting your squad, though County Oversight assessed the standard high-urgency handoff fee (-$50, -1 Inf, -1 Standing).`
+  ]
+};

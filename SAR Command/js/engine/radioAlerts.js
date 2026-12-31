@@ -1,8 +1,10 @@
 import {
   CONFIG,
   MATURE_CONTENT_CHANCE,
+  SEVERE_WEATHER_POLICY,
   WEATHER_TYPES,
   NOAA_WEATHER_BULLETINS,
+  SEVERE_WEATHER_ADMIN_PROMPTS,
   CARRY_TIERS,
   PATIENT_LOCATED_STORIES,
   PULLOUT_FUNNY_CHANCE_BY_RISK,
@@ -13,12 +15,15 @@ import {
   RADIO_CLUE_EXTRA_FOUND,
   RADIO_ARRIVAL_STORIES,
   TH_ENTRY_RISK_BY_CAP,
+  getMissionDifficultyTier,
+  isSevereWeather,
   getFieldGearStats,
   getCarryTierForCondition,
   inferGenderFromName,
   pick,
   formatDuration,
-  formatClockHHMM
+  formatClockHHMM,
+  formatMoney
 } from '../config.js';
 import {
   state,
@@ -519,6 +524,7 @@ export function generatePullOutTransmission(vol, tile, wasTileCleared = false, f
         } else if (transitResume && transitResume.transitRemaining > 0) {
           targetVol.status = transitResume.mode;
           targetVol.assignedTileId = transitResume.assignedTileId;
+          targetVol.moveOnly = Boolean(transitResume.moveOnly);
           targetVol.transitRemaining = transitResume.transitRemaining;
           targetVol.transitTotal = transitResume.transitTotal;
           targetVol.routeWaypoints = Array.isArray(transitResume.routeWaypoints)
@@ -527,6 +533,7 @@ export function generatePullOutTransmission(vol, tile, wasTileCleared = false, f
           targetVol.transitStaminaCost = transitResume.transitStaminaCost || 0;
           targetVol.returningForThDuty = Boolean(transitResume.returningForThDuty);
         } else {
+          targetVol.moveOnly = false;
           targetVol.transitRemaining = 0;
           targetVol.transitTotal = 0;
           targetVol.transitStaminaCost = 0;
@@ -575,6 +582,7 @@ export function generatePullOutTransmission(vol, tile, wasTileCleared = false, f
       targetVol.status = 'injured';
       targetVol.rtbReason = isFunny ? 'pulled_out' : 'injured';
       targetVol.assignedTileId = null;
+      targetVol.moveOnly = false;
       targetVol.extractingPatientId = null;
       targetVol.assistingPatientId = null;
       targetVol.location = 'HQ';
@@ -871,6 +879,96 @@ export function generateWeatherAlert(weather, locationName) {
 }
 
 /**
+ * Generates the once-per-mission Agency Administrator Severe Weather Safety Check modal payload
+ * when Heavy Storm conditions are active (Stand Down vs. Stay in Field).
+ */
+export function generateSevereWeatherSafetyCheck() {
+  if (
+    !state.missionState ||
+    state.missionState.severeWeatherOfferShown ||
+    (Number(state.missionState.severeWeatherStayBonus) || 0) > 0
+  ) {
+    return null;
+  }
+  if (!isSevereWeather(state.missionState.currentWeather)) return null;
+  const patients = state.missionState.patients || [];
+  const hasActivePatient = patients.some(
+    (p) => p.status === 'missing' || p.status === 'located' || p.status === 'extracting'
+  );
+  if (!hasActivePatient) return null;
+
+  // Lock immediately upon queuing so back-to-back severe weather shifts can never double-prompt
+  state.missionState.severeWeatherOfferShown = true;
+
+  const rep = state.missionState.report || {};
+  const tier = getMissionDifficultyTier(rep);
+  const policy = SEVERE_WEATHER_POLICY[tier] || SEVERE_WEATHER_POLICY.medium;
+  const stayPct = Math.round((policy.stayRewardBonus || 0) * 100);
+  const loc = rep.location || 'the search area';
+  const wxName = state.missionState.currentWeather?.name || 'Severe Weather';
+
+  const promptPool = (tier === 'hard' || rep.isRegional)
+    ? SEVERE_WEATHER_ADMIN_PROMPTS.highRisk
+    : tier === 'medium'
+      ? SEVERE_WEATHER_ADMIN_PROMPTS.moderateRisk
+      : SEVERE_WEATHER_ADMIN_PROMPTS.lowRisk;
+  const promptMsg = pick(promptPool)({ location: loc, type: rep.type || 'SAR mission' });
+
+  let standDownText = '0 Strikes • $0 Pay / 0 Inf • 0 Standing Loss';
+  if (tier === 'easy') {
+    const halfStipend = Math.round((rep.failPay || 0) * (policy.standDown.failPayMultiplier ?? 0.5));
+    standDownText = `0 Strikes • 50% Fail Stipend (${formatMoney(halfStipend)}) • 0 Standing Loss`;
+  } else if (tier === 'hard') {
+    standDownText = `0 Strikes • -${formatMoney(policy.standDown.moneyFine || 50)} Fine • -${policy.standDown.infFine || 1} Inf • ${policy.standDown.standingDelta || -1} Standing`;
+  }
+
+  return {
+    id: 'alert-' + Math.random().toString(36).slice(2, 9),
+    kind: 'severe_weather_check',
+    layout: 'severe_weather',
+    headerText: 'AGENCY ADMINISTRATOR // WEATHER SAFETY CHECK',
+    callerLabel: 'County SAR Oversight',
+    callerDisplay: 'Agency Administrator — Storm Advisory',
+    statusLabel: wxName.toUpperCase(),
+    statusTone: 'rose',
+    metaLabel: policy.label,
+    metaTone: tier === 'hard' ? 'rose' : tier === 'medium' ? 'amber' : 'emerald',
+    severeWeatherStakes: {
+      standDownText,
+      stayText: `+${stayPct}% Mission Rewards (Money & Inf)`
+    },
+    message: promptMsg,
+    choices: [
+      { id: 'stand_down', label: 'Stand Down', style: 'danger_secondary', resume: false },
+      { id: 'stay_in_field', label: `Stay in Field (+${stayPct}%)`, style: 'primary', resume: true }
+    ],
+    context: {
+      tier,
+      stayRewardBonus: policy.stayRewardBonus
+    },
+    onChoice: (choiceId) => {
+      if (!state.missionState) return 'hold';
+      if (choiceId === 'stand_down') {
+        appendMissionRadioLog(`IC → Agency Admin: Standing squad down due to ${wxName} conditions.`);
+        state.pendingMissionEnd = null;
+        clearRadioAlerts();
+        endMission({ weatherStandDown: true });
+        return 'ended';
+      }
+      if (!(Number(state.missionState.severeWeatherStayBonus) > 0)) {
+        state.missionState.severeWeatherStayBonus = policy.stayRewardBonus;
+      }
+      appendMissionRadioLog(
+        `IC → Agency Admin: Squad staying in the field (+${stayPct}% storm hazard bonus active).`
+      );
+      renderSearchScreen();
+      showToast(`Storm Hazard Bonus active (+${stayPct}% mission rewards)!`, 'amber');
+      return 'auto_resume';
+    }
+  };
+}
+
+/**
  * Generates an Arrival Radio Check-In alert payload when a searcher reaches their target quadrant.
  */
 export function generateArrivalCheckIn(vol, tile) {
@@ -978,7 +1076,7 @@ export function handleRadioAlertChoice(choiceId) {
   let result = matchedChoice?.resume === true ? 'auto_resume' : 'hold';
   if (typeof current.onChoice === 'function') {
     const cbRes = current.onChoice(choiceId, current);
-    if (cbRes === false) return;
+    if (cbRes === false || cbRes === 'ended') return;
     if (cbRes === 'auto_resume' || cbRes === 'hold') {
       result = cbRes;
     }

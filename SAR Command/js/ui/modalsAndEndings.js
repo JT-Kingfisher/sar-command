@@ -1,8 +1,12 @@
 import {
   CONFIG,
   HQ_TIERS,
+  SEVERE_WEATHER_POLICY,
+  SEVERE_WEATHER_ADMIN_PROMPTS,
   TUTORIAL_TIPS,
   getCommanderRank,
+  getMissionDifficultyTier,
+  pick,
   formatDuration,
   formatClockHHMM,
   formatReportHours,
@@ -40,10 +44,13 @@ export function renderDebriefScreen(summary, options = {}) {
     reason,
     isNight = false,
     isChainedMission = false,
+    weatherStandDown = false,
+    stormBonusPct = 0,
+    stormPayBonus = 0,
     pay,
     standingPayBonus = 0,
     fineAmount = 0,
-    netPay = pay + standingPayBonus - fineAmount,
+    netPay = pay + standingPayBonus + stormPayBonus - fineAmount,
     infDelta = 0,
     strikes = 0,
     maxStrikes = CONFIG.MAX_CONSECUTIVE_FAILURES || 4,
@@ -75,7 +82,13 @@ export function renderDebriefScreen(summary, options = {}) {
   const elapsedStr = formatDuration(state.missionState.minutesElapsed);
   const windowStr = formatReportHours(rep.maxMinutes);
 
-  if (outcome === 'full') {
+  if (weatherStandDown || outcome === 'stand_down') {
+    banner.className = 'rounded-2xl p-5 text-center border bg-amber-950/45 border-amber-500/65';
+    badge.className = 'inline-block text-[11px] font-mono-tac uppercase tracking-widest px-3 py-1 rounded-full mb-2 font-bold bg-sky-500/20 text-sky-200 border border-sky-400/50';
+    badge.textContent = 'WEATHER STAND-DOWN';
+    title.textContent = 'Crew Pulled for Severe Storm';
+    narrative.textContent = `You stood your squad down at ${rep.location} after ${elapsedStr} due to Heavy Storm conditions. Relief units assumed the mission with zero failure strikes logged.`;
+  } else if (outcome === 'full') {
     banner.className = 'rounded-2xl p-5 text-center border bg-emerald-950/40 border-emerald-600/60';
     badge.className = 'inline-block text-[11px] font-mono-tac uppercase tracking-widest px-3 py-1 rounded-full mb-2 font-bold bg-emerald-500/20 text-emerald-300';
     badge.textContent = rep.isRegional ? 'REGIONAL SUCCESS' : 'MISSION SUCCESS';
@@ -132,7 +145,13 @@ export function renderDebriefScreen(summary, options = {}) {
   if (nightBannerEl) {
     if (isNight) {
       nightBannerEl.classList.remove('hidden');
-      if (outcome === 'full') {
+      if (weatherStandDown || outcome === 'stand_down') {
+    banner.className = 'rounded-2xl p-5 text-center border bg-amber-950/45 border-amber-500/65';
+    badge.className = 'inline-block text-[11px] font-mono-tac uppercase tracking-widest px-3 py-1 rounded-full mb-2 font-bold bg-sky-500/20 text-sky-200 border border-sky-400/50';
+    badge.textContent = 'WEATHER STAND-DOWN';
+    title.textContent = 'Crew Pulled for Severe Storm';
+    narrative.textContent = `You stood your squad down at ${rep.location} after ${elapsedStr} due to Heavy Storm conditions. Relief units assumed the mission with zero failure strikes logged.`;
+  } else if (outcome === 'full') {
         nightBannerEl.className = 'mt-3 text-[11px] font-mono-tac font-bold px-2.5 py-1.5 rounded-xl border bg-indigo-950/85 border-indigo-400/70 text-indigo-200 leading-snug';
         nightBannerEl.textContent = '🌙 NIGHT OPS HAZARD PAY — +40% Pay • +1 Bonus Influence • +2 SAR Agency Standing';
       } else if (outcome === 'partial') {
@@ -152,7 +171,13 @@ export function renderDebriefScreen(summary, options = {}) {
   if (chainBannerEl) {
     if (isChainedMission) {
       chainBannerEl.classList.remove('hidden');
-      if (outcome === 'full') {
+      if (weatherStandDown || outcome === 'stand_down') {
+    banner.className = 'rounded-2xl p-5 text-center border bg-amber-950/45 border-amber-500/65';
+    badge.className = 'inline-block text-[11px] font-mono-tac uppercase tracking-widest px-3 py-1 rounded-full mb-2 font-bold bg-sky-500/20 text-sky-200 border border-sky-400/50';
+    badge.textContent = 'WEATHER STAND-DOWN';
+    title.textContent = 'Crew Pulled for Severe Storm';
+    narrative.textContent = `You stood your squad down at ${rep.location} after ${elapsedStr} due to Heavy Storm conditions. Relief units assumed the mission with zero failure strikes logged.`;
+  } else if (outcome === 'full') {
         chainBannerEl.className = 'mt-2 text-[11px] font-mono-tac font-bold px-2.5 py-1.5 rounded-xl border bg-amber-950/85 border-amber-400/70 text-amber-200 leading-snug';
         chainBannerEl.textContent = '⚡ BACK-TO-BACK PRIORITY BONUS — +50% Pay • +1 Bonus Influence • +1 Bonus Agency Standing';
       } else if (outcome === 'partial') {
@@ -401,8 +426,15 @@ export function renderDebriefScreen(summary, options = {}) {
     payEl.className = 'text-xl font-mono-tac font-extrabold text-rose-400 mt-0.5';
   }
   if (payBonusEl) {
+    const bonusLines = [];
     if (standingPayBonus > 0) {
-      payBonusEl.textContent = `Standing 10+ Bonus (+10%): +${formatMoney(standingPayBonus)}`;
+      bonusLines.push(`Standing 10+ Bonus (+10%): +${formatMoney(standingPayBonus)}`);
+    }
+    if (stormPayBonus > 0 && stormBonusPct > 0) {
+      bonusLines.push(`Severe Weather Bonus (+${Math.round(stormBonusPct * 100)}%): +${formatMoney(stormPayBonus)}`);
+    }
+    if (bonusLines.length > 0) {
+      payBonusEl.textContent = bonusLines.join(' • ');
       payBonusEl.classList.remove('hidden');
     } else {
       payBonusEl.textContent = '';
@@ -864,6 +896,19 @@ export function renderActiveRadioAlert(alert) {
         <span class="text-xs font-extrabold text-cyan-300 shrink-0">${formatClockHHMM(eb.totalMinutes)}</span>
       </div>
     `;
+  } else if (alert.severeWeatherStakes) {
+    const sw = alert.severeWeatherStakes;
+    wxBannerEl.className = 'font-mono-tac px-2.5 py-2 rounded-lg border bg-[#10161d] border-amber-500/50 space-y-1.5';
+    wxBannerEl.innerHTML = `
+      <div class="text-[10px] leading-snug">
+        <span class="font-extrabold uppercase text-rose-300">Stand Down:</span>
+        <span class="text-slate-200 ml-1">${sw.standDownText}</span>
+      </div>
+      <div class="text-[10px] leading-snug pt-1 border-t border-slate-800">
+        <span class="font-extrabold uppercase text-emerald-300">Stay in Field:</span>
+        <span class="text-amber-200 font-bold ml-1">${sw.stayText}</span>
+      </div>
+    `;
   } else if (alert.weatherBanner) {
     wxBannerEl.className = style.wxBanner;
     wxBannerEl.textContent = alert.weatherBanner;
@@ -997,7 +1042,9 @@ export function renderActiveRadioAlert(alert) {
       btn.textContent = choice.label;
       btn.className = choice.style === 'primary'
         ? 'btn-primary py-2.5 px-2 rounded-xl text-[11px] font-mono-tac uppercase tracking-wide truncate'
-        : 'btn-secondary py-2.5 px-2 rounded-xl text-[11px] font-mono-tac uppercase tracking-wide truncate';
+        : choice.style === 'danger_secondary'
+          ? 'btn-secondary py-2.5 px-2 rounded-xl text-[11px] font-mono-tac font-bold uppercase tracking-wide border-rose-500/65 text-rose-200 bg-rose-950/60 hover:bg-rose-900/70 truncate'
+          : 'btn-secondary py-2.5 px-2 rounded-xl text-[11px] font-mono-tac uppercase tracking-wide truncate';
       row.appendChild(btn);
     });
     actionsEl.appendChild(row);
@@ -1010,7 +1057,9 @@ export function renderActiveRadioAlert(alert) {
       btn.textContent = choice.label;
       btn.className = choice.style === 'primary'
         ? 'btn-primary py-2.5 px-2 rounded-xl text-[11px] font-mono-tac uppercase tracking-wide truncate'
-        : 'btn-secondary py-2.5 px-2 rounded-xl text-[11px] font-mono-tac uppercase tracking-wide truncate';
+        : choice.style === 'danger_secondary'
+          ? 'btn-secondary py-2.5 px-2 rounded-xl text-[11px] font-mono-tac font-bold uppercase tracking-wide border-rose-500/65 text-rose-200 bg-rose-950/60 hover:bg-rose-900/70 truncate'
+          : 'btn-secondary py-2.5 px-2 rounded-xl text-[11px] font-mono-tac uppercase tracking-wide truncate';
       actionsEl.appendChild(btn);
     });
   }
@@ -1213,7 +1262,7 @@ export function setTutorialTipsSetting(enabled) {
 let pendingTutorialContinue = null;
 
 function isHigherPriorityModalOpen() {
-  const blockingIds = ['modal-radio-alert', 'modal-abort', 'modal-back-to-back', 'modal-tutorial'];
+  const blockingIds = ['modal-radio-alert', 'modal-dispatch-storm', 'modal-abort', 'modal-back-to-back', 'modal-tutorial'];
   return blockingIds.some((id) => {
     const el = document.getElementById(id);
     return Boolean(el && !el.classList.contains('hidden'));
@@ -1404,4 +1453,63 @@ export function dismissTutorialTipModal(disableAll = false) {
   if (typeof cb === 'function') {
     cb();
   }
+}
+
+/* =======================================================
+   PRE-MISSION DISPATCH SEVERE WEATHER ADVISORY MODAL
+   ======================================================= */
+/**
+ * Opens the Agency Administrator pre-deployment Severe Weather Advisory when the
+ * player accepts a Dispatch call that already has Heavy Storm active on scene.
+ */
+export function openDispatchStormModal(report) {
+  const modal = document.getElementById('modal-dispatch-storm');
+  if (!modal || !report) return false;
+
+  const tier = getMissionDifficultyTier(report);
+  const policy = SEVERE_WEATHER_POLICY[tier] || SEVERE_WEATHER_POLICY.medium;
+  const bonusPct = Math.round(policy.stayRewardBonus * 100);
+  const promptKey = tier === 'easy' ? 'lowRisk' : tier === 'hard' ? 'highRisk' : 'moderateRisk';
+  const promptPool = SEVERE_WEATHER_ADMIN_PROMPTS[promptKey] || SEVERE_WEATHER_ADMIN_PROMPTS.moderateRisk;
+  const promptFn = pick(promptPool);
+  const promptText = typeof promptFn === 'function'
+    ? promptFn({ location: report.location || 'the search area' })
+    : `Commander, a Heavy Storm is active over ${report.location || 'the search area'}.`;
+
+  const badgeStyles = {
+    easy: 'bg-emerald-950/80 text-emerald-300 border-emerald-600/70',
+    medium: 'bg-amber-950/80 text-amber-300 border-amber-600/70',
+    hard: 'bg-rose-950/80 text-rose-300 border-rose-600/70'
+  };
+
+  state.pendingStormReportId = report.id;
+
+  const titleEl = document.getElementById('dispatch-storm-title');
+  const locEl = document.getElementById('dispatch-storm-location');
+  const diffBadgeEl = document.getElementById('dispatch-storm-diff-badge');
+  const bodyEl = document.getElementById('dispatch-storm-body');
+  const bonusEl = document.getElementById('dispatch-storm-bonus-text');
+  const deployBtn = document.getElementById('btn-dispatch-storm-deploy');
+
+  if (titleEl) titleEl.textContent = report.type || 'Emergency Callout';
+  if (locEl) locEl.textContent = report.location || 'Backcountry Sector';
+  if (diffBadgeEl) {
+    diffBadgeEl.textContent = policy.label;
+    diffBadgeEl.className = `text-[9px] font-mono-tac font-bold uppercase px-2 py-0.5 rounded-lg border shrink-0 ${badgeStyles[tier] || badgeStyles.medium}`;
+  }
+  if (bodyEl) bodyEl.textContent = promptText;
+  if (bonusEl) bonusEl.textContent = ` +${bonusPct}% Mission Rewards`;
+  if (deployBtn) deployBtn.textContent = `Deploy Into Storm (+${bonusPct}%)`;
+
+  modal.classList.remove('hidden');
+  return true;
+}
+
+/**
+ * Closes the pre-mission Dispatch Severe Weather Advisory modal and clears pending selection.
+ */
+export function closeDispatchStormModal() {
+  state.pendingStormReportId = null;
+  const modal = document.getElementById('modal-dispatch-storm');
+  if (modal) modal.classList.add('hidden');
 }

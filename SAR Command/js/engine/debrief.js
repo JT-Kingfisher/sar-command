@@ -6,10 +6,13 @@ import {
   BACK_TO_BACK_FINE_MULT,
   BACK_TO_BACK_REFUSAL_FINE_CHANCE,
   BACK_TO_BACK_REFUSAL_FINE,
+  SEVERE_WEATHER_POLICY,
   COUNTY_AGENCIES,
   AGENCY_ADMIN_REVIEWS,
   BACK_TO_BACK_PROMPTS,
   BACK_TO_BACK_DENY_LINES,
+  SEVERE_WEATHER_DEBRIEF_NOTES,
+  getMissionDifficultyTier,
   getCommanderRank,
   getStaminaTier,
   formatOwnedEquipmentNames,
@@ -47,32 +50,42 @@ import {
 export function endMission(outcomeOrBool, reason) {
   stopExecutionLoop();
   clearRadioAlerts();
-  const outcome = outcomeOrBool === true ? 'full' : outcomeOrBool === false ? 'fail' : outcomeOrBool;
+  const weatherStandDown = Boolean(outcomeOrBool && typeof outcomeOrBool === 'object' && outcomeOrBool.weatherStandDown);
+  const outcome = weatherStandDown
+    ? 'stand_down'
+    : (outcomeOrBool === true ? 'full' : outcomeOrBool === false ? 'fail' : outcomeOrBool);
   const rep = state.missionState.report;
   const patients = state.missionState.patients || [];
   const totalPatients = Math.max(1, patients.length);
   const rescuedCount = patients.filter((p) => p.status === 'rescued').length;
   // Record lossStage for any unresolved patients on timeout/abort/sidelined mission end
-  patients.forEach((p) => {
-    if (p.status === 'missing' && !p.lossStage) p.lossStage = 'search';
-    else if ((p.status === 'located' || p.status === 'extracting') && !p.lossStage) p.lossStage = 'extraction';
-  });
+  if (!weatherStandDown) {
+    patients.forEach((p) => {
+      if (p.status === 'missing' && !p.lossStage) p.lossStage = 'search';
+      else if ((p.status === 'located' || p.status === 'extracting') && !p.lossStage) p.lossStage = 'extraction';
+    });
+  }
   const extractionLosses = patients.filter((p) => p.status !== 'rescued' && p.lossStage === 'extraction').length;
   const searchLosses = patients.filter((p) => p.status !== 'rescued' && p.lossStage === 'search').length;
 
-  const outcomeReason = outcome === 'full'
-    ? 'full_success'
-    : outcome === 'partial'
-      ? 'partial_success'
-      : reason === 'injured'
-        ? 'crew_sidelined'
-        : extractionLosses > 0
-          ? 'extraction_expired'
-          : 'timer_expired';
+  const outcomeReason = weatherStandDown
+    ? 'weather_stand_down'
+    : outcome === 'full'
+      ? 'full_success'
+      : outcome === 'partial'
+        ? 'partial_success'
+        : reason === 'injured'
+          ? 'crew_sidelined'
+          : extractionLosses > 0
+            ? 'extraction_expired'
+            : 'timer_expired';
 
   const cmd = state.commanderState;
   const isNight = Boolean(state.missionState?.isNight || rep.isNight);
   const isChained = Boolean(state.missionState?.isChainedMission || rep.isBackToBackCallout);
+  const stormBonusPct = !weatherStandDown ? (Number(state.missionState?.severeWeatherStayBonus) || 0) : 0;
+  const difficultyTier = getMissionDifficultyTier(rep);
+  const stormPolicy = SEVERE_WEATHER_POLICY[difficultyTier] || SEVERE_WEATHER_POLICY.medium;
   const standingStep = (isNight ? 2 : 1) + (isChained ? 1 : 0);
   const wasFirstMission = !cmd.firstMissionDone;
   const previousStreak = cmd.consecutiveFailures || 0;
@@ -93,10 +106,31 @@ export function endMission(outcomeOrBool, reason) {
   let graceTriggered = false;
   let standingDelta = 0;
   let standingAtMax = false;
+  let stormPayBonus = 0;
+  let stormInfBonus = 0;
+  let standDownFine = 0;
+  let standDownInfLoss = 0;
 
-  if (outcome === 'full') {
+  if (weatherStandDown) {
+    const sd = stormPolicy.standDown;
+    pay = sd.failPayMultiplier > 0 ? Math.round((rep.failPay || 0) * sd.failPayMultiplier) : 0;
+    inf = sd.failInfMultiplier > 0 ? Math.round((rep.failInf || 0) * sd.failInfMultiplier) : 0;
+    standDownFine = sd.moneyFine || 0;
+    standDownInfLoss = Math.min(cmd.influence || 0, sd.infFine || 0);
+    const nextStanding = Math.max(CONFIG.AGENCY_STANDING_MIN ?? 0, previousStanding + (sd.standingDelta || 0));
+    standingDelta = nextStanding - previousStanding;
+    cmd.agencyStanding = nextStanding;
+    // 0 strikes added on Weather Stand-Down
+  } else if (outcome === 'full') {
     pay = rep.successPay;
     inf = rep.influenceReward + (isChained ? 1 : 0);
+    if (stormBonusPct > 0) {
+      stormPayBonus = Math.round(pay * stormBonusPct);
+      if (inf > 0) {
+        stormInfBonus = Math.max(0, Math.round(inf * (1 + stormBonusPct)) - inf);
+        inf += stormInfBonus;
+      }
+    }
     cmd.missionsCompleted = (cmd.missionsCompleted || 0) + 1;
     cmd.consecutiveFailures = 0;
     const nextStanding = Math.min(maxStanding, previousStanding + standingStep);
@@ -107,6 +141,13 @@ export function endMission(outcomeOrBool, reason) {
     const ratio = rescuedCount / totalPatients;
     pay = Math.round((rep.failPay + (rep.successPay - rep.failPay) * ratio) / 10) * 10;
     inf = Math.max(1, Math.round(rep.influenceReward * ratio));
+    if (stormBonusPct > 0) {
+      stormPayBonus = Math.round(pay * stormBonusPct);
+      if (inf > 0) {
+        stormInfBonus = Math.max(0, Math.round(inf * (1 + stormBonusPct)) - inf);
+        inf += stormInfBonus;
+      }
+    }
     cmd.missionsCompleted = (cmd.missionsCompleted || 0) + 1;
     // Partial success holds both consecutiveFailures and agencyStanding steady
     cmd.agencyStanding = previousStanding;
@@ -195,6 +236,7 @@ export function endMission(outcomeOrBool, reason) {
     v.assistingPatientId = null;
     v.loggedCarryExhaustion = false;
     v.assignedTileId = null;
+    v.moveOnly = false;
     v.location = 'HQ';
     v.transitRemaining = 0;
     v.transitTotal = 0;
@@ -206,13 +248,13 @@ export function endMission(outcomeOrBool, reason) {
   state.pendingAssignment = null;
   state.inspectedTileId = null;
 
-  // Standing 10 (+10% Mission Money Bonus — includes the mission that reaches Standing 10)
-  const standingPayBonus = (cmd.agencyStanding >= (CONFIG.AGENCY_STANDING_PAY_BONUS_MIN ?? 10) && pay > 0)
+  // Standing 10 (+10% Mission Money Bonus — includes the mission that reaches Standing 10; skipped on Stand-Down)
+  const standingPayBonus = (!weatherStandDown && cmd.agencyStanding >= (CONFIG.AGENCY_STANDING_PAY_BONUS_MIN ?? 10) && pay > 0)
     ? Math.round(pay * 0.10)
     : 0;
 
-  // Allow negative money (debt): add pay + standing bonus without clamping to $0
-  cmd.money = (cmd.money || 0) + pay + standingPayBonus;
+  // Allow negative money (debt): add pay + standing bonus + storm bonus without clamping to $0
+  cmd.money = (cmd.money || 0) + pay + standingPayBonus + stormPayBonus;
 
   const strikes = cmd.consecutiveFailures || 0;
   let fineAmount = 0;
@@ -223,7 +265,23 @@ export function endMission(outcomeOrBool, reason) {
   let terminationReason = null;
   const penaltyNotes = [];
 
-  if (outcome === 'full' || (outcome === 'partial' && rescuedCount > 0)) {
+  if (weatherStandDown) {
+    if (standDownFine > 0) {
+      fineAmount = standDownFine;
+      cmd.money -= fineAmount;
+    }
+    infDelta = inf - standDownInfLoss;
+    cmd.influence = Math.max(0, (cmd.influence || 0) + infDelta);
+    if (difficultyTier === 'easy') {
+      penaltyNotes.push(`Weather Stand-Down (Easy): 0 Strikes • 50% Fail Stipend (+${formatMoney(pay)}) • 0 Standing Loss.`);
+    } else if (difficultyTier === 'medium') {
+      penaltyNotes.push('Weather Stand-Down (Medium): 0 Strikes • $0 Pay / 0 Inf • 0 Standing Loss.');
+    } else {
+      penaltyNotes.push(
+        `Weather Stand-Down (Hard): 0 Strikes • ${formatMoney(-fineAmount)} Emergency Handoff Fine • -${standDownInfLoss} Inf • ${standingDelta} Standing.`
+      );
+    }
+  } else if (outcome === 'full' || (outcome === 'partial' && rescuedCount > 0)) {
     cmd.influence = Math.max(0, (cmd.influence || 0) + inf);
   } else if (graceTriggered) {
     infDelta = 0;
@@ -299,8 +357,8 @@ export function endMission(outcomeOrBool, reason) {
     }
   }
 
-  // Dual Game Over Termination Check: SAR Agency Standing 0/10 OR 4 Consecutive Failures
-  const hitMaxStrikes = !graceTriggered && strikes >= maxStrikes;
+  // Dual Game Over Termination Check: SAR Agency Standing 0/15 OR 4 Consecutive Failures
+  const hitMaxStrikes = !weatherStandDown && !graceTriggered && strikes >= maxStrikes;
   const hitZeroStanding = cmd.agencyStanding <= (CONFIG.AGENCY_STANDING_MIN ?? 0);
   if (hitMaxStrikes || hitZeroStanding) {
     terminated = true;
@@ -370,7 +428,9 @@ export function endMission(outcomeOrBool, reason) {
   };
 
   let reviewPool;
-  if (victoryJustAchieved) {
+  if (weatherStandDown) {
+    reviewPool = SEVERE_WEATHER_DEBRIEF_NOTES[difficultyTier] || SEVERE_WEATHER_DEBRIEF_NOTES.medium;
+  } else if (victoryJustAchieved) {
     reviewPool = AGENCY_ADMIN_REVIEWS.victory;
   } else if (graceTriggered && !terminated) {
     reviewPool = AGENCY_ADMIN_REVIEWS.first_failure_grace;
@@ -403,6 +463,9 @@ export function endMission(outcomeOrBool, reason) {
   if (terminated) {
     adminBadge = 'TERMINATION NOTICE';
     adminTone = 'rose';
+  } else if (weatherStandDown) {
+    adminBadge = 'SAFETY STAND-DOWN';
+    adminTone = 'amber';
   } else if (victoryJustAchieved) {
     adminBadge = 'CAMPAIGN VICTORY';
     adminTone = 'emerald';
@@ -418,11 +481,13 @@ export function endMission(outcomeOrBool, reason) {
   }
 
   const tel = state.missionState.telemetry || {};
-  const outcomeLabel = outcome === 'full'
-    ? 'Full Success'
-    : outcome === 'partial'
-      ? 'Partial Success'
-      : 'Failure';
+  const outcomeLabel = weatherStandDown
+    ? 'Weather Stand-Down'
+    : outcome === 'full'
+      ? 'Full Success'
+      : outcome === 'partial'
+        ? 'Partial Success'
+        : 'Failure';
   const missionSnapshot = {
     commander: {
       commanderName: cmd.commanderName || 'Commander',
@@ -461,7 +526,8 @@ export function endMission(outcomeOrBool, reason) {
       thDutyRolls: Array.isArray(tel.thDutyRolls) ? [...tel.thDutyRolls] : [],
       litterAssists: tel.litterAssists || 0,
       agenciesCalled: Array.isArray(tel.agenciesCalled) ? [...tel.agenciesCalled] : [],
-      idleOverridesUsed: tel.idleOverridesUsed || 0
+      idleOverridesUsed: tel.idleOverridesUsed || 0,
+      severeWeatherStayBonus: stormBonusPct
     },
     intelEnd: state.missionState.intel || 0,
     minutesElapsed: state.missionState.minutesElapsed || 0,
@@ -491,6 +557,7 @@ export function endMission(outcomeOrBool, reason) {
 
   const eligibleForBackToBack =
     stationLvl >= 4 &&
+    !weatherStandDown &&
     !isChained &&
     !terminated &&
     !victoryJustAchieved &&
@@ -525,12 +592,17 @@ export function endMission(outcomeOrBool, reason) {
     outcome,
     reason,
     outcomeReason,
+    weatherStandDown,
+    difficultyTier,
     isNight,
     isChainedMission: isChained,
+    stormBonusPct,
+    stormPayBonus,
+    stormInfBonus,
     pay,
     standingPayBonus,
     fineAmount,
-    netPay: pay + standingPayBonus - fineAmount,
+    netPay: pay + standingPayBonus + stormPayBonus - fineAmount,
     infDelta,
     previousStreak,
     strikes,

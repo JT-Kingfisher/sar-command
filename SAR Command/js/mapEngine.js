@@ -582,9 +582,11 @@ export function buildAssignmentPreview(vol, tileId) {
   const { waypoints, rawMinutes } = findShortestPath(startLoc, tileId);
   const travelMinutes = rawMinutes > 0 ? getEffectiveTransitMinutes(vol, rawMinutes) : 0;
 
+  const moveOnly = Boolean(tile.cleared);
   const gainPerMin = getSearchGainPerMinute(vol, tile);
   const remainingPct = Math.max(1, 100 - tile.progress);
-  const searchMinutes = Math.max(1, Math.ceil(remainingPct / gainPerMin));
+  const searchMinutes = moveOnly ? 0 : Math.max(1, Math.ceil(remainingPct / gainPerMin));
+  const staminaCost = Number(computeRouteStaminaCost(waypoints).toFixed(2));
 
   const effChance = getEffectiveHourlyRisk(vol, tile);
   let riskLabel = 'Low';
@@ -662,9 +664,11 @@ export function buildAssignmentPreview(vol, tileId) {
     volunteerId: vol.id,
     volunteerName: vol.name,
     tileId,
+    moveOnly,
     waypoints,
     travelMinutes,
     searchMinutes,
+    staminaCost,
     riskLabel,
     riskColor,
     activeBonuses

@@ -137,6 +137,16 @@ export function renderSearchScreen() {
   if (nightBadge) {
     nightBadge.classList.toggle('hidden', !state.missionState.isNight);
   }
+  const stormBadge = document.getElementById('search-storm-badge');
+  if (stormBadge) {
+    const stormPct = Math.round((Number(state.missionState.severeWeatherStayBonus) || 0) * 100);
+    if (stormPct > 0) {
+      stormBadge.textContent = `⛈️ STORM +${stormPct}%`;
+      stormBadge.classList.remove('hidden');
+    } else {
+      stormBadge.classList.add('hidden');
+    }
+  }
 
   renderLoadoutStrip('search-loadout-strip', true);
 
@@ -618,14 +628,20 @@ export function renderSearchScreen() {
       previewEl.classList.remove('hidden');
       const isReturnTh = Boolean(state.pendingAssignment.isReturnToTh);
       const isExtractOrder = Boolean(state.pendingAssignment.isExtractionOrder);
+      const isMoveOnly = Boolean(state.pendingAssignment.moveOnly);
       document.getElementById('preview-title').textContent = isExtractOrder
         ? `${state.pendingAssignment.volunteerName} → ${state.pendingAssignment.patientName} (${state.pendingAssignment.tileId})`
-        : `${state.pendingAssignment.volunteerName} → ${state.pendingAssignment.tileId}`;
+        : isMoveOnly
+          ? `${state.pendingAssignment.volunteerName} → Stage @ ${state.pendingAssignment.tileId}`
+          : `${state.pendingAssignment.volunteerName} → ${state.pendingAssignment.tileId}`;
       document.getElementById('preview-route').textContent = isExtractOrder && state.pendingAssignment.extractRouteWaypoints
         ? state.pendingAssignment.extractRouteWaypoints.join(' → ')
         : state.pendingAssignment.waypoints.join(' → ');
       const tStr = formatDuration(state.pendingAssignment.travelMinutes);
       const sStr = formatDuration(state.pendingAssignment.searchMinutes);
+      const stmCostStr = Number.isFinite(Number(state.pendingAssignment.staminaCost))
+        ? `-${Number(state.pendingAssignment.staminaCost).toFixed(1)} STM`
+        : '-0.2 STM';
       document.getElementById('preview-metrics').innerHTML = isExtractOrder
         ? `
           ${state.pendingAssignment.travelMinutes > 0 ? `<span>Intercept: <strong class="text-sky-300">${tStr}</strong></span><span class="text-slate-500">&bull;</span>` : ''}
@@ -641,6 +657,14 @@ export function renderSearchScreen() {
           <span class="text-slate-500">&bull;</span>
           <span>Risk: <strong class="text-emerald-400">Safe</strong></span>
         `
+        : isMoveOnly
+        ? `
+          <span>Travel: <strong class="text-sky-300">${tStr}</strong></span>
+          <span class="text-slate-500">&bull;</span>
+          <span>Stamina: <strong class="text-amber-300">${stmCostStr}</strong></span>
+          <span class="text-slate-500">&bull;</span>
+          <span>Risk: <strong class="${state.pendingAssignment.riskColor}">${state.pendingAssignment.riskLabel}</strong></span>
+        `
         : `
           <span>Travel: <strong class="text-sky-300">${tStr}</strong></span>
           <span class="text-slate-500">&bull;</span>
@@ -653,7 +677,11 @@ export function renderSearchScreen() {
       if (confirmBtn) {
         confirmBtn.textContent = isExtractOrder
           ? (state.pendingAssignment.extractAction === 'begin' ? 'Begin Extraction → TH' : 'Confirm Assist Extract')
-          : isReturnTh ? 'Confirm Return to TH' : 'Confirm Dispatch';
+          : isReturnTh
+            ? 'Confirm Return to TH'
+            : isMoveOnly
+              ? `Move to ${state.pendingAssignment.tileId}`
+              : 'Confirm Dispatch';
       }
 
       const bonusEl = document.getElementById('preview-bonuses');
@@ -832,7 +860,7 @@ export function renderSearchScreen() {
         ? (vol.assignedTileId === 'TH'
             ? `HQ → TH (${formatDuration(vol.transitRemaining)})`
             : vol.transitRemaining > 0
-              ? `Transit → ${vol.assignedTileId} (${formatDuration(vol.transitRemaining)})`
+              ? `${vol.moveOnly ? 'Moving' : 'Transit'} → ${vol.assignedTileId} (${formatDuration(vol.transitRemaining)})`
               : `Searching ${vol.assignedTileId} (${assignedTile ? Math.round(assignedTile.progress) : 0}%)`)
       : isPulledOutRtb ? 'Pulled Out - RTB' : 'Injured - RTB';
 

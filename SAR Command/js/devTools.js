@@ -6,6 +6,7 @@ import {
   COUNTY_AGENCIES,
   EVENT_TEMPLATES,
   WEATHER_TYPES,
+  isSevereWeather,
   getCommanderRank,
   getEffectivePeakInfluence,
   getStaminaTier,
@@ -21,6 +22,7 @@ import {
   getMaxDispatchMissions,
   generateIncidentReport,
   populateDispatchBoard,
+  topUpDispatchBoard,
   syncPeakInfluence,
   resetTutorialTips,
   saveGame
@@ -44,6 +46,7 @@ import {
   appendMissionRadioLog,
   generatePullOutTransmission,
   generateWeatherAlert,
+  generateSevereWeatherSafetyCheck,
   triggerPatientLocated,
   enqueueRadioAlerts,
   endMission
@@ -354,10 +357,53 @@ function triggerDevWeatherShift() {
   const logMsg = `WEATHER SHIFT: ${nextWx.name} moved in (${nextWx.effectText}).`;
   appendMissionRadioLog(logMsg);
   const wxAlert = generateWeatherAlert(nextWx, ms.report?.location);
+  const queued = [wxAlert];
+  if (isSevereWeather(nextWx) && !ms.severeWeatherOfferShown && !(Number(ms.severeWeatherStayBonus) > 0)) {
+    const safety = generateSevereWeatherSafetyCheck();
+    if (safety) queued.push(safety);
+  }
 
   closeDevDrawer();
   renderSearchScreen();
-  enqueueRadioAlerts([wxAlert]);
+  enqueueRadioAlerts(queued);
+}
+
+function triggerDevHeavyStorm() {
+  if (!isMissionScreenActive()) return;
+  stopExecutionLoop();
+
+  const ms = state.missionState;
+  const curWx = ms.currentWeather || WEATHER_TYPES[0];
+  const stormWx = WEATHER_TYPES.find((w) => isSevereWeather(w)) || WEATHER_TYPES[WEATHER_TYPES.length - 1];
+  const alreadyResolved = Boolean(ms.severeWeatherOfferShown || (Number(ms.severeWeatherStayBonus) || 0) > 0);
+  ms.currentWeather = stormWx;
+  ms.weatherShifted = true;
+  if (!Array.isArray(ms.weatherHistory)) {
+    ms.weatherHistory = [curWx.id, stormWx.id];
+  } else if (ms.weatherHistory[ms.weatherHistory.length - 1] !== stormWx.id) {
+    ms.weatherHistory.push(stormWx.id);
+  }
+  if (ms.telemetry) {
+    ms.telemetry.weatherEnd = stormWx.name;
+    if (!Array.isArray(ms.telemetry.weatherHistory)) {
+      ms.telemetry.weatherHistory = [ms.telemetry.weatherStart || curWx.name];
+    }
+    if (ms.telemetry.weatherHistory[ms.telemetry.weatherHistory.length - 1] !== stormWx.name) {
+      ms.telemetry.weatherHistory.push(stormWx.name);
+    }
+  }
+
+  appendMissionRadioLog(`DEV WEATHER SHIFT: ${stormWx.name} moved in (${stormWx.effectText}).`);
+  const queued = [generateWeatherAlert(stormWx, ms.report?.location)];
+  const safety = !alreadyResolved ? generateSevereWeatherSafetyCheck() : null;
+  if (safety) queued.push(safety);
+
+  closeDevDrawer();
+  renderSearchScreen();
+  enqueueRadioAlerts(queued);
+  if (alreadyResolved || !safety) {
+    showToast(`${stormWx.name} active — Severe Weather advisory already resolved this mission.`, 'amber');
+  }
 }
 
 function triggerDevPullOut(forceType) {
@@ -524,6 +570,39 @@ export function initDevTools() {
     showToast(`DEV: Spawned 6x6 Regional Multi-Casualty (${targetCalls} calls).`);
   });
 
+  document.getElementById('dev-dispatch-storm').addEventListener('click', () => {
+    const cmd = ensureCommanderForDev();
+    cmd.firstMissionDone = true;
+    topUpDispatchBoard();
+    const stormWx = WEATHER_TYPES.find((w) => isSevereWeather(w)) || WEATHER_TYPES[WEATHER_TYPES.length - 1];
+    const nonStormReports = state.dispatchReports.filter((r) => r && !isSevereWeather(r.initialWeather || r.currentWeather));
+    let target = null;
+    if (nonStormReports.length > 1) {
+      target = nonStormReports[0];
+    } else if (state.dispatchReports.length === 0) {
+      target = generateIncidentReport(null, state.dispatchReports, { forceWeatherId: stormWx.id });
+      state.dispatchReports.push(target);
+      topUpDispatchBoard();
+    } else if (nonStormReports.length === 1 && state.dispatchReports.length === 1) {
+      target = nonStormReports[0];
+    } else {
+      // Already has >=1 storm call and only 1 non-storm alternative left — keep the alternative safe
+      target = state.dispatchReports.find((r) => r && isSevereWeather(r.initialWeather || r.currentWeather)) || state.dispatchReports[0];
+    }
+    if (target) {
+      target.currentWeather = stormWx;
+      target.initialWeather = stormWx.id;
+      const fcPool = WEATHER_TYPES.filter((w) => w.id !== stormWx.id);
+      if (!target.forecastWeather || target.forecastWeather.id === stormWx.id) {
+        target.forecastWeather = pick(fcPool.length ? fcPool : WEATHER_TYPES);
+      }
+      state.selectedReportId = null;
+      saveGame(false);
+      refreshVisibleGameUI();
+      showToast(`DEV: Heavy Storm active on "${target.type}" (${target.location}).`);
+    }
+  });
+
   document.getElementById('dev-dispatch-refresh').addEventListener('click', () => {
     const cmd = ensureCommanderForDev();
     cmd.dispatchRefreshedThisCycle = false;
@@ -642,6 +721,7 @@ export function initDevTools() {
   });
 
   document.getElementById('dev-trigger-weather').addEventListener('click', triggerDevWeatherShift);
+  document.getElementById('dev-trigger-storm').addEventListener('click', triggerDevHeavyStorm);
   document.getElementById('dev-reset-support').addEventListener('click', () => {
     if (!isMissionScreenActive() || !state.missionState) return;
     state.missionState.agencySupportUsed = null;

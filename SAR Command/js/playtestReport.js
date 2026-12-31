@@ -130,7 +130,8 @@ function resolveReportData(mode = 'auto') {
           : (ms.agencySupportUsed
               ? [`${ms.agencySupportUsed.agencyName} — ${ms.agencySupportUsed.tierName} (-${ms.agencySupportUsed.influenceCost} Inf)`]
               : []),
-        idleOverridesUsed: tel.idleOverridesUsed || 0
+        idleOverridesUsed: tel.idleOverridesUsed || 0,
+        severeWeatherStayBonus: Number(ms.severeWeatherStayBonus) || 0
       },
       intelEnd: ms.intel || 0,
       minutesElapsed: ms.minutesElapsed || 0,
@@ -204,6 +205,9 @@ export function buildPlaytestReport(mode = 'auto') {
     ? `${wxHist[0]} (Steady)`
     : wxHist.join(' → ');
 
+  const stormBonusPct = Math.round((Number(t.severeWeatherStayBonus) || 0) * 100);
+  const stormBonusSuffix = stormBonusPct > 0 ? ` | Storm Bonus: +${stormBonusPct}%` : '';
+
   const lines = [
     `=== SAR COMMAND PLAYTEST REPORT (${PLAYTEST_VERSION}) ===`,
     `Commander: ${c.commanderName} | Town: ${c.townName} | Difficulty: ${c.difficulty} | HQ Lvl: ${c.hqLevel}`,
@@ -211,7 +215,7 @@ export function buildPlaytestReport(mode = 'auto') {
     `Mission: ${r.type} (${r.gridSize}x${r.gridSize}, ${dayNight}) | Location: ${r.location}`,
     `Back-to-Back Callout: ${backToBackText}`,
     `Weather: ${weatherSummaryLine} | Intel Start→End: ${t.intelStart}/10 → ${snap.intelEnd}/10`,
-    `Outcome: ${snap.outcomeLabel} | Elapsed: ${formatDuration(snap.minutesElapsed)} | Search Limit: ${formatSearchLimitHours(r.maxMinutes)}`,
+    `Outcome: ${snap.outcomeLabel}${stormBonusSuffix} | Elapsed: ${formatDuration(snap.minutesElapsed)} | Search Limit: ${formatSearchLimitHours(r.maxMinutes)}`,
     'Patients:',
     ...patientLines,
     `Crew Used: ${snap.crewCounts.total} (${snap.crewCounts.paid} Paid, ${snap.crewCounts.vol} Vol) | Rests: ${t.restsTaken} | Litter Assists: ${t.litterAssists}`,

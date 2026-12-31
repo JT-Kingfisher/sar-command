@@ -95,6 +95,7 @@ export function handleCrewCardClick(volId) {
     const wasDuty = vol.status === 'th_duty';
     vol.status = 'ready';
     vol.assignedTileId = null;
+    vol.moveOnly = false;
     vol.transitRemaining = 0;
     vol.transitTotal = 0;
     vol.transitStaminaCost = 0;
@@ -123,6 +124,7 @@ export function handleCrewCardClick(volId) {
     }
     vol.status = 'ready';
     vol.assignedTileId = null;
+    vol.moveOnly = false;
     vol.transitRemaining = 0;
     vol.transitTotal = 0;
     vol.transitStaminaCost = 0;
@@ -161,8 +163,10 @@ export function confirmPendingAssignment() {
     return;
   }
 
+  const isMoveOnly = Boolean(state.pendingAssignment.moveOnly);
   vol.status = 'assigned';
   vol.assignedTileId = state.pendingAssignment.tileId;
+  vol.moveOnly = isMoveOnly;
   vol.transitRemaining = state.pendingAssignment.travelMinutes;
   vol.transitTotal = state.pendingAssignment.travelMinutes;
   vol.routeWaypoints = state.pendingAssignment.waypoints.slice();
@@ -174,6 +178,12 @@ export function confirmPendingAssignment() {
   vol.restGainPerMin = 0;
   vol.thDutyRemaining = 0;
   vol.returningForThDuty = false;
+
+  if (isMoveOnly) {
+    appendMissionRadioLog(
+      `${vol.name} moving to cleared sector ${vol.assignedTileId} (ETA ${formatDuration(vol.transitRemaining)}).`
+    );
+  }
 
   state.pendingAssignment = null;
   state.inspectedTileId = null;
@@ -353,6 +363,7 @@ export function unassignCrewFromSector(volId) {
   if (vol.status === 'assigned' && vol.assignedTileId && vol.assignedTileId !== 'TH') {
     vol.status = 'ready';
     vol.assignedTileId = null;
+    vol.moveOnly = false;
     vol.transitRemaining = 0;
     vol.transitTotal = 0;
     vol.transitStaminaCost = 0;

@@ -1,4 +1,4 @@
-import { DEV_MODE, generateTownName } from './config.js';
+import { DEV_MODE, generateTownName, isSevereWeather } from './config.js';
 import {
   state,
   setToastNotifier,
@@ -47,6 +47,8 @@ import {
   completeWelcomeBrief,
   openTutorialTipModal,
   dismissTutorialTipModal,
+  openDispatchStormModal,
+  closeDispatchStormModal,
   handleCopyPlaytestReport,
   handleDownloadPlaytestReport
 } from './ui.js';
@@ -295,6 +297,7 @@ function initEventListeners() {
 
   // Dispatch Regional World Map Screen (Back to HQ + once-per-cycle $50 refresh + Pin Inspect / Accept)
   document.getElementById('btn-dispatch-back-hq').addEventListener('click', () => {
+    closeDispatchStormModal();
     closeDispatchReport();
     renderHqHub();
     showScreen('screen-hq');
@@ -309,9 +312,28 @@ function initEventListeners() {
   document.getElementById('btn-dispatch-overlay-accept').addEventListener('click', () => {
     const rep = state.dispatchReports.find((r) => r.id === state.selectedReportId);
     if (!rep) return;
+    if (isSevereWeather(rep.initialWeather || rep.currentWeather)) {
+      openDispatchStormModal(rep);
+      return;
+    }
     closeDispatchReport();
     stopWorldMapAnimation();
     startMission(rep);
+    openTutorialTipModal('mission_start');
+  });
+  document.getElementById('btn-dispatch-storm-decline').addEventListener('click', () => {
+    closeDispatchStormModal();
+    closeDispatchReport();
+    showToast('Held off on Heavy Storm call — zero penalty. Select another call.');
+  });
+  document.getElementById('btn-dispatch-storm-deploy').addEventListener('click', () => {
+    const repId = state.pendingStormReportId || state.selectedReportId;
+    const rep = state.dispatchReports.find((r) => r.id === repId);
+    closeDispatchStormModal();
+    if (!rep) return;
+    closeDispatchReport();
+    stopWorldMapAnimation();
+    startMission(rep, { preApprovedSevereWeather: true });
     openTutorialTipModal('mission_start');
   });
 
